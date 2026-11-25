@@ -1,0 +1,244 @@
+"""Frozen data contracts.
+
+Every module exchanges only these shapes. This file is the coordination point:
+once it stops changing, backend / frontend / docs can work in parallel.
+If you need a new field, add it here first, then implement it.
+"""
+
+from __future__ import annotations
+
+from enum import Enum
+
+from pydantic import BaseModel, Field
+
+
+class PaperStatus(str, Enum):
+    PENDING = "pending"
+    FETCHED = "fetched"          # full text available
+    PARSE_FAILED = "parse_failed"  # downloaded but text extraction failed
+    SUMMARY_ONLY = "summary_only"  # download failed -> abstract only
+
+
+class EvidenceLevel(str, Enum):
+    """A > B > C > D. This ladder is the product's core claim."""
+
+    A = "A"  # quote found verbatim in full text (after normalization)
+    B = "B"  # fuzzy match, same paragraph, ratio >= 0.95
+    C = "C"  # abstract only / could not be located
+    D = "D"  # no source at all -> never used in conclusions
+
+
+ELIGIBLE_LEVELS = {EvidenceLevel.A, EvidenceLevel.B}
+
+
+class Paper(BaseModel):
+    paper_id: str
+    title: str
+    year: int | None = None
+    venue: str | None = None
+    comment: str = ""          # arXiv 的 arxiv:comment，常写 "Accepted at NeurIPS 2023"
+    authors: list[str] = Field(default_factory=list)
+    abstract: str = ""
+    url: str = ""
+    pdf_url: str = ""
+    pdf_path: str | None = None
+    status: PaperStatus = PaperStatus.PENDING
+    fetched_from_cache: bool = False
+
+
+class Metric(BaseModel):
+    name: str
+    value: str
+
+
+class ExtractedField(BaseModel):
+    """One row's worth of structured content, plus what it was derived from."""
+
+    paper_id: str
+    task: str = ""
+    method: str = ""
+    dataset: str = ""
+    metrics: list[Metric] = Field(default_factory=list)
+    baseline: str = ""
+    limitation: str = ""
+    source: str = "full_text"  # full_text | abstract
+    complete: bool = False  # method + dataset + metrics all present
+
+
+class Evidence(BaseModel):
+    evid_id: str
+    paper_id: str
+    claim_id: str
+    quote: str
+    level: EvidenceLevel
+    page: int | None = None
+    char_start: int | None = None
+    char_end: int | None = None
+    match_ratio: float = 0.0
+    note: str = ""
+
+
+class Claim(BaseModel):
+    claim_id: str
+    paper_id: str
+    text: str
+    section: str = ""
+    evidence: Evidence | None = None
+
+    @property
+    def level(self) -> EvidenceLevel:
+        return self.evidence.level if self.evidence else EvidenceLevel.D
+
+
+class TableRow(BaseModel):
+    """One comparison-table row.
+
+    ``task`` / ``limitation`` / ``venue`` are carried through on purpose: the
+    extraction step produces them, and an earlier version dropped them silently
+    because this model did not declare them (pydantic ignores unknown kwargs).
+    """
+
+    paper_id: str
+    title: str
+    year: int | None = None
+    venue: str | None = None
+    task: str = ""
+    method: str = ""
+    dataset: str = ""
+    metrics: list[Metric] = Field(default_factory=list)
+    baseline: str = ""
+    limitation: str = ""
+    worst_level: EvidenceLevel = EvidenceLevel.D
+    status: PaperStatus = PaperStatus.PENDING
+    source: str = "full_text"
+    used_in_conclusion: bool = False
+    from_cache: bool = False
+
+
+class Metrics(BaseModel):
+    # CCR is claim-level: verified claims / total claims. It says nothing about
+    # the papers that produced no claim at all (extraction failed), so
+    # papers_with_claims / papers_total is reported next to it — a 100% CCR on
+    # 2/5 papers must not read like a 100% CCR on the whole run.
+    ccr: float = 0.0
+    claims_total: int = 0
+    claims_verified: int = 0
+    papers_with_claims: int = 0
+    # complete / papers_total (NOT complete / papers-that-produced-a-field):
+    # a paper whose extraction failed is a missing row, not a neutral one.
+    field_completeness: float = 0.0
+    level_dist: dict[str, int] = Field(default_factory=dict)
+    extract_retries: int = 0
+    failures: int = 0
+    failures_visible: int = 0
+    papers_total: int = 0
+    duration_s: float = 0.0       # wall clock minus demo pauses
+    paused_s: float = 0.0         # the beats added so the live trace stays readable
+    # 这一轮花了多少钱。演示时被问"跑一次多少钱"就靠这三个数回答，
+    # 别用拍脑袋的估算——LLM 调用次数、token 数、按官方价的美元数都是实测。
+    llm_calls: int = 0
+    # 其中有几次是走备用端点完成的（主供应商挂了才会 >0，见 llm.targets）。
+    # 单独记，是因为"这一轮换了源"必须能从结果里看出来，而不是只活在日志里。
+    backup_calls: int = 0
+    llm_tokens: int = 0
+    cost_usd: float = 0.0
+
+
+class Judgement(BaseModel):
+    """研究判断：从对比表归纳出来的三段话，不是第二个模型的自由发挥。
+
+    每条都必须能落回表里的某几篇论文；生成失败的兜底规则写在 synth.py 里，
+    source 字段说明这次是模型写的还是规则写的——演示时被问到要能立刻回答。
+    """
+
+    consensus: list[str] = Field(default_factory=list)
+    divergence: list[str] = Field(default_factory=list)
+    gaps: list[str] = Field(default_factory=list)
+    followups: list[str] = Field(default_factory=list)
+    # 开题灵感：比 followups 更具体一步——"拿这几篇的哪个空缺，做一个什么样的实验"。
+    # 仍然受同一条纪律约束：只能从表里的论文与空白推出来，不能引入表外知识。
+    inspiration: list[str] = Field(default_factory=list)
+    source: str = "rule"  # rule | llm
+
+
+class RunResult(BaseModel):
+    run_id: str
+    topic: str
+    mock: bool
+    plan: list[dict] = Field(default_factory=list)
+    papers: list[Paper] = Field(default_factory=list)
+    fields: list[ExtractedField] = Field(default_factory=list)
+    claims: list[Claim] = Field(default_factory=list)
+    table: list[TableRow] = Field(default_factory=list)
+    judgement: Judgement = Field(default_factory=Judgement)
+    # 同主题历史运行里召回的记忆条目（只读展示，不参与结论生成）
+    memory_recall: list[dict] = Field(default_factory=list)
+    metrics: Metrics = Field(default_factory=Metrics)
+    started_at: str = ""
+    finished_at: str = ""
+
+
+class TraceEvent(BaseModel):
+    seq: int
+    ts: str
+    run_id: str
+    node: str          # planner | search | fetch | parse | extract | table | critic | done
+    tool: str = ""     # one of the six tool names, when applicable
+    status: str = "ok"  # ok | warn | error | retry
+    title: str = ""
+    detail: dict = Field(default_factory=dict)
+    decision: str = ""
+
+# ---------- 论文核对（Paper Source Verifier） ----------
+# 与 RunResult 分开：核对是"对外部来源的取证"，不产出综述结论。
+# 判定标签沿用 workbuddy skill 的六个，外加 SELF（本文自身实验数据，不适用外部核对）。
+
+class ClaimVerdict(str, Enum):
+    VERIFIED = "VERIFIED"          # 来源可访问且原文含该数值，口径一致
+    MISMATCH = "MISMATCH"          # 来源可访问，但数值/单位/年份对不上（超容差）
+    MISATTRIBUTED = "MISATTRIBUTED"  # 来源存在，但其中并无该数据，或实际出自别处
+    NOT_FOUND = "NOT_FOUND"        # 多轮检索没找到；只陈述检索范围，不等于"不存在"
+    UNVERIFIABLE = "UNVERIFIABLE"  # 付费墙/仅摘要/来源描述模糊/链接失效
+    SUSPECT = "SUSPECT"            # 明显异常（DOI 格式坏、卷期页不存在），待人工复核
+    SELF = "SELF"                  # 本文自己的实验结果，不需要外部来源
+
+VERDICT_LABELS = {
+    "VERIFIED": "已核实",
+    "MISMATCH": "数值不一致",
+    "MISATTRIBUTED": "归因错误",
+    "NOT_FOUND": "未检索到",
+    "UNVERIFIABLE": "无法验证",
+    "SUSPECT": "存疑待复核",
+    "SELF": "本文数据",
+}
+
+
+class ClaimCheck(BaseModel):
+    id: str
+    quote: str                       # 原文逐字摘录，禁止改写
+    location: str = ""
+    numbers: list[str] = Field(default_factory=list)
+    source_hint: str = ""
+    claim_type: str = "statistic"    # statistic | dataset | reference | figure_table | background
+    source_title: str = ""
+    source_url: str = ""
+    doi: str = ""
+    arxiv: str = ""
+    checks: dict[str, str] = Field(default_factory=dict)  # D1..D5 -> 结论
+    verdict: ClaimVerdict = ClaimVerdict.UNVERIFIABLE
+    confidence: str = "低"           # 高 / 中 / 低
+    evidence: list[dict] = Field(default_factory=list)
+    action: str = ""
+
+
+class VerifyReport(BaseModel):
+    id: str
+    created_at: str = ""
+    kind: str = "text"               # arxiv | text | run
+    source_title: str = ""
+    source_url: str = ""
+    claims_total: int = 0
+    counts: dict[str, int] = Field(default_factory=dict)
+    claims: list[ClaimCheck] = Field(default_factory=list)
+    log: list[dict] = Field(default_factory=list)   # 检索日志：渠道 / 检索式 / 结果 / 日期
+    limits: list[str] = Field(default_factory=list)

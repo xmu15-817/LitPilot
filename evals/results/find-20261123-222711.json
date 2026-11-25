@@ -1,0 +1,219 @@
+{
+  "stats": {
+    "queries": 10,
+    "completed": 10,
+    "top1": 10,
+    "top1_rate": 1.0,
+    "hit_at_5": 10,
+    "hit_at_5_rate": 1.0,
+    "mrr_at_10": 1.0,
+    "avg_seconds": 38.7,
+    "llm_reranked": 10,
+    "mock": false
+  },
+  "rows": [
+    {
+      "id": "f31",
+      "kind": "zh-title",
+      "query": "面向私有云运营场景的检索增强生成系统设计与实践",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "面向私有云运营场景的检索增强生成系统设计与实践",
+      "n": 8,
+      "rerank": "llm",
+      "sources": [
+        "Crossref",
+        "DOAJ",
+        "OpenAlex"
+      ],
+      "seconds": 72.1,
+      "notes": [
+        "检索词译成英文再查（retrieval-augmented generation private cloud operations system design practice）",
+        "arXiv 这次没返回结果（arXiv HTTP 429）",
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f32",
+      "kind": "zh-title",
+      "query": "基于社会媒体数据增强的交通态势感知研究及进展",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "基于社会媒体数据增强的交通态势感知研究及进展",
+      "n": 8,
+      "rerank": "llm",
+      "sources": [
+        "DOAJ",
+        "OpenAlex"
+      ],
+      "seconds": 17.6,
+      "notes": [
+        "检索词译成英文再查（social media data augmentation traffic situation awareness survey）",
+        "arXiv 这次没返回结果（arXiv HTTP 429）",
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f33",
+      "kind": "zh-topic",
+      "query": "检索增强生成",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "Retrieval-Augmented Generation for Large Language Models: A Survey",
+      "n": 8,
+      "rerank": "llm",
+      "sources": [
+        "OpenAlex",
+        "S2"
+      ],
+      "seconds": 32.9,
+      "notes": [
+        "检索词译成英文再查（retrieval augmented generation RAG large language models）",
+        "arXiv 这次没返回结果（arXiv HTTP 429）"
+      ]
+    },
+    {
+      "id": "f34",
+      "kind": "zh-topic",
+      "query": "大语言模型幻觉评测",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "HaluEval: A Large-Scale Hallucination Evaluation Benchmark for Large Language Models",
+      "n": 8,
+      "rerank": "llm",
+      "sources": [
+        "OpenAlex"
+      ],
+      "seconds": 16.4,
+      "notes": [
+        "检索词译成英文再查（large language model hallucination evaluation benchmark）",
+        "arXiv 这次没返回结果（arXiv HTTP 429）",
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f35",
+      "kind": "zh-topic",
+      "query": "图神经网络推荐",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "KerGNNT: an interpretable graph neural network recommendation model",
+      "n": 8,
+      "rerank": "llm",
+      "sources": [
+        "Crossref",
+        "OpenAlex"
+      ],
+      "seconds": 76.1,
+      "notes": [
+        "检索词译成英文再查（graph neural network recommendation）",
+        "arXiv 这次没返回结果（ReadTimeout）",
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f36",
+      "kind": "zh-topic",
+      "query": "扩散模型视频生成",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "VideoCrafter1: Open Diffusion Models for High-Quality Video Generation",
+      "n": 8,
+      "rerank": "llm",
+      "sources": [
+        "OpenAlex",
+        "arXiv"
+      ],
+      "seconds": 24.8,
+      "notes": [
+        "检索词译成英文再查（diffusion models video generation）",
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f37",
+      "kind": "zh-topic",
+      "query": "参数高效微调",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "Balancing Efficiency and Performance: A Comparative Study of LoRA, Adapters, and Prompt Tu",
+      "n": 8,
+      "rerank": "llm",
+      "sources": [
+        "OpenAlex",
+        "arXiv"
+      ],
+      "seconds": 52.4,
+      "notes": [
+        "检索词译成英文再查（parameter-efficient fine-tuning PEFT adapter LoRA prompt tuning）",
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f38",
+      "kind": "zh-topic",
+      "query": "长上下文注意力优化",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "Leave No Context Behind: Efficient Infinite Context Transformers with Infini-attention",
+      "n": 8,
+      "rerank": "llm",
+      "sources": [
+        "OpenAlex",
+        "arXiv"
+      ],
+      "seconds": 70.7,
+      "notes": [
+        "检索词译成英文再查（long context attention optimization efficient transformer）",
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f39",
+      "kind": "zh-topic",
+      "query": "代码生成大模型",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "A Survey on Large Language Models for Code Generation",
+      "n": 8,
+      "rerank": "llm",
+      "sources": [
+        "OpenAlex"
+      ],
+      "seconds": 12.2,
+      "notes": [
+        "检索词译成英文再查（code generation large language model）",
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f40",
+      "kind": "zh-topic",
+      "query": "知识图谱问答",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "Question-guided Knowledge Graph Re-scoring and Injection for Knowledge Graph Question Answ",
+      "n": 8,
+      "rerank": "llm",
+      "sources": [
+        "OpenAlex",
+        "arXiv"
+      ],
+      "seconds": 11.5,
+      "notes": [
+        "检索词译成英文再查（knowledge graph question answering KGQA）",
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    }
+  ]
+}

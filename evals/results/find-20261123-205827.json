@@ -1,0 +1,49 @@
+{
+  "stats": {
+    "queries": 2,
+    "completed": 2,
+    "top1": 2,
+    "top1_rate": 1.0,
+    "hit_at_5": 2,
+    "hit_at_5_rate": 1.0,
+    "mrr_at_10": 1.0,
+    "avg_seconds": 6.3,
+    "llm_reranked": 1,
+    "mock": false
+  },
+  "rows": [
+    {
+      "id": "f01",
+      "kind": "id",
+      "query": "2005.11401",
+      "ok": true,
+      "found_rank": 1,
+      "top1_title": "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks",
+      "n": 1,
+      "rerank": "bm25",
+      "sources": [
+        "arXiv"
+      ],
+      "seconds": 2.2,
+      "notes": []
+    },
+    {
+      "id": "f03",
+      "kind": "title",
+      "query": "Attention Is All You Need",
+      "ok": true,
+      "found_rank": 1,
+      "top1_title": "Attention Is All You Need",
+      "n": 5,
+      "rerank": "llm",
+      "sources": [
+        "OpenAlex",
+        "arXiv"
+      ],
+      "seconds": 10.4,
+      "notes": [
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    }
+  ]
+}

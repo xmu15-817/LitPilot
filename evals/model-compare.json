@@ -1,0 +1,72 @@
+{
+  "model": "DeepSeek（真模型）",
+  "items": [
+    {
+      "topic": "retrieval augmented generation",
+      "mock": [
+        "界定「retrieval augmented generation」的核心问题与边界",
+        "检索「retrieval augmented generation」近五年的代表性工作",
+        "逐篇抽取方法、数据集与评价指标",
+        "横向对比「retrieval augmented generation」的技术路线差异",
+        "逐条核对结论是否有原文出处"
+      ],
+      "mockSeconds": 0.0,
+      "real": [
+        "界定RAG问题范围与核心概念",
+        "检索RAG代表性文献与综述",
+        "抽取各文献方法与评估要点",
+        "对比不同RAG架构的优劣",
+        "核对结论与证据一致性"
+      ],
+      "realSeconds": 0.85
+    },
+    {
+      "topic": "多智能体系统在科研工作流中的应用",
+      "mock": [
+        "界定「多智能体系统在科研工作流中的应用」的核心问题与边界",
+        "检索「多智能体系统在科研工作流中的应用」近五年的代表性工作",
+        "逐篇抽取方法、数据集与评价指标",
+        "横向对比「多智能体系统在科研工作流中的应用」的技术路线差异",
+        "逐条核对结论是否有原文出处"
+      ],
+      "mockSeconds": 0.0,
+      "real": [
+        "界定多智能体系统与科研工作流范围",
+        "检索相关文献并筛选核心研究",
+        "抽取系统架构与应用场景信息",
+        "对比各系统功能与协作机制差异",
+        "核对结论与证据一致性并修订"
+      ],
+      "realSeconds": 1.01
+    },
+    {
+      "topic": "diffusion model 的采样加速",
+      "mock": [
+        "界定「diffusion model 的采样加速」的核心问题与边界",
+        "检索「diffusion model 的采样加速」近五年的代表性工作",
+        "逐篇抽取方法、数据集与评价指标",
+        "横向对比「diffusion model 的采样加速」的技术路线差异",
+        "逐条核对结论是否有原文出处"
+      ],
+      "mockSeconds": 0.0,
+      "real": [
+        "界定扩散模型采样加速的范围与评价指标",
+        "检索采样加速的代表性方法与文献",
+        "抽取各方法的加速机制与实验数据",
+        "对比不同方法的速度与生成质量权衡",
+        "核对结论一致性与证据可靠性"
+      ],
+      "realSeconds": 0.98
+    }
+  ],
+  "critique": {
+    "mock": [
+      "第 1 行《Overview of the TREC 2025 RAG Track》只有摘要证据，需要重新拉取全文再核对"
+    ],
+    "mockSeconds": 0.0,
+    "real": [
+      "第 1 行《Overview of the TREC 2025 RAG Track》只有摘要，需要核对全文"
+    ],
+    "realSeconds": 0.94
+  }
+}

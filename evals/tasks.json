@@ -1,0 +1,126 @@
+{
+  "version": 1,
+  "note": "20 条评测任务：主题 + 难度 + 期望（用于技术报告的完成率/引用可核对率统计）",
+  "tasks": [
+    {
+      "id": "t01",
+      "topic": "retrieval augmented generation",
+      "level": "easy",
+      "expect": "RAG 方法对比"
+    },
+    {
+      "id": "t02",
+      "topic": "检索增强生成（RAG）",
+      "level": "easy",
+      "expect": "中文主题能自动转英文"
+    },
+    {
+      "id": "t03",
+      "topic": "multi-agent systems",
+      "level": "medium",
+      "expect": "多智能体协同"
+    },
+    {
+      "id": "t04",
+      "topic": "knowledge distillation",
+      "level": "medium",
+      "expect": "知识蒸馏"
+    },
+    {
+      "id": "t05",
+      "topic": "chain of thought reasoning",
+      "level": "easy",
+      "expect": "思维链"
+    },
+    {
+      "id": "t06",
+      "topic": "diffusion models image generation",
+      "level": "medium",
+      "expect": "扩散模型"
+    },
+    {
+      "id": "t07",
+      "topic": "hallucination mitigation large language models",
+      "level": "hard",
+      "expect": "幻觉缓解"
+    },
+    {
+      "id": "t08",
+      "topic": "long context language models",
+      "level": "hard",
+      "expect": "长上下文"
+    },
+    {
+      "id": "t09",
+      "topic": "code generation large language models",
+      "level": "medium",
+      "expect": "代码生成"
+    },
+    {
+      "id": "t10",
+      "topic": "vector database approximate nearest neighbor",
+      "level": "medium",
+      "expect": "向量检索"
+    },
+    {
+      "id": "t11",
+      "topic": "知识图谱 问答",
+      "level": "hard",
+      "expect": "中文+英文混合"
+    },
+    {
+      "id": "t12",
+      "topic": "reinforcement learning from human feedback",
+      "level": "medium",
+      "expect": "RLHF 对齐"
+    },
+    {
+      "id": "t13",
+      "topic": "model evaluation benchmark",
+      "level": "easy",
+      "expect": "评测基准"
+    },
+    {
+      "id": "t14",
+      "topic": "multimodal large language model",
+      "level": "medium",
+      "expect": "多模态"
+    },
+    {
+      "id": "t15",
+      "topic": "graph neural network",
+      "level": "medium",
+      "expect": "图神经网络"
+    },
+    {
+      "id": "t16",
+      "topic": "federated learning privacy",
+      "level": "medium",
+      "expect": "联邦学习"
+    },
+    {
+      "id": "t17",
+      "topic": "causal inference",
+      "level": "hard",
+      "expect": "因果推断"
+    },
+    {
+      "id": "t18",
+      "topic": "interpretability neural networks",
+      "level": "hard",
+      "expect": "可解释性"
+    },
+    {
+      "id": "t19",
+      "topic": "prompt engineering",
+      "level": "easy",
+      "expect": "提示工程"
+    },
+    {
+      "id": "t20",
+      "topic": "speech recognition transformer",
+      "level": "medium",
+      "expect": "语音识别"
+    }
+  ]
+}

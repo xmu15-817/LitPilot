@@ -1,0 +1,13 @@
+.venv/
+.env
+runs/
+data/cache/
+data/memory/
+dist/*.zip
+scratch/
+tests/.tmp/
+.packages/
+.wheels/
+tools/eval_run.log
+__pycache__/
+*.pyc

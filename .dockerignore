@@ -1,0 +1,21 @@
+# Things the image must never carry.
+.env
+.env.*
+!.env.example
+
+# Local wheel cache + the sandbox's pip leftovers: ~150 MB of nothing.
+.packages/
+.wheels/
+.tmppip/
+
+# Runtime output: PDFs, parsed text, traces. The app recreates these on boot.
+data/
+dist/
+
+__pycache__/
+*.py[cod]
+*.log
+
+.git/
+.gitignore
+.vscode/

@@ -1,0 +1,355 @@
+"""Contract tests — they run without network, API key, or a browser.
+
+    python -m unittest discover -s tests -v
+
+The point is to lock the things the audit found broken: table fields that used to
+be dropped, metric denominators that used to hide failed papers, SSE fan-out, and
+the parts of the citation ladder that make "A/B" mean something.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import shutil
+import sys
+import unittest
+import uuid
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.append(str(ROOT / ".packages"))
+
+import executor  # noqa: E402
+import memory  # noqa: E402
+import synth  # noqa: E402
+import trace as trace_mod  # noqa: E402
+from schema import (  # noqa: E402
+    Claim, Evidence, EvidenceLevel, ExtractedField, Metric, Paper, PaperStatus, TableRow,
+)
+from tools import build_rows  # noqa: E402
+from tools.verify_citation import normalize, verify_citation  # noqa: E402
+
+
+def _tmpdir() -> Path:
+    """A scratch dir inside the project: the sandbox allows workspace writes only."""
+    base = ROOT / "tests" / ".tmp"
+    base.mkdir(parents=True, exist_ok=True)
+    p = base / uuid.uuid4().hex
+    p.mkdir()
+    return p
+
+
+def _paper(pid: str = "2401.00001", status: PaperStatus = PaperStatus.FETCHED) -> Paper:
+    return Paper(paper_id=pid, title="A Paper About Things", year=2024, venue="arXiv",
+                 status=status, abstract="abstract text")
+
+
+def _field(pid: str = "2401.00001", complete: bool = True) -> ExtractedField:
+    return ExtractedField(
+        paper_id=pid, task="任务", method="方法", dataset="SQuAD",
+        metrics=[Metric(name="EM", value="80.1")], baseline="BERT", limitation="只在英文上验证",
+        complete=complete,
+    )
+
+
+def _claim(pid: str = "2401.00001", level: EvidenceLevel = EvidenceLevel.A,
+           quote: str = "we report 80.1 EM on SQuAD") -> Claim:
+    cid = f"{pid}-c1"
+    return Claim(
+        claim_id=cid, paper_id=pid, text="结论", section="Results",
+        evidence=Evidence(evid_id=f"{cid}-e", paper_id=pid, claim_id=cid, quote=quote,
+                          level=level),
+    )
+
+
+class TableContract(unittest.TestCase):
+    def test_row_keeps_task_limitation_venue(self):
+        """Regression: TableRow used to drop these three silently."""
+        rows = build_rows([_paper()], {"2401.00001": _field()}, {"2401.00001": [_claim()]})
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual(row.task, "任务")
+        self.assertEqual(row.limitation, "只在英文上验证")
+        self.assertEqual(row.venue, "arXiv")
+        self.assertTrue(row.used_in_conclusion)
+
+    def test_row_roundtrips_through_json(self):
+        rows = build_rows([_paper()], {"2401.00001": _field()}, {"2401.00001": [_claim()]})
+        again = TableRow.model_validate_json(rows[0].model_dump_json())
+        self.assertEqual(again.task, "任务")
+        self.assertEqual(again.limitation, "只在英文上验证")
+
+
+class MetricsContract(unittest.TestCase):
+    def _state(self):
+        st = executor.State(topic="t", mock=True, inject_fault=False)
+        st.papers = [_paper("p1"), _paper("p2", PaperStatus.SUMMARY_ONLY)]
+        st.fields = {"p1": _field("p1")}   # p2 produced nothing at all
+        st.claims = {"p1": [_claim("p1")]}
+        return st
+
+    def test_completeness_counts_papers_that_failed(self):
+        """1 complete of 2 candidates = 50%, not 100% of 'extracted' papers."""
+        m = executor._metrics(self._state(), 1.0)
+        self.assertEqual(m.papers_total, 2)
+        self.assertAlmostEqual(m.field_completeness, 0.5)
+
+    def test_ccr_is_reported_with_its_coverage(self):
+        m = executor._metrics(self._state(), 1.0)
+        self.assertEqual((m.claims_verified, m.claims_total), (1, 1))
+        self.assertEqual(m.papers_with_claims, 1)
+        self.assertEqual(m.ccr, 1.0)
+
+    def test_pause_time_is_not_billed_as_work(self):
+        class FakeTrace:
+            paused_s = 2.5
+
+        m = executor._metrics(self._state(), 10.0, FakeTrace())
+        self.assertAlmostEqual(m.duration_s, 7.5)
+        self.assertAlmostEqual(m.paused_s, 2.5)
+
+
+class CitationLadder(unittest.TestCase):
+    def test_exact_quote_is_level_a(self):
+        ev = _claim().evidence
+        got = verify_citation(ev, _paper(), ["intro. We report 80.1 EM on SQuAD."])
+        self.assertEqual(got.level, EvidenceLevel.A)
+        self.assertEqual(got.page, 1)
+
+    def test_normalization_survives_typesetting(self):
+        ev = Evidence(evid_id="e", paper_id="p", claim_id="c",
+                      quote="state-of-the-art   results", level=EvidenceLevel.C)
+        got = verify_citation(ev, _paper(), ["we show state-of-the-art results here"])
+        self.assertEqual(got.level, EvidenceLevel.A)
+
+    def test_one_changed_word_is_fuzzy_b_or_c_not_a(self):
+        ev = Evidence(evid_id="e", paper_id="p", claim_id="c",
+                      quote="we report 80.1 EM on SQuAD today", level=EvidenceLevel.C)
+        got = verify_citation(ev, _paper(), ["we report 80.1 EM on SQuAD."])
+        self.assertIn(got.level, (EvidenceLevel.B, EvidenceLevel.C))
+        self.assertNotEqual(got.level, EvidenceLevel.A)
+
+    def test_missing_quote_is_d(self):
+        ev = Evidence(evid_id="e", paper_id="p", claim_id="c", quote="", level=EvidenceLevel.C)
+        got = verify_citation(ev, _paper(), ["text"])
+        self.assertEqual(got.level, EvidenceLevel.D)
+        self.assertIn("未提供引用句", got.note)
+
+    def test_no_full_text_is_c(self):
+        ev = _claim().evidence
+        got = verify_citation(ev, _paper(status=PaperStatus.SUMMARY_ONLY), None)
+        self.assertEqual(got.level, EvidenceLevel.C)
+
+    def test_normalize_is_conservative(self):
+        self.assertEqual(normalize("A\u00adB"), "ab")
+        self.assertEqual(normalize("co-\noperate"), "cooperate")
+        self.assertNotEqual(normalize("don't"), "dont")
+
+
+class TraceFanout(unittest.TestCase):
+    def test_every_subscriber_gets_every_event(self):
+        td = _tmpdir()
+        old = trace_mod.RUNS_DIR
+        trace_mod.RUNS_DIR = td
+        try:
+            tr = trace_mod.Trace("run-1")
+            a, b = tr.subscribe(), tr.subscribe()
+            tr.emit("planner", "hello")
+            self.assertEqual(a.qsize(), 1)
+            self.assertEqual(b.qsize(), 1)
+            tr.unsubscribe(a)
+            tr.emit("planner", "again")
+            self.assertEqual(a.qsize(), 1)
+            self.assertEqual(b.qsize(), 2)
+            tr.close()
+        finally:
+            trace_mod.RUNS_DIR = old
+            shutil.rmtree(td, ignore_errors=True)
+
+    def test_pause_accumulates(self):
+        td = _tmpdir()
+        old = trace_mod.RUNS_DIR
+        trace_mod.RUNS_DIR = td
+        try:
+            tr = trace_mod.Trace("run-2")
+            asyncio.run(tr.pause(0.01))
+            asyncio.run(tr.pause(0.01))
+            self.assertAlmostEqual(tr.paused_s, 0.02)
+            tr.close()
+        finally:
+            trace_mod.RUNS_DIR = old
+            shutil.rmtree(td, ignore_errors=True)
+
+
+class SearchWindow(unittest.TestCase):
+    def test_cache_key_tracks_the_year_window(self):
+        import importlib
+
+        sp = importlib.import_module("tools.search_papers")
+        import config
+
+        old = config.RECENT_YEARS
+        try:
+            config.RECENT_YEARS = 5
+            five = sp._cache_path("graph rag")
+            config.RECENT_YEARS = 2
+            two = sp._cache_path("graph rag")
+        finally:
+            config.RECENT_YEARS = old
+        self.assertNotEqual(five, two)
+
+    def test_multi_word_query_becomes_a_phrase(self):
+        """Unquoted arXiv search returns papers that merely contain one word."""
+        import importlib
+
+        sp = importlib.import_module("tools.search_papers")
+        self.assertEqual(
+            sp._arxiv_query_string("retrieval augmented generation"),
+            '"retrieval augmented generation"',
+        )
+
+    def test_single_word_and_prefixed_queries_are_left_alone(self):
+        import importlib
+
+        sp = importlib.import_module("tools.search_papers")
+        self.assertEqual(sp._arxiv_query_string("RAG"), "RAG")
+        self.assertEqual(sp._arxiv_query_string('"graph rag"'), '"graph rag"')
+        self.assertEqual(sp._arxiv_query_string("ti:diffusion"), "ti:diffusion")
+
+
+class SynthesisRules(unittest.TestCase):
+    def test_rules_always_produce_something(self):
+        rows = build_rows([_paper()], {"2401.00001": _field()}, {"2401.00001": [_claim()]})
+        jd = synth._rules("graph rag", rows, [_claim()])
+        self.assertTrue(jd.consensus)
+        self.assertTrue(jd.divergence)
+        self.assertTrue(jd.gaps)
+        self.assertEqual(jd.source, "rule")
+
+    def test_history_block_is_marked_as_non_evidence(self):
+        block = synth._history_block([{"title": "Old Work", "year": 2023, "dataset": "SQuAD"}])
+        self.assertIn("不得当作证据", block)
+        self.assertEqual(synth._history_block([]), "")
+
+    def test_rules_also_produce_specific_inspiration(self):
+        rows = build_rows([_paper()], {"2401.00001": _field()}, {"2401.00001": [_claim()]})
+        jd = synth._rules("graph rag", rows, [_claim()])
+        self.assertTrue(jd.inspiration)
+        self.assertLessEqual(len(jd.inspiration), 3)
+        # "值得进一步研究"这种空话没有信息量，必须写成能动手的实验
+        self.assertFalse(any("值得进一步研究" in s for s in jd.inspiration))
+
+
+class TopicClusters(unittest.TestCase):
+    def test_groups_by_method_keywords(self):
+        from schema import TableRow
+
+        rows = [
+            TableRow(paper_id="1", title="Chunking for retrieval augmented generation", year=2023),
+            TableRow(paper_id="2", title="Reranking for long document QA", year=2024),
+            TableRow(paper_id="3", title="A multimodal vision-language benchmark", year=2024),
+        ]
+        groups = executor._topic_groups(rows)
+        labels = {g["label"] for g in groups}
+        self.assertIn("检索增强", labels)
+        self.assertIn("多模态", labels)
+
+
+class MemoryRecall(unittest.TestCase):
+    def test_related_skips_the_current_run(self):
+        td = _tmpdir()
+        old = memory.MEM_DIR
+        memory.MEM_DIR = td
+        try:
+            papers = [_paper()]
+            fields = {"2401.00001": _field()}
+            claims = {"2401.00001": [_claim()]}
+            memory.remember("run-a", "graph rag for question answering", papers, fields, claims)
+            memory.remember("run-b", "graph rag for question answering", papers, fields, claims)
+            hits = memory.related("graph rag for question answering", exclude_run="run-b")
+            self.assertEqual(len(hits), 1)
+        finally:
+            memory.MEM_DIR = old
+            shutil.rmtree(td, ignore_errors=True)
+
+    def test_mock_runs_are_not_recalled_as_history(self):
+        td = _tmpdir()
+        old = memory.MEM_DIR
+        memory.MEM_DIR = td
+        try:
+            papers = [_paper()]
+            fields = {"2401.00001": _field()}
+            claims = {"2401.00001": [_claim()]}
+            memory.remember("smoke-1", "graph rag for question answering",
+                            papers, fields, claims, mock=True)
+            self.assertEqual(memory.related("graph rag for question answering"), [])
+            memory.remember("live-1", "graph rag for question answering", papers, fields, claims)
+            hits = memory.related("graph rag for question answering", exclude_run="live-2")
+            self.assertEqual(len(hits), 1)
+        finally:
+            memory.MEM_DIR = old
+            shutil.rmtree(td, ignore_errors=True)
+
+
+class RunIdSafety(unittest.TestCase):
+    def test_rejects_traversal(self):
+        import app
+        from fastapi import HTTPException
+
+        for bad in ["..\\..\\secret", "../../etc/passwd", "..", "a/b", ""]:
+            with self.assertRaises(HTTPException):
+                app._safe_run_id(bad)
+
+    def test_accepts_real_ids(self):
+        import app
+
+        self.assertEqual(app._safe_run_id("20261123-183012-abcd"),
+                         "20261123-183012-abcd")
+        self.assertEqual(app._safe_run_id("judge-probe"), "judge-probe")
+
+
+class BundleSafety(unittest.TestCase):
+    def test_bundle_has_no_secrets_or_data(self):
+        import zipbundle
+
+        names = [str(p.relative_to(zipbundle.ROOT)).replace("\\", "/")
+                 for p in zipbundle._iter_files()]
+        self.assertTrue(any(n == "README.md" for n in names))
+        self.assertFalse(any(n == ".env" for n in names))
+        # data/ 里只有 papers.json（旧链路 import 时就要用的演示语料）可以进包；
+        # 缓存、抓到的 PDF、trace 一律不进——那些是运行时产物，不是代码。
+        self.assertFalse(any(n.startswith("data/cache/") or n.startswith("data/runs/")
+                             or n.startswith("data/memory/") for n in names))
+        self.assertFalse(any(n.startswith("scratch/") for n in names))
+        self.assertFalse(any(n.endswith(".pdf") for n in names))
+
+
+class ParseTimeout(unittest.TestCase):
+    """一份畸形 PDF 不能把整轮拖死，而且失败必须可见。"""
+
+    def test_hung_parser_raises_tool_error(self):
+        import importlib
+        import time as time_mod
+
+        import config
+        ps = importlib.import_module("tools.parse_sections")
+        from tools.base import ToolError
+
+        def _hang(paper, mock):
+            time_mod.sleep(1.0)  # 模拟 pypdf 在畸形 PDF 上打转
+            return ["x" * 1000]
+
+        paper = Paper(paper_id="p1", title="t", status=PaperStatus.FETCHED, pdf_path="x.pdf")
+        old_fn, old_to = ps._read_pages, config.PARSE_TIMEOUT_S
+        ps._read_pages, config.PARSE_TIMEOUT_S = _hang, 0.05
+        try:
+            with self.assertRaises(ToolError) as ctx:
+                asyncio.run(ps.parse_sections(paper, mock=False))
+            self.assertIn("PDF 解析超过", ctx.exception.reason)
+        finally:
+            ps._read_pages, config.PARSE_TIMEOUT_S = old_fn, old_to
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

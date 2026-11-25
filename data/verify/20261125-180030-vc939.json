@@ -1,0 +1,58 @@
+{
+  "id": "20261125-180030-vc939",
+  "created_at": "2026-11-25 18:00",
+  "kind": "self",
+  "source_title": "Atopic dermatitis (AD) is the most common chronic",
+  "source_url": "",
+  "claims_total": 1,
+  "counts": {
+    "SELF": 1
+  },
+  "claims": [
+    {
+      "id": "C001",
+      "quote": "prevalence is 15−20% in developed countries.1 Delgocitinib",
+      "location": "sentence#5",
+      "numbers": [
+        "20%"
+      ],
+      "source_hint": "",
+      "claim_type": "background",
+      "source_title": "",
+      "source_url": "",
+      "doi": "",
+      "arxiv": "",
+      "checks": {
+        "D3": "本文自身实验数据，不需要外部来源",
+        "D4": "不适用（非引用）",
+        "D5": "不适用"
+      },
+      "verdict": "SELF",
+      "confidence": "高",
+      "evidence": [],
+      "action": "无需处理：这是论文自己的实验结果"
+    }
+  ],
+  "log": [
+    {
+      "channel": "re",
+      "query": "正则候选",
+      "result": "1 句 → 取 1 条",
+      "date": "2026-11-25"
+    },
+    {
+      "channel": "parse",
+      "query": "参考文献条目",
+      "result": "0 条",
+      "date": "2026-11-25"
+    }
+  ],
+  "limits": [
+    "本次为离线语料模式：未联网检索、未调用模型，判定不可作为证据。",
+    "只核对能机器解析的来源（DOI / arXiv / 引文编号）；没有线索的声明只能标「无法验证」。",
+    "付费墙与仅摘要可见的来源不做数值判定，标「无法验证」并说明原因。",
+    "「未检索到」只表示本次检索范围内没有找到，不等于来源不存在。",
+    "本核对不构成对作者的学术不端认定，只陈述「论文值 X、来源值 Y」。",
+    "核对日期：2026-11-25；结论可能随来源修订而变化。"
+  ]
+}

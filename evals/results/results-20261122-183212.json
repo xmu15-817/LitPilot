@@ -1,0 +1,103 @@
+{
+  "stats": {
+    "generatedAt": "2026-11-22T18:32:12",
+    "tasks": 6,
+    "completed": 6,
+    "completionRate": 1.0,
+    "avgCiteRate": 1.0,
+    "avgFulltextRate": 1.0,
+    "avgSeconds": 15.1
+  },
+  "rows": [
+    {
+      "id": "t01",
+      "topic": "retrieval augmented generation",
+      "level": "easy",
+      "papers": 5,
+      "fulltext": 5,
+      "claims": 20,
+      "sourced": 20,
+      "cite_rate": 1.0,
+      "fulltext_rate": 1.0,
+      "critic_ok": true,
+      "seconds": 6.1,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "id": "t02",
+      "topic": "检索增强生成（RAG）",
+      "level": "easy",
+      "papers": 5,
+      "fulltext": 5,
+      "claims": 20,
+      "sourced": 20,
+      "cite_rate": 1.0,
+      "fulltext_rate": 1.0,
+      "critic_ok": true,
+      "seconds": 11.1,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "id": "t03",
+      "topic": "multi-agent systems",
+      "level": "medium",
+      "papers": 5,
+      "fulltext": 5,
+      "claims": 20,
+      "sourced": 20,
+      "cite_rate": 1.0,
+      "fulltext_rate": 1.0,
+      "critic_ok": true,
+      "seconds": 15.0,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "id": "t04",
+      "topic": "knowledge distillation",
+      "level": "medium",
+      "papers": 5,
+      "fulltext": 5,
+      "claims": 20,
+      "sourced": 20,
+      "cite_rate": 1.0,
+      "fulltext_rate": 1.0,
+      "critic_ok": true,
+      "seconds": 19.2,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "id": "t05",
+      "topic": "chain of thought reasoning",
+      "level": "easy",
+      "papers": 5,
+      "fulltext": 5,
+      "claims": 20,
+      "sourced": 20,
+      "cite_rate": 1.0,
+      "fulltext_rate": 1.0,
+      "critic_ok": true,
+      "seconds": 21.4,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "id": "t06",
+      "topic": "diffusion models image generation",
+      "level": "medium",
+      "papers": 4,
+      "fulltext": 4,
+      "claims": 16,
+      "sourced": 16,
+      "cite_rate": 1.0,
+      "fulltext_rate": 1.0,
+      "critic_ok": true,
+      "seconds": 17.9,
+      "ok": true,
+      "error": ""
+    }
+  ]
+}

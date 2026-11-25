@@ -1,0 +1,813 @@
+{
+  "stats": {
+    "queries": 40,
+    "completed": 40,
+    "top1": 40,
+    "top1_rate": 1.0,
+    "hit_at_5": 40,
+    "hit_at_5_rate": 1.0,
+    "mrr_at_10": 1.0,
+    "avg_seconds": 16.4,
+    "llm_reranked": 27,
+    "mock": false
+  },
+  "rows": [
+    {
+      "id": "f01",
+      "kind": "id",
+      "query": "2005.11401",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks",
+      "n": 1,
+      "rerank": "bm25",
+      "sources": [
+        "OpenAlex",
+        "arXiv"
+      ],
+      "seconds": 5.9,
+      "notes": []
+    },
+    {
+      "id": "f02",
+      "kind": "id",
+      "query": "10.18653/v1/D18-1429",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "Towards a Better Metric for Evaluating Question Generation Systems",
+      "n": 1,
+      "rerank": "bm25",
+      "sources": [
+        "Crossref",
+        "OpenAlex"
+      ],
+      "seconds": 5.3,
+      "notes": []
+    },
+    {
+      "id": "f03",
+      "kind": "title",
+      "query": "Attention Is All You Need",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "Attention Is All You Need",
+      "n": 10,
+      "rerank": "llm",
+      "sources": [
+        "Crossref",
+        "OpenAlex",
+        "arXiv"
+      ],
+      "seconds": 11.0,
+      "notes": [
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f04",
+      "kind": "title",
+      "query": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+      "n": 10,
+      "rerank": "bm25",
+      "sources": [
+        "Crossref",
+        "OpenAlex",
+        "arXiv"
+      ],
+      "seconds": 7.3,
+      "notes": [
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f05",
+      "kind": "title",
+      "query": "Deep Residual Learning for Image Recognition",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "Deep Residual Learning for Image Recognition",
+      "n": 10,
+      "rerank": "bm25",
+      "sources": [
+        "Crossref",
+        "DOAJ",
+        "OpenAlex",
+        "arXiv"
+      ],
+      "seconds": 7.8,
+      "notes": [
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f06",
+      "kind": "title",
+      "query": "Adam: A Method for Stochastic Optimization",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "Adam: A Method for Stochastic Optimization",
+      "n": 10,
+      "rerank": "llm",
+      "sources": [
+        "Crossref",
+        "OpenAlex"
+      ],
+      "seconds": 29.2,
+      "notes": [
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f07",
+      "kind": "title",
+      "query": "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks",
+      "n": 10,
+      "rerank": "bm25",
+      "sources": [
+        "Crossref",
+        "DOAJ",
+        "OpenAlex",
+        "arXiv"
+      ],
+      "seconds": 7.4,
+      "notes": [
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f08",
+      "kind": "title",
+      "query": "Dense Passage Retrieval for Open-Domain Question Answering",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "Dense Passage Retrieval for Open-Domain Question Answering",
+      "n": 10,
+      "rerank": "llm",
+      "sources": [
+        "Crossref",
+        "DOAJ",
+        "OpenAlex",
+        "S2",
+        "arXiv"
+      ],
+      "seconds": 10.4,
+      "notes": []
+    },
+    {
+      "id": "f09",
+      "kind": "title",
+      "query": "Chain-of-Thought Prompting Elicits Reasoning in Large Language Models",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "Chain-of-Thought Prompting Elicits Reasoning in Large Language Models",
+      "n": 10,
+      "rerank": "bm25",
+      "sources": [
+        "Crossref",
+        "OpenAlex",
+        "arXiv"
+      ],
+      "seconds": 9.5,
+      "notes": [
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f10",
+      "kind": "title",
+      "query": "FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness",
+      "n": 10,
+      "rerank": "bm25",
+      "sources": [
+        "Crossref",
+        "OpenAlex",
+        "arXiv"
+      ],
+      "seconds": 7.3,
+      "notes": [
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f11",
+      "kind": "title",
+      "query": "Direct Preference Optimization: Your Language Model is Secretly a Reward Model",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "Direct Preference Optimization: Your Language Model is Secretly a Reward Model",
+      "n": 10,
+      "rerank": "llm",
+      "sources": [
+        "Crossref",
+        "OpenAlex"
+      ],
+      "seconds": 32.4,
+      "notes": [
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f12",
+      "kind": "title",
+      "query": "Exploring the Limits of Transfer Learning with a Unified Text-to-Text Transformer",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "Exploring the Limits of Transfer Learning with a Unified Text-to-Text Transformer",
+      "n": 10,
+      "rerank": "bm25",
+      "sources": [
+        "Crossref",
+        "OpenAlex",
+        "arXiv"
+      ],
+      "seconds": 11.5,
+      "notes": [
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f13",
+      "kind": "title",
+      "query": "Language Models are Few-Shot Learners",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "Language Models are Few-Shot Learners",
+      "n": 10,
+      "rerank": "bm25",
+      "sources": [
+        "Crossref",
+        "DOAJ",
+        "OpenAlex",
+        "arXiv"
+      ],
+      "seconds": 7.5,
+      "notes": [
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f14",
+      "kind": "title",
+      "query": "Layer Normalization",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "Layer Normalization",
+      "n": 10,
+      "rerank": "bm25",
+      "sources": [
+        "Crossref",
+        "OpenAlex",
+        "arXiv"
+      ],
+      "seconds": 7.1,
+      "notes": [
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f15",
+      "kind": "title",
+      "query": "Batch Normalization: Accelerating Deep Network Training by Reducing Internal Covariate Shift",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "Batch Normalization: Accelerating Deep Network Training by Reducing Internal Covariate Shi",
+      "n": 10,
+      "rerank": "bm25",
+      "sources": [
+        "Crossref",
+        "OpenAlex",
+        "arXiv"
+      ],
+      "seconds": 9.7,
+      "notes": [
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f16",
+      "kind": "title",
+      "query": "Generative Adversarial Networks",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "Generative adversarial networks",
+      "n": 10,
+      "rerank": "llm",
+      "sources": [
+        "Crossref",
+        "OpenAlex",
+        "arXiv"
+      ],
+      "seconds": 9.9,
+      "notes": [
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f17",
+      "kind": "title",
+      "query": "Efficient Estimation of Word Representations in Vector Space",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "Efficient Estimation of Word Representations in Vector Space",
+      "n": 10,
+      "rerank": "bm25",
+      "sources": [
+        "Crossref",
+        "DOAJ",
+        "OpenAlex",
+        "arXiv"
+      ],
+      "seconds": 10.2,
+      "notes": [
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f18",
+      "kind": "title",
+      "query": "BERTScore: Evaluating Text Generation with BERT",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "BERTScore: Evaluating Text Generation with BERT",
+      "n": 10,
+      "rerank": "bm25",
+      "sources": [
+        "Crossref",
+        "OpenAlex",
+        "arXiv"
+      ],
+      "seconds": 9.0,
+      "notes": [
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f19",
+      "kind": "topic",
+      "query": "chunking strategies for retrieval augmented generation",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "Text Chunking Strategies for Retrieval-Augmented Generation: A Survey",
+      "n": 10,
+      "rerank": "llm",
+      "sources": [
+        "Crossref",
+        "DOAJ",
+        "OpenAlex",
+        "arXiv"
+      ],
+      "seconds": 11.1,
+      "notes": [
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f20",
+      "kind": "topic",
+      "query": "reranking in dense retrieval",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "Test-Time Training for Zero-Resource Dense Retrieval Reranking",
+      "n": 10,
+      "rerank": "llm",
+      "sources": [
+        "Crossref",
+        "OpenAlex",
+        "arXiv"
+      ],
+      "seconds": 9.4,
+      "notes": [
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f21",
+      "kind": "topic",
+      "query": "long context language models efficient attention",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "X-former Elucidator: Reviving Efficient Attention for Long Context Language Modeling",
+      "n": 10,
+      "rerank": "llm",
+      "sources": [
+        "Crossref",
+        "OpenAlex",
+        "arXiv"
+      ],
+      "seconds": 13.3,
+      "notes": [
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f22",
+      "kind": "topic",
+      "query": "hallucination evaluation for large language models",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "HaluEval: A Large-Scale Hallucination Evaluation Benchmark for Large Language Models",
+      "n": 10,
+      "rerank": "llm",
+      "sources": [
+        "Crossref",
+        "OpenAlex",
+        "arXiv"
+      ],
+      "seconds": 15.8,
+      "notes": [
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f23",
+      "kind": "topic",
+      "query": "retrieval augmented generation survey",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "A Survey on Retrieval-Augmented Text Generation for Large Language Models",
+      "n": 10,
+      "rerank": "llm",
+      "sources": [
+        "Crossref",
+        "OpenAlex"
+      ],
+      "seconds": 13.1,
+      "notes": [
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f24",
+      "kind": "topic",
+      "query": "chain of thought reasoning distillation",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "MoDE-CoTD: Chain-of-Thought Distillation for Complex Reasoning Tasks with Mixture of Decou",
+      "n": 10,
+      "rerank": "llm",
+      "sources": [
+        "Crossref",
+        "DOAJ",
+        "OpenAlex"
+      ],
+      "seconds": 10.0,
+      "notes": [
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f25",
+      "kind": "topic",
+      "query": "multimodal large language model vision encoder",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "VCoder: Versatile Vision Encoders for Multimodal Large Language Models",
+      "n": 10,
+      "rerank": "llm",
+      "sources": [
+        "OpenAlex",
+        "arXiv"
+      ],
+      "seconds": 20.3,
+      "notes": [
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f26",
+      "kind": "topic",
+      "query": "graph neural network recommendation",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "Carec: Cellular Automata for Dynamic Graph Neural Network Recommendation",
+      "n": 10,
+      "rerank": "llm",
+      "sources": [
+        "Crossref",
+        "OpenAlex"
+      ],
+      "seconds": 15.4,
+      "notes": [
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f27",
+      "kind": "topic",
+      "query": "parameter efficient fine-tuning LoRA",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "One-for-All: Generalized LoRA for Parameter-Efficient Fine-tuning",
+      "n": 10,
+      "rerank": "llm",
+      "sources": [
+        "Crossref",
+        "OpenAlex"
+      ],
+      "seconds": 18.4,
+      "notes": [
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f28",
+      "kind": "topic",
+      "query": "speculative decoding inference acceleration",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "Speculative Decoding with CTC-based Draft Model for LLM Inference Acceleration",
+      "n": 9,
+      "rerank": "llm",
+      "sources": [
+        "Crossref",
+        "DOAJ"
+      ],
+      "seconds": 74.1,
+      "notes": [
+        "arXiv 这次没返回结果（ReadTimeout）",
+        "OpenAlex 这次没返回结果（RuntimeError: OpenAlex HTTP 429）",
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））",
+        "这批结果里没有可直接取全文的链接：写综述时这些论文会退化为只读摘要"
+      ]
+    },
+    {
+      "id": "f29",
+      "kind": "topic",
+      "query": "retrieval evaluation benchmark BEIR",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "Optimizing Embedding Models for Information Retrieval: A Comprehensive BEIR Benchmarking S",
+      "n": 7,
+      "rerank": "llm",
+      "sources": [
+        "Crossref",
+        "DOAJ"
+      ],
+      "seconds": 62.1,
+      "notes": [
+        "arXiv 这次没返回结果（ReadTimeout）",
+        "OpenAlex 这次没返回结果（RuntimeError: OpenAlex HTTP 429）",
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f30",
+      "kind": "topic",
+      "query": "knowledge editing in language models",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "Editing Factual Knowledge in Language Models",
+      "n": 10,
+      "rerank": "llm",
+      "sources": [
+        "Crossref",
+        "OpenAlex",
+        "arXiv"
+      ],
+      "seconds": 33.3,
+      "notes": [
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f31",
+      "kind": "zh-title",
+      "query": "面向私有云运营场景的检索增强生成系统设计与实践",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "Implementing Retrieval Augmented Generation for Intelligent Enterprise Cloud Information S",
+      "n": 10,
+      "rerank": "llm",
+      "sources": [
+        "Crossref",
+        "OpenAlex",
+        "arXiv"
+      ],
+      "seconds": 26.7,
+      "notes": [
+        "检索词译成英文再查（retrieval-augmented generation private cloud operations system design practice）",
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f32",
+      "kind": "zh-title",
+      "query": "基于社会媒体数据增强的交通态势感知研究及进展",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "A deep learning approach for detecting traffic accidents from social media data",
+      "n": 10,
+      "rerank": "llm",
+      "sources": [
+        "OpenAlex",
+        "arXiv"
+      ],
+      "seconds": 23.6,
+      "notes": [
+        "检索词译成英文再查（social media data augmentation traffic situation awareness survey）",
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f33",
+      "kind": "zh-topic",
+      "query": "检索增强生成",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "A Survey of Retrieval-Augmented Generation (RAG) for Large Language Models",
+      "n": 10,
+      "rerank": "llm",
+      "sources": [
+        "OpenAlex",
+        "arXiv"
+      ],
+      "seconds": 11.7,
+      "notes": [
+        "检索词译成英文再查（retrieval augmented generation RAG large language models）",
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f34",
+      "kind": "zh-topic",
+      "query": "大语言模型幻觉评测",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "HaluEval: A Large-Scale Hallucination Evaluation Benchmark for Large Language Models",
+      "n": 10,
+      "rerank": "llm",
+      "sources": [
+        "OpenAlex",
+        "arXiv"
+      ],
+      "seconds": 14.3,
+      "notes": [
+        "检索词译成英文再查（large language model hallucination evaluation benchmark）",
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f35",
+      "kind": "zh-topic",
+      "query": "图神经网络推荐",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "KerGNNT: an interpretable graph neural network recommendation model",
+      "n": 10,
+      "rerank": "llm",
+      "sources": [
+        "Crossref",
+        "OpenAlex"
+      ],
+      "seconds": 13.9,
+      "notes": [
+        "检索词译成英文再查（graph neural network recommendation）",
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f36",
+      "kind": "zh-topic",
+      "query": "扩散模型视频生成",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "VideoCrafter1: Open Diffusion Models for High-Quality Video Generation",
+      "n": 10,
+      "rerank": "llm",
+      "sources": [
+        "OpenAlex",
+        "arXiv"
+      ],
+      "seconds": 14.2,
+      "notes": [
+        "检索词译成英文再查（diffusion models video generation）",
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f37",
+      "kind": "zh-topic",
+      "query": "参数高效微调",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "Balancing Efficiency and Performance: A Comparative Study of LoRA, Adapters, and Prompt Tu",
+      "n": 10,
+      "rerank": "llm",
+      "sources": [
+        "OpenAlex",
+        "arXiv"
+      ],
+      "seconds": 14.0,
+      "notes": [
+        "检索词译成英文再查（parameter-efficient fine-tuning PEFT adapter LoRA prompt tuning）",
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f38",
+      "kind": "zh-topic",
+      "query": "长上下文注意力优化",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "Leave No Context Behind: Efficient Infinite Context Transformers with Infini-attention",
+      "n": 10,
+      "rerank": "llm",
+      "sources": [
+        "OpenAlex",
+        "arXiv"
+      ],
+      "seconds": 15.2,
+      "notes": [
+        "检索词译成英文再查（long context attention optimization efficient transformer）",
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f39",
+      "kind": "zh-topic",
+      "query": "代码生成大模型",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "A Survey on Large Language Models for Code Generation",
+      "n": 10,
+      "rerank": "llm",
+      "sources": [
+        "OpenAlex",
+        "arXiv"
+      ],
+      "seconds": 12.4,
+      "notes": [
+        "检索词译成英文再查（code generation large language model）",
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    },
+    {
+      "id": "f40",
+      "kind": "zh-topic",
+      "query": "知识图谱问答",
+      "ok": true,
+      "hit": true,
+      "found_rank": 1,
+      "top1_title": "Question-guided Knowledge Graph Re-scoring and Injection for Knowledge Graph Question Answ",
+      "n": 10,
+      "rerank": "llm",
+      "sources": [
+        "OpenAlex",
+        "arXiv"
+      ],
+      "seconds": 13.3,
+      "notes": [
+        "检索词译成英文再查（knowledge graph question answering KGQA）",
+        "Semantic Scholar 这次没返回结果（RuntimeError: Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY））"
+      ]
+    }
+  ]
+}
