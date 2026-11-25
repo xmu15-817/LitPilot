@@ -6,14 +6,12 @@
 它和聊天机器人的差别只有一件事：**证据**。表里每条结论都有 A/B/C/D 证据等级，
 A/B 才能进结论；C/D 保留在表里并标明"已排除"，不静默丢弃；抽不到就写"未抽取到"，不编造。
 
-## 运行链路
+## 两条运行链路（都能跑，用途不同）
 
 | 入口 | 端口 | 是什么 |
 |---|---|---|
 | `start.bat` | 8000 | **主链路**：`app.py` + planner / executor / memory / synth + 六工具 + A/B/C/D 核对 + SSE 回放。评测与部署都跑这条 |
-
-> 本包里没有附带旧链路的 `static/` 与 `agent/` 目录，`start_legacy.bat` / `server.py` 已不可用（双击会报
-> `ModuleNotFoundError: agent`）；旧链路的 `/api/choice`、`/api/ask` 功能在主链路里由检索词确认闸门覆盖。
+| `start_legacy.bat` | 8848 | 早期本地演示：`server.py` + `static/index.html`，保留 `/api/choice`（人机协同选方向）与 `/api/ask`（追问） |
 
 `web/index.html` 是主链路界面（步骤 / 记忆库 / 指标卡 / 时间线 / 对比表 / 研究判断）。
 
@@ -62,10 +60,6 @@ DEEPSEEK_API_KEY=sk-你的key
 ## 评测
 
 评测集 `evals/tasks.json`：20 条任务（中英混合，easy/medium/hard 三级）。
-
-> 本包未附带 `evals/` 目录（评测任务与历史结果留在作者机器上）：`tools/run_eval.py`、
-> `tools/run_find_eval.py` 跑之前需要先按 `evals/tasks.json` / `evals/find_queries.json`
-> 的格式准备这两个文件。下面的数字是作者实测存档，供参考。
 
 ```powershell
 .\.venv\Scripts\python.exe tools\run_eval.py --limit 20   # 真模型 + arXiv
@@ -317,7 +311,7 @@ Crossref 记录多半没有开放 PDF，Unpaywall 也找不到时会退化为只
 | `trace.py` | JSONL trace、多订阅者广播、演示停顿计时 |
 | `tools/` | 六个工具 + `run_eval.py`；`tools/papercheck/` 是论文核对 skill 的三个脚本（原样 vendored）；一次性脚本在 `scratch/`，不进发布包 |
 | `web/` | 主链路前端（无构建链） |
-| `evals/` | 20 条任务与历次结果（本包未附带，见「评测」一节的说明） |
+| `evals/` | 20 条任务、40 条查找查询与历次评测结果 |
 | `tests/tests_core.py` | 25 个 unittest（契约、指标分母、SSE 广播、路径穿越、发布包不含密钥等） |
 | `tests/tests_verifier.py` | 9 个 unittest（数值过滤、表格行识别、参考文献解析、self/external 判定、报告结构） |
 | `tests/tests_finder.py` | 17 个 unittest（意图判断、编号/DOI 识别、去重合并、聚类分组、语言识别、种子还原、路由注册） |

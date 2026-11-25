@@ -1,0 +1,46 @@
+{
+  "stats": {
+    "generatedAt": "2026-11-26T00:47:00",
+    "engine": "executor.execute (A/B/C/D claim-level)",
+    "mock": true,
+    "tasks": 1,
+    "completed": 1,
+    "completionRate": 1.0,
+    "avgCcr": 0.938,
+    "microCcr": 0.938,
+    "avgFieldCompleteness": 1.0,
+    "avgFulltextRate": 1.0,
+    "avgDatasetRate": 1.0,
+    "avgMetricRate": 1.0,
+    "avgSeconds": 0.3,
+    "totalCostUsd": 0.0,
+    "totalClaims": 16,
+    "totalVerified": 15
+  },
+  "rows": [
+    {
+      "id": "t01",
+      "topic": "retrieval augmented generation",
+      "level": "easy",
+      "papers": 5,
+      "fulltext": 5,
+      "fulltext_rate": 1.0,
+      "claims": 16,
+      "claims_verified": 15,
+      "papers_with_claims": 5,
+      "cite_rate": 0.938,
+      "dataset_rate": 1.0,
+      "metric_rate": 1.0,
+      "field_completeness": 1.0,
+      "weak_claims": 1,
+      "retries": 1,
+      "failures": 0,
+      "seconds": 0.26,
+      "paused_s": 5.37,
+      "llm_calls": 0,
+      "cost_usd": 0.0,
+      "ok": true,
+      "error": ""
+    }
+  ]
+}
