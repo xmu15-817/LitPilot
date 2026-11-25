@@ -33,7 +33,9 @@ def build_rows(
     for paper in papers:
         field = fields.get(paper.paper_id)
         paper_claims = claims.get(paper.paper_id, [])
-        level = worst_level(paper_claims) if paper_claims else EvidenceLevel.C
+        # 没有任何结论 = 没有任何证据：按契约标 D（无出处），不借 C 的"仅摘要"语义
+        # 把它抬高一级——抽取全失败的轮次不该在表里看起来像"核过摘要"。
+        level = worst_level(paper_claims) if paper_claims else EvidenceLevel.D
         rows.append(
             TableRow(
                 paper_id=paper.paper_id,

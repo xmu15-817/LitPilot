@@ -70,6 +70,10 @@ async def _first_pass_paper(st: State, tr: Trace, paper: Paper, index: int) -> N
     tag = _short(paper.title)
     fault = st.inject_fault and index == 2  # the third paper times out, once
 
+    # 大 PDF 在慢网下可能下载几分钟，而超时只是"空闲"超时——先给一行可见的
+    # "取全文中"，否则这段时间界面看起来像卡死。
+    tr.emit("fetch", f"《{tag}》取全文中…（在线下载或读本地缓存）", tool="fetch_pdf", status="info",
+            detail={"paper_id": paper.paper_id})
     try:
         await fetch_pdf(paper, mock=st.mock, fault=fault)
         tr.emit(
@@ -424,7 +428,10 @@ async def execute(
                     "llm": "ready" if config.llm_ready() else "missing key",
                     "inject_fault": "第 3 篇模拟下载超时（演示用，非真实网络故障）" if inject_fault else None})
     plan = await planner.make_plan(topic, mock=mock)
-    tr.emit("planner", "拆解为 5 个子任务", detail=plan, decision="串行执行；任一工具失败即降级，不中断整轮")
+    # query_source 一定要露在标题里：拆题从模型降级到规则时，用户看到的检索词
+    # 会明显变差（中文原句直接当检索式），这件事必须可见，不能只埋在 detail 里。
+    tr.emit("planner", f"拆解为 5 个子任务（检索词来源：{plan['query_source']}）",
+            detail=plan, decision="串行执行；任一工具失败即降级，不中断整轮")
     await tr.pause(0.3)
 
     # 人机协同：检索方向错了，后面读得再仔细也是白读。所以在这里停一下，

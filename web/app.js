@@ -7,7 +7,7 @@ const state = {
   runId: null, es: null, events: 0, step: 0, conclusion: "", followups: [],
   mode: "review", findItems: [], findPicked: new Set(), findSeq: 0,
   findData: null, findYear: 0, findSort: "rel", findHasPdf: false, findTop: false,
-  findSources: new Set(["arXiv", "OpenAlex", "Crossref", "S2"]), findCites: {},
+  findSources: new Set(["arXiv", "OpenAlex", "Crossref", "S2", "DOAJ"]), findCites: {},
   gateQueries: [], gateTimer: null,
 };
 

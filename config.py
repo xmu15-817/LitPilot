@@ -31,7 +31,12 @@ for _p in (DATA_DIR, CACHE_DIR, PDF_DIR, SEARCH_DIR, TEXT_DIR, RUNS_DIR):
     _p.mkdir(parents=True, exist_ok=True)
 
 # ---------------------------------------------------------------- model
-DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY", "").strip()
+# 占位符或含非 ASCII 字符的 key 一律视为未配置：start.bat 首次运行会把 .env.example
+# 复制成 .env，里面的 `sk-在这里填你的key` 是中文——不拦住的话，每次模型调用都死在
+# HTTP 头编码上（'ascii' codec can't encode），而页面还挂着"模型就绪"的绿标。
+# 宁可进离线语料，也不假装在线。
+_RAW_KEY = os.getenv("DEEPSEEK_API_KEY", "").strip()
+DEEPSEEK_API_KEY = _RAW_KEY if _RAW_KEY.isascii() else ""
 DEEPSEEK_BASE_URL = os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com").rstrip("/")
 DEEPSEEK_MODEL = os.getenv("DEEPSEEK_MODEL", "deepseek-chat")
 LLM_TIMEOUT_S = float(os.getenv("LITPILOT_LLM_TIMEOUT", "90"))
@@ -71,7 +76,8 @@ MAX_CONCURRENT = int(os.getenv("LITPILOT_MAX_CONCURRENT", "1"))
 # 失败原因会写进 trace。留空 = 没有备用（此时宁可降级到规则抽取，也不假装还在调模型）。
 # 任何 OpenAI 兼容端点都行（含本地 ollama：http://127.0.0.1:11434/v1，key 填 ollama）。
 DEEPSEEK_BACKUP_BASE_URL = os.getenv("DEEPSEEK_BACKUP_BASE_URL", "").strip().rstrip("/")
-DEEPSEEK_BACKUP_API_KEY = os.getenv("DEEPSEEK_BACKUP_API_KEY", "").strip()
+_RAW_BACKUP_KEY = os.getenv("DEEPSEEK_BACKUP_API_KEY", "").strip()
+DEEPSEEK_BACKUP_API_KEY = _RAW_BACKUP_KEY if _RAW_BACKUP_KEY.isascii() else ""
 DEEPSEEK_BACKUP_MODEL = os.getenv("DEEPSEEK_BACKUP_MODEL", DEEPSEEK_MODEL).strip() or DEEPSEEK_MODEL
 BACKUP_READY = bool(DEEPSEEK_BACKUP_BASE_URL and DEEPSEEK_BACKUP_API_KEY)
 

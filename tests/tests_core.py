@@ -74,6 +74,14 @@ class TableContract(unittest.TestCase):
         self.assertEqual(row.venue, "arXiv")
         self.assertTrue(row.used_in_conclusion)
 
+    def test_row_without_claims_is_level_d(self):
+        """Regression: extraction failed entirely -> no evidence at all, which is D,
+        not C (C means 'abstract only', and borrowing it made a dead run look verified)."""
+        rows = build_rows([_paper()], {}, {})
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0].worst_level, EvidenceLevel.D)
+        self.assertFalse(rows[0].used_in_conclusion)
+
     def test_row_roundtrips_through_json(self):
         rows = build_rows([_paper()], {"2401.00001": _field()}, {"2401.00001": [_claim()]})
         again = TableRow.model_validate_json(rows[0].model_dump_json())
