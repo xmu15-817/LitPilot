@@ -431,7 +431,9 @@ async def trace(run_id: str) -> dict:
 
 @app.get("/")
 async def index() -> FileResponse:
-    return FileResponse(config.WEB_DIR / "index.html")
+    resp = FileResponse(config.WEB_DIR / "index.html")
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
 
 
 # ---------------------------------------------------------------- 论文核对
@@ -498,4 +500,17 @@ async def download() -> FileResponse:
     )
 
 
-app.mount("/web", StaticFiles(directory=str(config.WEB_DIR)), name="web")
+class NoCacheStaticFiles(StaticFiles):
+    """静态资源总是让浏览器拿 ETag 回来对一遍（no-cache ≠ 不缓存）。
+
+    前端是"改完刷新就要看到"的开发节奏，而这批文件又小（<60KB），
+    协商缓存的代价可以忽略；被旧 CSS/JS 坑一次的代价更大。
+    """
+
+    def file_response(self, full_path, stat_result, scope, status_code=200):
+        resp = super().file_response(full_path, stat_result, scope, status_code)
+        resp.headers["Cache-Control"] = "no-cache"
+        return resp
+
+
+app.mount("/web", NoCacheStaticFiles(directory=str(config.WEB_DIR)), name="web")

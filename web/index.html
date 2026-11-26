@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>LitPilot · 文献综述智能体</title>
-<link rel="stylesheet" href="/web/style.css" />
+<link rel="stylesheet" href="/web/style.css?v=9" />
 </head>
 <body>
 <header class="top">
@@ -15,6 +15,12 @@
       <p>文献综述智能体 · 每条结论都能翻回原文</p>
     </div>
   </div>
+  <!-- 功能切换住在顶栏正中：开场页和正式页共用这一个顶栏，logo 与名称的位置不变 -->
+  <nav class="modes" id="modes" role="tablist" aria-label="想做什么">
+    <button class="mode active" data-mode="review" role="tab" aria-selected="true">写综述</button>
+    <button class="mode" data-mode="find" role="tab" aria-selected="false">找论文</button>
+    <button class="mode" data-mode="verify" role="tab" aria-selected="false">核对论文</button>
+  </nav>
   <div class="top-right">
     <label class="switch" title="离线语料：不联网、不调用模型，断网也能演示">
       <input type="checkbox" id="mockToggle" checked />
@@ -26,53 +32,57 @@
   </div>
 </header>
 
-<div class="shell">
-  <aside class="rail">
-    <section class="rail-block">
-      <h2>执行步骤</h2>
-      <ol class="steps" id="steps">
-        <li data-step="1"><span class="n">1</span><span>界定问题与边界</span></li>
-        <li data-step="2"><span class="n">2</span><span>检索近五年代表工作</span></li>
-        <li data-step="3"><span class="n">3</span><span>逐篇精读并抽取字段</span></li>
-        <li data-step="4"><span class="n">4</span><span>横向对比成表</span></li>
-        <li data-step="5"><span class="n">5</span><span>逐条核对出处</span></li>
-        <li data-step="6"><span class="n">6</span><span>归纳共识与空白</span></li>
-      </ol>
-    </section>
+<!-- 开场页：项目核心写在正中，三大功能做成入口。点任意入口进入正式页 -->
+<section class="splash" id="splash" aria-label="LitPilot">
+  <div class="splash-inner">
+    <p class="sp-eyebrow" style="--i:0">文献综述智能体</p>
+    <h2 class="sp-title" style="--i:1">输入一个研究主题，<br />得到一张<em>每条结论都能翻回原文</em>的对比表</h2>
+    <p class="sp-flow" style="--i:2">拆题 → 检索近五年代表工作 → 读全文抽取 → 横向成表 → 逐条核对出处 → 归纳共识与空白</p>
+    <button class="sp-cta" id="splashCta" style="--i:4">开始你的课题学习之旅吧<span class="arrow">→</span></button>
+    <div class="sp-cards">
+      <button class="sp-card" data-mode="review" style="--c:0">
+        <span class="sp-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10M3 15h6"/></svg></span>
+        <b>写综述</b>
+        <span>一句话主题，换来对比表、研究判断和开题灵感</span>
+      </button>
+      <button class="sp-card" data-mode="find" style="--c:1">
+        <span class="sp-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></span>
+        <b>找论文</b>
+        <span>题名、关键词、arXiv 编号或 DOI，找到值得读的那几篇</span>
+      </button>
+      <button class="sp-card" data-mode="verify" style="--c:2">
+        <span class="sp-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5.5c0 4.4-3 7.6-7 9.5-4-1.9-7-5.1-7-9.5V6l7-3z"/><path d="M9 12l2.2 2.2L15.5 10"/></svg></span>
+        <b>核对论文</b>
+        <span>论文里的数字，能不能翻回真实、对得上的来源</span>
+      </button>
+    </div>
+    <p class="sp-foot" style="--i:6">数据来自 arXiv 等开放接口 · 每一轮的过程都能回放</p>
+  </div>
+</section>
 
+<div class="shell" id="app" hidden>
+  <aside class="rail">
     <section class="rail-block">
       <h2>记忆库 <span class="count" id="memCount">0 条</span></h2>
       <ul class="memory" id="memory">
         <li class="empty">运行后这里会出现本轮写进记忆的论文要点。</li>
       </ul>
     </section>
-
-    <section class="rail-block rail-metrics" id="railMetrics" hidden>
-      <h2>本轮指标</h2>
-      <dl class="kv">
-        <div><dt>引用可核对率</dt><dd id="mCcr">—</dd></div>
-        <div><dt>结论覆盖</dt><dd id="mCoverage">—</dd></div>
-        <div><dt>字段完整率</dt><dd id="mField">—</dd></div>
-        <div><dt>证据等级</dt><dd id="mLevels">—</dd></div>
-        <div><dt>失败 / 重试</dt><dd id="mFail">—</dd></div>
-      </dl>
-    </section>
   </aside>
 
   <main class="doc">
     <section class="ask">
-      <div class="modes" id="modes" role="tablist" aria-label="想做什么">
-        <button class="mode active" data-mode="review" role="tab" aria-selected="true">写综述</button>
-        <button class="mode" data-mode="find" role="tab" aria-selected="false">找论文</button>
-        <button class="mode" data-mode="verify" role="tab" aria-selected="false">核对论文</button>
-      </div>
-      <label class="ask-label" for="topic" id="askLabel">想综述什么？</label>
+      <label class="ask-label" for="topic" id="askLabel">输入你想综述的主题，看看别人都做到了什么程度。</label>
       <div class="ask-row">
         <input id="topic" type="text" spellcheck="false"
                value="面向长文档的检索增强生成中片段切分与重排序的对比研究"
                placeholder="例如：检索增强生成中的片段切分策略对比" />
         <button id="runBtn" class="primary">运行</button>
       </div>
+      <p class="ask-note" id="traceEmpty">
+        点「<span id="hintBtn">查找</span>」，过程会实时填进下面六个步骤里：界定问题 → 检索 → 精读抽取 → 成表 → 核对出处 → 归纳判断。
+        默认每一步只显示第一行，点「展开全部」可以查看这一步的完整过程；页面不会自己往下滚。
+      </p>
       <p class="mode-hint" id="modeHint" hidden></p>
       <div class="ask-opts">
         <label class="check" title="第三篇论文首次下载超时，用来演示降级与重试">
@@ -81,16 +91,15 @@
         <label class="check" title="拆解完先停一下，把检索词给你看一眼；不改就点继续">
           <input type="checkbox" id="hitlToggle" checked /> 先让我确认检索词
         </label>
-        <select id="history" title="回放历史运行">
-          <option value="">历史运行…</option>
+        <select id="history" title="回放历史记录">
+          <option value="">历史记录…</option>
         </select>
       </div>
       <div class="gate" id="gatePanel" hidden>
         <div class="gate-head">
-          <strong>检索词先给你看一眼</strong>
+          <span class="gate-title"><strong>检索词先给你看一眼</strong><span class="gate-note">（改的是检索方向，不是结论；最多 6 条，不改就点「跳过」用原计划）</span></span>
           <span class="gate-count" id="gateCount"></span>
         </div>
-        <p class="hint">改的是检索方向，不是结论。最多 6 条；不改就点「跳过」用原计划。</p>
         <div class="gate-rows" id="gateRows"></div>
         <div class="gate-foot">
           <button id="gateGo" class="primary mini">用这些检索词继续</button>
@@ -139,11 +148,23 @@
       </div>
     </section>
 
-    <ol class="timeline" id="trace"></ol>
-    <p class="hint" id="traceEmpty">
-      点「运行」，每一步都会出现在这里：规划 → 检索 → 精读抽取 → 成表 → 核对出处 → 归纳判断。<br />
-      每个时间戳都可以点开看它当时调用了哪个工具、写下了什么决定。
-    </p>
+    <!-- 过程区：左边是按步骤分组的时间线（左宽），右边是本轮指标（右窄） -->
+    <section class="workbench">
+      <div class="wb-main">
+        <ol class="timeline" id="trace"></ol>
+      </div>
+      <aside class="wb-side" aria-label="本轮指标">
+        <h2>本轮指标</h2>
+        <dl class="kv">
+          <div class="kv-row"><dt>引用可核对率<button class="tip-btn" data-tip="ccr" aria-label="引用可核对率是什么意思">?</button></dt><dd id="mCcr">—</dd></div>
+          <div class="kv-row"><dt>结论覆盖<button class="tip-btn" data-tip="coverage" aria-label="结论覆盖是什么意思">?</button></dt><dd id="mCoverage">—</dd></div>
+          <div class="kv-row"><dt>字段完整率<button class="tip-btn" data-tip="field" aria-label="字段完整率是什么意思">?</button></dt><dd id="mField">—</dd></div>
+          <div class="kv-row"><dt>证据等级<button class="tip-btn" data-tip="levels" aria-label="证据等级是什么意思">?</button></dt><dd id="mLevels">—</dd></div>
+          <div class="kv-row"><dt>失败 / 重试<button class="tip-btn" data-tip="fail" aria-label="失败与重试是什么意思">?</button></dt><dd id="mFail">—</dd></div>
+        </dl>
+        <div class="tip-pop" id="metricTip" hidden></div>
+      </aside>
+    </section>
 
     <section class="block followup" id="followup" hidden>
       <h2>接下来聚焦哪个方向？<span class="muted">也可以自己写一个</span></h2>
@@ -224,6 +245,6 @@
   </main>
 </div>
 
-<script src="/web/app.js"></script>
+<script src="/web/app.js?v=9"></script>
 </body>
 </html>

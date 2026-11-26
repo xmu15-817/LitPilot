@@ -9,21 +9,24 @@ const state = {
   findData: null, findYear: 0, findSort: "rel", findHasPdf: false, findTop: false,
   findSources: new Set(["arXiv", "OpenAlex", "Crossref", "S2", "DOAJ"]), findCites: {},
   gateQueries: [], gateTimer: null,
+  // 时间线：runLive = 这一轮正在跑（当前步骤实时展开）；opened = 用户手动展开/收起的步骤。
+  runLive: false, opened: {}, entered: false,
 };
 
 /* 三种意图共用同一个输入框：换的是"按下按钮之后发生什么"，不是让用户去另一个页面。
    输入框里的内容不随模式清空——用户常常先写主题，发现想找具体论文再切标签。 */
 const MODE_UI = {
-  review: { label: "想综述什么？", button: "运行", placeholder: "例如：检索增强生成中的片段切分策略对比" },
+  review: { label: "输入你想综述的主题，看看别人都做到了什么程度。", button: "运行", placeholder: "例如：检索增强生成中的片段切分策略对比" },
   find: { label: "想找哪篇论文？", button: "查找", placeholder: "论文题名、关键词、arXiv 编号（2005.11401）或 DOI 都行" },
   verify: { label: "要核对哪篇论文？", button: "核对", placeholder: "arXiv 编号（如 2005.11401），或切到下方粘贴正文" },
 };
 
-/* node -> 第几步。时间线里只在"跨步"时插一条步骤标题，避免每行都重复。 */
+/* node -> 第几步。时间线按这个映射把事件归进对应步骤的分组里。
+   memory 归第 2 步：召回发生在检索之前，语义上属于"准备检索"而不是"精读"。 */
 const STEP_OF = {
-  planner: 1, search: 2,
-  memory: 3, fetch: 3, parse: 3, extract: 3, verify: 3,
-  table: 4, critic: 5,
+  planner: 1, search: 2, memory: 2,
+  fetch: 3, parse: 3, extract: 3, verify: 3,
+  table: 4, critic: 5, cluster: 6,
   synth: 6, metrics: 6, done: 6,
 };
 const STEP_NAME = {
@@ -34,6 +37,7 @@ const NODE_LABEL = {
   planner: "PLAN", search: "SEARCH", fetch: "FETCH", parse: "PARSE",
   extract: "EXTRACT", verify: "VERIFY", table: "TABLE", critic: "CRITIC",
   memory: "MEMORY", synth: "SYNTH", metrics: "METRIC", done: "DONE",
+  cluster: "CLUSTER", llm: "LLM",
 };
 
 /* ---------- 启动 ---------- */
@@ -82,9 +86,61 @@ async function boot() {
   $("verifyArxiv").addEventListener("keydown", (e) => { if (e.key === "Enter") startVerify(); });
   $("gateGo").onclick = () => answerGate();
   $("gateSkip").onclick = () => answerGate(state.gateQueries);
+  // 闸门面板平时住在输入区下方（gateHome），开闸时被搬进时间线的"步骤一"分组里；
+  // 记住老家在哪，关闸/重置时搬回去，免得被时间线重建时一起清掉。
+  state.gateHome = $("gatePanel").parentElement;
 
+  /* 开场页：三个功能入口 + 正中的开始按钮。点哪个就带着哪种模式进正式页。 */
+  document.querySelectorAll("#splash .sp-card").forEach((b) => {
+    b.onclick = () => enterApp(b.dataset.mode);
+  });
+  $("splashCta").onclick = () => enterApp("review");
+
+  /* 指标旁的问号：点开看大白话说明，点别处或按 Esc 收起。 */
+  document.querySelectorAll(".tip-btn").forEach((b) => {
+    b.onclick = (e) => { e.stopPropagation(); showMetricTip(b); };
+  });
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest("#metricTip")) hideMetricTip();
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") hideMetricTip(); });
+
+  /* 带 ?replay= 进来的是深链接（刷新、分享）：直接落到正式页回放，不展示开场。 */
   const replay = new URLSearchParams(location.search).get("replay");
-  if (replay) replayRun(replay);
+  if (replay) { enterApp("review", true); replayRun(replay); }
+}
+
+/* ---------- 开场页 → 正式页 ---------- */
+/* 不做真的跳转：正式页一直在 DOM 里，切换只是一段 300ms 的淡出。
+   顶栏是共用的，所以 logo 与名称从头到尾待在同一个位置。 */
+function enterApp(mode, instant) {
+  if (state.entered) return;
+  state.entered = true;
+  const splash = $("splash");
+  if (instant) {
+    splash.hidden = true;
+  } else {
+    splash.classList.add("leaving");
+    setTimeout(() => { splash.hidden = true; }, 320);
+  }
+  document.body.classList.add("app");
+  const app = $("app");
+  app.hidden = false;
+  if (!instant) {
+    app.classList.add("enter");
+    app.addEventListener("animationend", () => app.classList.remove("enter"), { once: true });
+  }
+  window.scrollTo(0, 0);
+  // 六个步骤从一开始就显示在时间线原位（都是"未开始"）：清单是路线图，
+  // 不该等点了运行才出现。
+  renderStepGroups();
+  setMode(mode);
+  // 「核对论文」的表单在页面下方：等过渡走完再滚过去，不然动画和滚动会抢。
+  if (mode === "verify") {
+    setTimeout(() => $("verifyBlock").scrollIntoView({
+      behavior: instant ? "auto" : "smooth", block: "start",
+    }), instant ? 0 : 360);
+  }
 }
 
 /* ---------- 意图：写综述 / 找论文 / 核对论文 ---------- */
@@ -99,6 +155,8 @@ function setMode(mode) {
   const ui = MODE_UI[mode];
   $("askLabel").textContent = ui.label;
   $("runBtn").textContent = ui.button;
+  // 输入框下方那句提示里的动词跟着按钮走：运行 / 查找 / 核对
+  $("hintBtn").textContent = ui.button;
   $("topic").placeholder = ui.placeholder;
   $("modeHint").hidden = true;
   $("findBlock").hidden = mode !== "find" || !state.findItems.length;
@@ -467,6 +525,9 @@ function openGate(detail) {
     rows.appendChild(row);
   });
   $("gatePanel").hidden = false;
+  // 面板出现在它发生的地方：时间线的"步骤一"分组里，而不是输入框下方
+  const host = document.querySelector('.step-group[data-step="1"] .sg-events');
+  if (host) host.appendChild($("gatePanel"));
   let left = Number(detail.timeout_s || 90);
   const tick = () => {
     $("gateCount").textContent = left > 0 ? `${left} 秒后自动继续` : "已超时，按原计划继续";
@@ -482,6 +543,7 @@ function openGate(detail) {
 
 function closeGate() {
   $("gatePanel").hidden = true;
+  if (state.gateHome) state.gateHome.appendChild($("gatePanel"));
   if (state.gateTimer) { clearInterval(state.gateTimer); state.gateTimer = null; }
 }
 
@@ -515,6 +577,7 @@ async function startRun(topic, seeds) {
   btn.disabled = true;
   btn.textContent = seeds && seeds.length ? "精读中…" : "运行中…";
   resetUI();
+  state.runLive = true;
   if (seeds && seeds.length) {
     $("findBlock").hidden = true;
     pushEvent({ node: "planner", status: "info", ts: new Date().toISOString(),
@@ -547,7 +610,8 @@ async function startRun(topic, seeds) {
 }
 
 function stopWith(msg) {
-  pushEvent({ node: "done", status: "error", title: msg, ts: new Date().toISOString() });
+  // 这一类消息（连不上后端、额度用完）不属于六个步骤里的任何一步，直接挂在时间线末尾
+  pushEvent({ node: "done", status: "error", title: msg, ts: new Date().toISOString(), ungrouped: true });
   finish();
 }
 
@@ -578,7 +642,7 @@ async function loadResult(runId) {
     if (data.status === "running") { setTimeout(() => loadResult(runId), 600); return; }
     renderResult(data);
   } catch (e) {
-    pushEvent({ node: "done", status: "warn", title: `读取结果失败：${e.message}` });
+    pushEvent({ node: "done", status: "warn", title: `读取结果失败：${e.message}`, ungrouped: true });
   } finally {
     finish();
     loadHistory();
@@ -586,6 +650,10 @@ async function loadResult(runId) {
 }
 
 function finish() {
+  state.runLive = false;
+  // 跑完之后回到默认样子：每一步只留第一行。用户手动展开过的步骤保持原样。
+  markStep();
+  document.querySelectorAll("#trace .step-group").forEach(refreshGroup);
   const btn = $("runBtn");
   btn.disabled = false;
   btn.textContent = (MODE_UI[state.mode] || MODE_UI.review).button;
@@ -594,41 +662,62 @@ function finish() {
 
 function resetUI() {
   closeGate();
-  $("trace").innerHTML = "";
+  renderStepGroups();
   $("traceEmpty").hidden = true;
   $("tbody").innerHTML = "";
   $("tableBlock").hidden = true;
   $("judgeBlock").hidden = true;
   $("followup").hidden = true;
-  $("railMetrics").hidden = true;
   $("foot").innerHTML = "";
   $("memory").innerHTML = '<li class="empty">运行中，读到的论文会写进记忆库。</li>';
   $("memCount").textContent = "0 条";
+  ["mCcr", "mCoverage", "mField", "mLevels", "mFail"].forEach((id) => { $(id).textContent = "—"; });
+  hideMetricTip();
   state.events = 0;
   state.step = 0;
   state.conclusion = "";
-  document.querySelectorAll("#steps li").forEach((li) => li.className = "");
+  state.opened = {};
 }
 
-/* ---------- 时间线 ---------- */
+/* ---------- 时间线：按步骤分组 ----------
+   左栏原来的"执行步骤"清单并进了这里：六个步骤各成一组，默认只露第一行，
+   其余折在「展开全部（剩 N 步）」后面。正在执行的那一步例外——它实时展开，
+   走到下一步时自动折回，所以一轮跑完之后的样子和默认一样。 */
 function pushEvent(ev) {
   const list = $("trace");
   const node = ev.node || "step";
   let step = STEP_OF[node] || state.step || 1;
 
-  // Critic 会重跑 fetch/parse/extract/verify——那些属于第 5 步（复核），
-  // 不能被算回第 3 步，否则左栏会在步骤之间来回跳。
-  if (step < state.step && node !== "planner") step = state.step;
+  // Critic 会重跑 fetch/parse/extract/verify，"处理第 N 篇"也是 planner 节点——
+  // trace 是纯时序的，回头的事件一律归入当前阶段，否则同一阶段会被拆散到两组。
+  if (step < state.step) step = state.step;
+
+  $("traceEmpty").hidden = true;
+
+  if (ev.ungrouped) {
+    list.appendChild(eventLi(ev, node));
+    return;
+  }
+  if (!list.querySelector(".step-group")) renderStepGroups();
 
   if (step > state.step) {
+    const prev = state.step;
     state.step = step;
-    const head = document.createElement("li");
-    head.className = "step-head";
-    head.textContent = `步骤 ${step} · ${STEP_NAME[step]}`;
-    list.appendChild(head);
-    markStep(step);
+    markStep();
+    // 上一步从这里开始不再是"进行中"，折回一行
+    const pg = list.querySelector(`.step-group[data-step="${prev}"]`);
+    if (pg) refreshGroup(pg);
   }
 
+  const group = list.querySelector(`.step-group[data-step="${step}"]`);
+  const li = eventLi(ev, node);
+  group.querySelector(".sg-events").appendChild(li);
+  state.events += 1;
+  refreshGroup(group);
+  // 页面保持静态：新事件只往里填，不拖着页面往下走。正在看的步骤由用户自己定位。
+}
+
+function eventLi(ev, node) {
   const li = document.createElement("li");
   li.className = `ev ${ev.status || "info"}`;
   const time = (ev.ts || "").slice(11, 19) || new Date().toTimeString().slice(0, 8);
@@ -645,17 +734,62 @@ function pushEvent(ev) {
       <div class="line"><span class="node-chip">${NODE_LABEL[node] || node}</span>${esc(ev.title || "")}</div>
       ${tool}${decision}${details}
     </div>`;
-  list.appendChild(li);
-  state.events += 1;
-
-  const last = list.lastElementChild;
-  if (last) last.scrollIntoView({ block: "nearest" });
+  return li;
 }
 
-function markStep(step) {
-  document.querySelectorAll("#steps li").forEach((li) => {
-    const n = Number(li.dataset.step);
-    li.className = n === step ? "active" : n < step ? "done" : "";
+/* 六个步骤先全部画出来（都是"未开始"）：清单本身就是一张路线图，不该等事件到了才出现。 */
+function renderStepGroups() {
+  const list = $("trace");
+  list.innerHTML = "";
+  for (let n = 1; n <= 6; n++) {
+    const g = document.createElement("li");
+    g.className = "step-group pending";
+    g.dataset.step = String(n);
+    g.innerHTML = `
+      <div class="sg-head">
+        <span class="n">${n}</span>
+        <span class="sg-name">${STEP_NAME[n]}</span>
+        <span class="sg-state">未开始</span>
+        <button class="sg-toggle" hidden></button>
+      </div>
+      <ol class="sg-events"></ol>`;
+    g.querySelector(".sg-toggle").onclick = () => {
+      state.opened[n] = !groupIsOpen(g);
+      refreshGroup(g);
+    };
+    list.appendChild(g);
+  }
+}
+
+/* 展开与否：用户点过的听用户的；否则只有"正在执行的这一步"实时展开。 */
+function groupIsOpen(g) {
+  // 闸门开着的时候，步骤一必须保持展开，否则面板会被一起折进去
+  if (g.querySelector('#gatePanel:not([hidden])')) return true;
+  const n = Number(g.dataset.step);
+  const manual = state.opened[n];
+  if (manual != null) return manual;
+  return state.runLive && n === state.step;
+}
+
+function refreshGroup(g) {
+  const evs = g.querySelectorAll(".ev");
+  evs.forEach((li, i) => li.classList.toggle("more", i > 0));
+  const rest = Math.max(0, evs.length - 1);
+  const open = groupIsOpen(g);
+  g.classList.toggle("open", open);
+  const btn = g.querySelector(".sg-toggle");
+  btn.hidden = rest === 0;
+  btn.textContent = open ? "收起" : `展开全部（剩 ${rest} 步）`;
+  g.querySelector(".sg-state").textContent = evs.length ? `${evs.length} 步` : "未开始";
+}
+
+function markStep() {
+  document.querySelectorAll("#trace .step-group").forEach((g) => {
+    const n = Number(g.dataset.step);
+    const reached = n <= state.step;
+    g.classList.toggle("active", reached && state.runLive && n === state.step);
+    g.classList.toggle("done", reached && !(state.runLive && n === state.step));
+    g.classList.toggle("pending", !reached);
   });
 }
 
@@ -675,6 +809,47 @@ function claimHtml(c) {
   </div>`;
 }
 
+/* ---------- 指标说明（大白话） ---------- */
+/* 面向第一次看到这五个词的人：先说这个数回答了什么问题，再说括号里的分数怎么读，
+   最后提醒它高/低意味着什么。不堆术语。 */
+const METRIC_TIPS = {
+  ccr: {
+    title: "引用可核对率",
+    text: "表里的结论，有多少条能翻回原文、找到那句原话。A 级是逐字对上，B 级是同一段里几乎一样；只有这两级才算\"可核对\"。括号里的 15/16 才是真相：分母是全部结论，不会因为抽不出来就少算。",
+  },
+  coverage: {
+    title: "结论覆盖",
+    text: "这一轮读了几篇论文，其中几篇真的读出了结论。5/5 就是每篇都有产出；3/5 说明有 2 篇什么都没抽到——它们不会被悄悄从分母里删掉。",
+  },
+  field: {
+    title: "字段完整率",
+    text: "方法、数据集、指标三样都抽齐的论文占几成。分母是所有候选论文，没抽全的就算不完整。论文的数值大多藏在表格里，所以这一项通常最低。",
+  },
+  levels: {
+    title: "证据等级",
+    text: "每条结论的证据分四档：A 原句逐字找到；B 同一段里几乎一样；C 只核到摘要、或原句定位不到；D 根本没给出处。A、B 才能进结论，C、D 留在表里并标\"已排除\"。这里是各档的条数。",
+  },
+  fail: {
+    title: "失败 / 重试",
+    text: "左边是工具失败的次数（下载超时、解析失败、模型没响应……），右边是系统自动重试的次数。每一次失败都写在时间线里，不会被藏起来。不是 0 不代表结果不能用，但值得点开看看。",
+  },
+};
+
+function showMetricTip(btn) {
+  const tip = $("metricTip");
+  if (!tip.hidden && tip.dataset.key === btn.dataset.tip) { hideMetricTip(); return; }
+  const t = METRIC_TIPS[btn.dataset.tip];
+  if (!t) return;
+  tip.innerHTML = `<b>${esc(t.title)}</b>${esc(t.text)}`;
+  tip.dataset.key = btn.dataset.tip;
+  btn.closest(".kv-row").appendChild(tip);
+  tip.hidden = false;
+}
+
+function hideMetricTip() {
+  $("metricTip").hidden = true;
+}
+
 /* ---------- 结果：表 / 判断 / 记忆 / 页脚 ---------- */
 function renderResult(data) {
   const m = data.metrics || {};
@@ -682,8 +857,7 @@ function renderResult(data) {
   const fields = data.fields || [];
   const rows = data.table || [];
 
-  /* 指标（左栏） */
-  $("railMetrics").hidden = false;
+  /* 指标（右侧栏）。面板一直显示，跑之前是"—"，这样版式不会在结果出来时跳一下 */
   // CCR 必须带着分子/分母一起看：5 篇里只抽出 1 篇，也能是 100%。
   $("mCcr").textContent = `${Math.round((m.ccr || 0) * 100)}% (${m.claims_verified || 0}/${m.claims_total || 0})`;
   $("mCoverage").textContent = `${m.papers_with_claims || 0}/${m.papers_total || 0} 篇有结论`;
@@ -832,7 +1006,7 @@ async function loadHistory() {
     const data = await (await fetch("/api/runs")).json();
     const sel = $("history");
     const keep = sel.value;
-    sel.innerHTML = '<option value="">历史运行…</option>' +
+    sel.innerHTML = '<option value="">历史记录…</option>' +
       (data.runs || []).map((x) => `<option value="${x.run_id}">${x.run_id} · ${x.events} 步</option>`).join("");
     if (keep) sel.value = keep;
   } catch { /* 历史是附加功能 */ }
