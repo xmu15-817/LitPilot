@@ -29,7 +29,23 @@ A/B 才能进结论；C/D 保留在表里并标明"已排除"，不静默丢弃�
 - 设了访问口令（`LITPILOT_SHARE_TOKEN`）的公网部署下，只有**本机**能改这些设置：
   否则别人把 API 地址指向自己的服务器，下一次真实运行就会把你的 key 发过去。
 
-也可以照旧手填 `.env`（等价，适合 CI 或不想开浏览器的时候）：
+API（设置面板用的就是这三个）： 
+
+```
+GET  /api/settings        当前状态：llm_ready / 掩码后的 key / base_url / model / editable
+POST /api/settings        {api_key?, base_url?, model?, clear_key?} → 当场生效并写回 .env
+POST /api/settings/test   1 个 token 的 ping → {ok, model, latency_ms} 或 {ok:false, message}
+```
+
+**备用方式：改 `.env`**。`打开配置.bat` 保留下来就是走这条路——设置面板依赖服务活着，
+而下面这些情况它帮不上忙：
+
+| 什么时候用 `.env` | 为什么页面不管用 |
+|---|---|
+| 服务起不来（端口被占、依赖没装好、Python 环境坏了） | 页面根本打不开 |
+| 公网部署且人不在本机 | 设了口令后设置接口只允许本机改（防 `base_url` 被指向第三方窃取 key） |
+| 容器 / 只读卷 | UI 写 `.env` 会失败（返回 `persisted:false`），要持久化只能改镜像或挂载卷 |
+| CI、脚本化初始化 | 不想依赖浏览器点击 |
 
 1. 双击 **打开配置.bat**（用记事本打开项目里的 `.env`）
 2. 把这一行改成你自己的 Key，保存关闭：
@@ -38,7 +54,7 @@ A/B 才能进结论；C/D 保留在表里并标明"已排除"，不静默丢弃�
 DEEPSEEK_API_KEY=sk-你的key
 ```
 
-3. **重启** `start.bat`（手改 `.env` 要重启才读得到；页面里改则不用）。
+3. **重启** `start.bat`——手改 `.env` 只有重启才会重新读取；页面里改则不用。
 
 没填 Key 也能跑：自动进入离线语料模式（`LITPILOT_MOCK=1` 等价），五篇内置论文走完整链路，
 只是不联网、不调模型。Key 只在 `.env` 里，`.gitignore` 已排除；**不要把 Key 发到群里或写进代码**。
@@ -60,7 +76,9 @@ DEEPSEEK_API_KEY=sk-你的key
 「安装客户端」（下载只含运行所需文件的压缩包），三个功能入口（写综述 / 找论文 / 核对论文）
 和「开始你的课题学习之旅吧 →」都是普通链接，分别跳到 `/app?mode=review|find|verify`，
 默认落在写综述。正式页左上角的 logo 点一下回到开场页；回放链接是 `/app?replay=<run_id>`。
-功能切换在顶栏正中，与输入框分离；时间线按六个执行步骤分组，默认每步只显示第一行，
+功能切换在顶栏正中，与输入框分离；顶栏右侧依次是「模型设置」齿轮、离线语料开关和状态标
+（黄标「未配置 API key · 仅离线语料」／绿标「模型就绪 · deepseek-chat」，点齿轮就地填 key，
+见上一节，填完立刻变绿、不用重启）；时间线按六个执行步骤分组，默认每步只显示第一行，
 点「展开全部（剩 N 步）」看完整过程，正在执行的那一步实时展开；右侧指标卡每个数字旁有
 圈问号，点开是大白话说明。输入主题（中文、英文都行），点「运行」。
 第一次会下载 5 篇 PDF（约 20–60 秒），之后命中缓存会快很多。
@@ -316,7 +334,8 @@ Crossref 记录多半没有开放 PDF，Unpaywall 也找不到时会退化为只
 
 | 文件 | 干什么 |
 |---|---|
-| `app.py` | FastAPI：创建 run、SSE 回放+直播、结果、trace、找论文、论文核对、下载、分享口令与额度闸 |
+| `app.py` | FastAPI：创建 run、SSE 回放+直播、结果、trace、找论文、论文核对、模型设置、下载、分享口令与额度闸 |
+| `config.py` | 环境变量 → 常量；数据目录、超时、额度与并发。`apply_llm_settings()` / `write_env()` 是"页面里填 key 立刻生效"的那一半 |
 | `finder.py` | 意图分流 + 找论文：四源召回、DOI/题名去重合并、BM25→模型两段排序、去重/聚类说明、多语言查询、6 小时查找缓存 |
 | `venues.py` | 计算机会议的 venue 归一与 CCF-A 标记（约 60 个会议/期刊的别名表） |
 | `sources.py` | OpenAlex / Semantic Scholar / DOAJ / GitHub 适配、DOI 与 OpenAlex id 互查、引文网络、Unpaywall 开放全文 |
@@ -329,15 +348,17 @@ Crossref 记录多半没有开放 PDF，Unpaywall 也找不到时会退化为只
 | `synth.py` | 共识 / 分歧 / 空白 / 下一步方向 / 开题灵感（模型，失败退回规则并标 `source`） |
 | `schema.py` | 冻结的数据契约：Paper / ExtractedField / Claim / Evidence / Metrics / RunResult |
 | `trace.py` | JSONL trace、多订阅者广播、演示停顿计时 |
+| `llm.py` | DeepSeek（OpenAI 兼容）调用：JSON 模式、失败重试、主→备端点切换、token 成本；`probe()` 是「测试连接」按钮 |
 | `tools/` | 六个工具 + `run_eval.py`；`tools/papercheck/` 是论文核对 skill 的三个脚本（原样 vendored）；一次性脚本在 `scratch/`，不进发布包 |
-| `web/` | 主链路前端（无构建链） |
+| `web/` | 主链路前端（无构建链）：`index.html` 开场页 + `app.html` 正式页（含模型设置对话框）+ `app.js` + `style.css` |
 | `evals/` | 20 条任务、40 条查找查询与历次评测结果 |
-| `tests/tests_core.py` | 25 个 unittest（契约、指标分母、SSE 广播、路径穿越、发布包不含密钥等） |
+| `tests/tests_core.py` | 34 个 unittest（契约、指标分母、SSE 广播、路径穿越、两页路由、发布包白名单、设置写回与热更新等） |
 | `tests/tests_verifier.py` | 9 个 unittest（数值过滤、表格行识别、参考文献解析、self/external 判定、报告结构） |
 | `tests/tests_finder.py` | 17 个 unittest（意图判断、编号/DOI 识别、去重合并、聚类分组、语言识别、种子还原、路由注册） |
 | `tests/tests_sources.py` | 23 个 unittest（OpenAlex 倒排摘要、字段映射、合并规则、BM25、DOAJ 字段、中文判定、GitHub 搜索词与字段） |
 | `tests/tests_venues.py` | 8 个 unittest（会议名归一、arXiv 自报 venue 不误判、journal_ref/comment 解析） |
 | `tests/tests_hitl.py` | 11 个 unittest（闸门放行/超时/重复答复、确认后的检索词真的进了检索、权威度排序） |
+| `tests/tests_llm.py` | 5 个 unittest（JSON 提取、用量统计、主端点失败自动切备用） |
 
 ## 自测
 
@@ -345,9 +366,11 @@ Crossref 记录多半没有开放 PDF，Unpaywall 也找不到时会退化为只
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-99 个用例，不联网、不需要 key、不需要浏览器：契约与指标分母、SSE 广播、路径穿越、
+107 个用例，不联网、不需要 key、不需要浏览器：契约与指标分母、SSE 广播、路径穿越、
 发布包不含密钥、核对判定规则、意图判断与去重合并、聚类分组、DOAJ 字段映射与中文刊名归一、
-人机协同闸门（放行/超时/重复答复）、权威度排序、PDF 解析超时、备用端点切换。
+人机协同闸门（放行/超时/重复答复）、权威度排序、PDF 解析超时、备用端点切换、
+两个页面各自的路由、以及"页面里填 key"这一套（写回 `.env` 保注释、热更新立即生效、
+掩码不漏中间、公网只许本机改）。
 
 ## 已知局限
 
