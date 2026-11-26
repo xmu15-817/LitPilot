@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>LitPilot · 工作台</title>
+<link rel="stylesheet" href="/web/style.css?v=11" />
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/" title="回到首页">
+    <span class="mark">LP</span>
+    <div class="brand-text">
+      <h1>LitPilot</h1>
+      <p>文献综述智能体 · 每条结论都能翻回原文</p>
+    </div>
+  </a>
+  <!-- 功能切换住在顶栏正中：它决定的是"按下按钮之后发生什么"，是导航，不是某张卡片的一部分 -->
+  <nav class="modes" id="modes" role="tablist" aria-label="想做什么">
+    <button class="mode active" data-mode="review" role="tab" aria-selected="true">写综述</button>
+    <button class="mode" data-mode="find" role="tab" aria-selected="false">找论文</button>
+    <button class="mode" data-mode="verify" role="tab" aria-selected="false">核对论文</button>
+  </nav>
+  <div class="top-right">
+    <label class="switch" title="离线语料：不联网、不调用模型，断网也能演示">
+      <input type="checkbox" id="mockToggle" checked />
+      <span class="track"><span class="knob"></span></span>
+      <span class="switch-text">离线语料</span>
+    </label>
+    <span class="pill" id="healthPill">连接中…</span>
+  </div>
+</header>
+
+<div class="shell" id="app">
+  <aside class="rail">
+    <section class="rail-block">
+      <h2>记忆库 <span class="count" id="memCount">0 条</span></h2>
+      <ul class="memory" id="memory">
+        <li class="empty">运行后这里会出现本轮写进记忆的论文要点。</li>
+      </ul>
+    </section>
+  </aside>
+
+  <main class="doc">
+    <section class="ask">
+      <label class="ask-label" for="topic" id="askLabel">输入你想综述的主题，看看别人都做到了什么程度。</label>
+      <div class="ask-row">
+        <input id="topic" type="text" spellcheck="false"
+               value="面向长文档的检索增强生成中片段切分与重排序的对比研究"
+               placeholder="例如：检索增强生成中的片段切分策略对比" />
+        <button id="runBtn" class="primary">运行</button>
+      </div>
+      <p class="ask-note" id="traceEmpty">
+        点「<span id="hintBtn">查找</span>」，过程会实时填进下面六个步骤里：界定问题 → 检索 → 精读抽取 → 成表 → 核对出处 → 归纳判断。
+        默认每一步只显示第一行，点「展开全部」可以查看这一步的完整过程；页面不会自己往下滚。
+      </p>
+      <p class="mode-hint" id="modeHint" hidden></p>
+      <div class="ask-opts">
+        <label class="check" title="第三篇论文首次下载超时，用来演示降级与重试">
+          <input type="checkbox" id="faultToggle" checked /> 注入一次下载超时
+        </label>
+        <label class="check" title="拆解完先停一下，把检索词给你看一眼；不改就点继续">
+          <input type="checkbox" id="hitlToggle" checked /> 先让我确认检索词
+        </label>
+        <select id="history" title="回放历史记录">
+          <option value="">历史记录…</option>
+        </select>
+      </div>
+      <div class="gate" id="gatePanel" hidden>
+        <div class="gate-head">
+          <span class="gate-title"><strong>检索词先给你看一眼</strong><span class="gate-note">（改的是检索方向，不是结论；最多 6 条，不改就点「跳过」用原计划）</span></span>
+          <span class="gate-count" id="gateCount"></span>
+        </div>
+        <div class="gate-rows" id="gateRows"></div>
+        <div class="gate-foot">
+          <button id="gateGo" class="primary mini">用这些检索词继续</button>
+          <button id="gateSkip" class="mini">跳过，用原计划</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="block find" id="findBlock" hidden>
+      <h2>找到的论文 <span class="muted" id="findCount">0 篇</span>
+        <span class="muted" id="findRerank"></span></h2>
+      <p class="verify-status" id="findStatus" hidden></p>
+      <p class="hint" id="findNotes" hidden></p>
+      <div class="find-filters" id="findFilters" hidden>
+        <label>年份
+          <select id="findYear">
+            <option value="0">全部</option>
+            <option value="3">近 3 年</option>
+            <option value="5">近 5 年</option>
+            <option value="10">近 10 年</option>
+          </select>
+        </label>
+        <label>排序
+          <select id="findSort">
+            <option value="rel">相关度</option>
+            <option value="auth">权威度（档位+被引+年份）</option>
+            <option value="year">年份（新→旧）</option>
+            <option value="cited">被引（多→少）</option>
+          </select>
+        </label>
+        <label class="find-src"><input type="checkbox" data-src="arXiv" checked />arXiv</label>
+        <label class="find-src"><input type="checkbox" data-src="OpenAlex" checked />OpenAlex</label>
+        <label class="find-src"><input type="checkbox" data-src="Crossref" checked />Crossref</label>
+        <label class="find-src"><input type="checkbox" data-src="S2" checked />S2</label>
+        <label class="find-src"><input type="checkbox" data-src="DOAJ" checked />DOAJ（中文 OA）</label>
+        <label class="find-src"><input type="checkbox" id="findHasPdf" />只要可下全文</label>
+        <label class="find-src"><input type="checkbox" id="findTop" />只看 CCF-A</label>
+        <button id="findApply" class="mini">应用筛选</button>
+      </div>
+      <div class="find-list" id="findList"></div>
+      <div class="find-foot" id="findFoot" hidden>
+        <span class="muted" id="findSelected">已选 0 篇</span>
+        <button id="seedBtn" class="ghost-primary" disabled>用选中的论文写综述</button>
+        <button id="bibBtn" class="mini" disabled>导出 BibTeX</button>
+        <button id="risBtn" class="mini" disabled>导出 RIS</button>
+      </div>
+    </section>
+
+    <!-- 过程区：左边是按步骤分组的时间线（左宽），右边是本轮指标（右窄） -->
+    <section class="workbench">
+      <div class="wb-main">
+        <ol class="timeline" id="trace"></ol>
+      </div>
+      <aside class="wb-side" aria-label="本轮指标">
+        <h2>本轮指标</h2>
+        <dl class="kv">
+          <div class="kv-row"><dt>引用可核对率<button class="tip-btn" data-tip="ccr" aria-label="引用可核对率是什么意思">?</button></dt><dd id="mCcr">—</dd></div>
+          <div class="kv-row"><dt>结论覆盖<button class="tip-btn" data-tip="coverage" aria-label="结论覆盖是什么意思">?</button></dt><dd id="mCoverage">—</dd></div>
+          <div class="kv-row"><dt>字段完整率<button class="tip-btn" data-tip="field" aria-label="字段完整率是什么意思">?</button></dt><dd id="mField">—</dd></div>
+          <div class="kv-row"><dt>证据等级<button class="tip-btn" data-tip="levels" aria-label="证据等级是什么意思">?</button></dt><dd id="mLevels">—</dd></div>
+          <div class="kv-row"><dt>失败 / 重试<button class="tip-btn" data-tip="fail" aria-label="失败与重试是什么意思">?</button></dt><dd id="mFail">—</dd></div>
+        </dl>
+        <div class="tip-pop" id="metricTip" hidden></div>
+      </aside>
+    </section>
+
+    <section class="block followup" id="followup" hidden>
+      <h2>接下来聚焦哪个方向？<span class="muted">也可以自己写一个</span></h2>
+      <div class="chips" id="followChips"></div>
+      <div class="follow-row">
+        <input id="followInput" type="text" placeholder="或者自己写一个方向，回车继续" />
+        <button id="followBtn" class="ghost-primary">继续</button>
+      </div>
+    </section>
+
+    <section class="block" id="tableBlock" hidden>
+      <h2>对比表 <span class="muted" id="rowCounter">0 篇</span></h2>
+      <div class="table-scroll">
+        <table id="table">
+          <thead>
+            <tr>
+              <th>论文</th><th>年份</th><th>方法</th><th>数据集</th><th>指标</th><th>证据</th><th>获取</th>
+            </tr>
+          </thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+      <p class="conclusion" id="conclusion" hidden></p>
+    </section>
+
+    <section class="block" id="judgeBlock" hidden>
+      <h2>研究判断 <span class="muted" id="judgeSource"></span></h2>
+      <div class="judge">
+        <div class="j-block">
+          <h3><span class="dot ok"></span>共识</h3>
+          <ul id="jConsensus"></ul>
+        </div>
+        <div class="j-block">
+          <h3><span class="dot warn"></span>分歧</h3>
+          <ul id="jDivergence"></ul>
+        </div>
+        <div class="j-block">
+          <h3><span class="dot gap"></span>空白</h3>
+          <ul id="jGaps"></ul>
+        </div>
+      </div>
+      <div class="inspire" id="inspireBlock" hidden>
+        <h3>开题灵感 <span class="muted">都落在上面这些论文的空缺上，不是泛泛而谈</span></h3>
+        <ul id="jInspiration"></ul>
+      </div>
+    </section>
+
+    <section class="block verify" id="verifyBlock">
+      <h2>论文核对 <span class="muted">来源是否真存在、数值是否对得上</span></h2>
+      <p class="hint">
+        把论文正文（含参考文献更好）贴进来，或填一个 arXiv 编号。核对的是证据链：
+        每条带数字的声明能不能翻回一个真实、可打开、数值一致的来源；搜不到不等于不存在。
+      </p>
+      <div class="verify-form">
+        <input id="verifyArxiv" type="text" spellcheck="false"
+               placeholder="arXiv 编号或链接，例如 2005.11401" />
+        <button id="verifyBtn" class="primary">核对</button>
+      </div>
+      <textarea id="verifyText" spellcheck="false"
+        placeholder="或者直接粘贴论文正文 / 参考文献列表……（有 DOI 或 arXiv 编号的条目才可能被机器核对）"></textarea>
+      <p class="verify-status" id="verifyStatus" hidden></p>
+      <div class="verify-summary" id="verifySummary" hidden></div>
+      <div class="table-scroll" id="verifyTableWrap" hidden>
+        <table id="verifyTable">
+          <thead>
+            <tr><th>#</th><th>原文摘录</th><th>来源</th><th>判定</th><th>置信度</th><th>依据</th></tr>
+          </thead>
+          <tbody id="verifyBody"></tbody>
+        </table>
+      </div>
+      <div class="verify-actions" id="verifyActions" hidden>
+        <a id="verifyReport" class="dl" href="#" download>下载核对报告（Markdown）</a>
+      </div>
+      <div class="verify-high" id="verifyHigh" hidden></div>
+    </section>
+
+    <footer class="foot" id="foot"></footer>
+  </main>
+</div>
+
+<script src="/web/app.js?v=11"></script>
+</body>
+</html>

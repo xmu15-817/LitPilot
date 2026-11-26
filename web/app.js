@@ -1,6 +1,10 @@
-/* LitPilot 前端 —— 无框架、无构建，一个文件。
+/* LitPilot 正式页 —— 无框架、无构建，一个文件。
    界面上的每一行都来自 SSE 事件或该轮的 JSONL trace，所以刷新/回放
-   能重建出同一屏：时间线是按 node 分组的执行过程，右栏是按字段对齐的产物。 */
+   能重建出同一屏：时间线是按 node 分组的执行过程，右栏是按字段对齐的产物。
+
+   正式页是独立页面 /app（app.html）。开场页是 /（index.html），不带 JS：
+   它上面的三张功能卡和开始按钮都是普通链接，直接带着 ?mode= 跳到这一页。
+   所以这里不需要"开场页 → 正式页"的显隐切换，也不需要拦截点击。 */
 
 const $ = (id) => document.getElementById(id);
 const state = {
@@ -10,7 +14,7 @@ const state = {
   findSources: new Set(["arXiv", "OpenAlex", "Crossref", "S2", "DOAJ"]), findCites: {},
   gateQueries: [], gateTimer: null,
   // 时间线：runLive = 这一轮正在跑（当前步骤实时展开）；opened = 用户手动展开/收起的步骤。
-  runLive: false, opened: {}, entered: false,
+  runLive: false, opened: {},
 };
 
 /* 三种意图共用同一个输入框：换的是"按下按钮之后发生什么"，不是让用户去另一个页面。
@@ -90,11 +94,16 @@ async function boot() {
   // 记住老家在哪，关闸/重置时搬回去，免得被时间线重建时一起清掉。
   state.gateHome = $("gatePanel").parentElement;
 
-  /* 开场页：三个功能入口 + 正中的开始按钮。点哪个就带着哪种模式进正式页。 */
-  document.querySelectorAll("#splash .sp-card").forEach((b) => {
-    b.onclick = () => enterApp(b.dataset.mode);
-  });
-  $("splashCta").onclick = () => enterApp("review");
+  /* 六个步骤先全部画出来（都是"未开始"）：清单是路线图，不该等点了运行才出现。 */
+  renderStepGroups();
+
+  /* 这一页可以从开场页带着意图进来（/app?mode=find），也可以被深链接回放（?replay=…）。
+     两件事都由 URL 决定，刷新后仍然成立——不再需要"开场页 → 正式页"的状态切换。 */
+  const params = new URLSearchParams(location.search);
+  const want = params.get("mode");
+  setMode(MODE_UI[want] ? want : "review");
+  const replay = params.get("replay");
+  if (replay) replayRun(replay);
 
   /* 指标旁的问号：点开看大白话说明，点别处或按 Esc 收起。 */
   document.querySelectorAll(".tip-btn").forEach((b) => {
@@ -104,43 +113,6 @@ async function boot() {
     if (!e.target.closest("#metricTip")) hideMetricTip();
   });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") hideMetricTip(); });
-
-  /* 带 ?replay= 进来的是深链接（刷新、分享）：直接落到正式页回放，不展示开场。 */
-  const replay = new URLSearchParams(location.search).get("replay");
-  if (replay) { enterApp("review", true); replayRun(replay); }
-}
-
-/* ---------- 开场页 → 正式页 ---------- */
-/* 不做真的跳转：正式页一直在 DOM 里，切换只是一段 300ms 的淡出。
-   顶栏是共用的，所以 logo 与名称从头到尾待在同一个位置。 */
-function enterApp(mode, instant) {
-  if (state.entered) return;
-  state.entered = true;
-  const splash = $("splash");
-  if (instant) {
-    splash.hidden = true;
-  } else {
-    splash.classList.add("leaving");
-    setTimeout(() => { splash.hidden = true; }, 320);
-  }
-  document.body.classList.add("app");
-  const app = $("app");
-  app.hidden = false;
-  if (!instant) {
-    app.classList.add("enter");
-    app.addEventListener("animationend", () => app.classList.remove("enter"), { once: true });
-  }
-  window.scrollTo(0, 0);
-  // 六个步骤从一开始就显示在时间线原位（都是"未开始"）：清单是路线图，
-  // 不该等点了运行才出现。
-  renderStepGroups();
-  setMode(mode);
-  // 「核对论文」的表单在页面下方：等过渡走完再滚过去，不然动画和滚动会抢。
-  if (mode === "verify") {
-    setTimeout(() => $("verifyBlock").scrollIntoView({
-      behavior: instant ? "auto" : "smooth", block: "start",
-    }), instant ? 0 : 360);
-  }
 }
 
 /* ---------- 意图：写综述 / 找论文 / 核对论文 ---------- */

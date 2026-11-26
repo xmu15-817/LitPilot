@@ -31,11 +31,19 @@ def main() -> None:
         print("health:", h)
         assert h["ok"]
 
-        idx = c.get(f"{BASE}/")
-        print("index:", idx.status_code, len(idx.text), "bytes")
-        assert idx.status_code == 200 and "LitPilot" in idx.text
+        home = c.get(f"{BASE}/")
+        print("home:", home.status_code, len(home.text), "bytes")
+        assert home.status_code == 200 and "LitPilot" in home.text
+        assert "安装客户端" in home.text, "开场页右上角少了「安装客户端」"
+        assert "/app?mode=review" in home.text, "开场页的入口没有指向正式页"
+        assert "/web/app.js" not in home.text, "开场页不该挂 app.js"
+
+        page = c.get(f"{BASE}/app")
+        print("/app:", page.status_code, len(page.text), "bytes")
+        assert page.status_code == 200
         for marker in ("记忆库", "研究判断", "接下来聚焦哪个方向"):
-            assert marker in idx.text, f"index.html 少了「{marker}」区块"
+            assert marker in page.text, f"app.html 少了「{marker}」区块"
+        assert 'class="install"' not in page.text, "正式页不该出现「安装客户端」"
         js = c.get(f"{BASE}/web/app.js")
         css = c.get(f"{BASE}/web/style.css")
         assert js.status_code == 200 and css.status_code == 200

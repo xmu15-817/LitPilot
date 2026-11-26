@@ -429,11 +429,31 @@ async def trace(run_id: str) -> dict:
     return {"events": _replay(_safe_run_id(run_id))}
 
 
-@app.get("/")
-async def index() -> FileResponse:
-    resp = FileResponse(config.WEB_DIR / "index.html")
+def _page(name: str) -> FileResponse:
+    """发一份前端页面，并让它每次都回源确认（no-cache ≠ 不缓存）。
+
+    前端现在是两个真页面：``/`` 是开场页，``/app`` 是正式页/工作台。各自有一份
+    HTML 和自己的顶栏，所以不再需要"同一个 DOM 靠 CSS 显隐切换"那一套。
+    """
+    resp = FileResponse(config.WEB_DIR / name)
     resp.headers["Cache-Control"] = "no-cache"
     return resp
+
+
+@app.get("/")
+async def index() -> FileResponse:
+    """开场页：项目定位 + 三个功能入口 + 右上角「安装客户端」。"""
+    return _page("index.html")
+
+
+@app.get("/app")
+async def workbench() -> FileResponse:
+    """正式页：写综述 / 找论文 / 核对论文三种模式共用的工作台。
+
+    可以带 ``?mode=review|find|verify`` 直接从开场页跳进来，也可以带
+    ``?replay=<run_id>`` 回放某一轮。
+    """
+    return _page("app.html")
 
 
 # ---------------------------------------------------------------- 论文核对
@@ -491,7 +511,11 @@ async def verify_report(job_id: str) -> Response:
 
 @app.get("/download/litpilot.zip")
 async def download() -> FileResponse:
-    """Whole project as one zip. Built on request — 60 KB, ~40 ms, always fresh."""
+    """客户端包：只有运行所需的文件（不含 docs / tests / evals / .env）。
+
+    打开页右上角的「安装客户端」就是它。打包规则在 zipbundle.py 里，内容按源码
+    mtime 缓存，所以同一份源码只会压一次。
+    """
     from zipbundle import build_zip
 
     path = build_zip()

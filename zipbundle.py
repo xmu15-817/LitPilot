@@ -1,18 +1,37 @@
-"""One zip of the project — for handing to a teammate or a reviewer.
+"""The client package — one zip with everything LitPilot needs in order to run.
 
     from zipbundle import build_zip
     path = build_zip()
 
-What goes in: source, web assets, docs, scripts, README, .env.example, tests, the
-legacy chain (agent/ + static/), evals/ (the numbers in the docs come from there),
-and the deployment configs (Dockerfile / fly.toml / render.yaml).
-What stays out: .env (contains the API key), .packages / .wheels (~150 MB of
-wheels), data/cache and data/runs (PDFs and traces, reproducible), __pycache__,
-and scratch/ (one-off probe scripts that are not part of the product).
+Served by the running app at ``/download/litpilot.zip``, which is the「安装客户端」
+button on the start screen. The rule is single: *项目要靠它才能起来，它才在包里。*
 
-The same file is served by the running app at /download/litpilot.zip. It is built
-at most once per source change instead of on every request, and old builds are
-pruned — otherwise dist/ grows by one zip per page refresh.
+What goes in:
+    * every module the app imports — root ``*.py`` (``server.py`` excepted)
+    * ``tools/``   the six tools; ``tools/papercheck`` is imported by verifier.py
+    * ``web/``     the UI that app.py serves
+    * ``scripts/`` launcher + diagnostics (``run_dev.py`` is what start.bat runs)
+    * the files a user double-clicks: start.bat / check.bat / 打开配置.bat
+    * requirements.txt / .env.example / README.md
+    * deployment configs: Dockerfile / .dockerignore / fly.toml / render.yaml
+
+What stays out:
+    * ``docs/`` ``evals/`` ``tests/`` — paperwork and evidence, not runtime
+    * the legacy chain — ``agent/`` ``static/`` ``server.py`` ``start_legacy.bat``
+    * release tooling — publish_github / hf_space_export / push_* / probe_judgement
+    * eval runners (``tools/run_eval.py`` ``tools/run_find_eval.py``) — they need
+      ``evals/``, which is not shipped
+    * ``.env`` (holds the API key), ``.packages`` / ``.wheels`` (~150 MB of wheels),
+      ``data/cache`` and ``data/runs`` (PDFs and traces, reproducible), ``dist/``,
+      ``__pycache__``, ``scratch/``
+
+Runtime directories are whitelisted *whole* on purpose: a new module under tools/ or
+web/ must never be silently dropped from the package. Everything that is not runtime
+is excluded *whole* as well, so docs cannot leak in by accident.
+
+The same file is built at most once per source change instead of on every request,
+swapped in atomically, and old builds are pruned — otherwise dist/ grows by one zip
+per page refresh.
 """
 
 from __future__ import annotations
@@ -24,22 +43,33 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 DIST = ROOT / "dist"
 
-# 目录白名单。agent/ 与 static/ 是旧链路（server.py:8848）的依赖，evals/ 是文档里所有
-# 评测数字的出处——三者漏掉，收到包的人就打不开旧版界面、也复现不了任何指标。
-INCLUDE_DIRS = ["tools", "web", "scripts", "docs", "tests", "agent", "static", "evals"]
-# .bat 必须进包：收到包的人第一步是双击 start.bat，包里没有它，说明文档就等于没写。
-INCLUDE_FILES = ["README.md", ".env.example", ".gitignore", "requirements.txt",
-                 "start.bat", "start_legacy.bat", "check.bat", "打开配置.bat",
-                 "Dockerfile", ".dockerignore", "fly.toml", "render.yaml",
-                 # 旧链路在 import 时就读它（agent/tools.py:15），4.5 KB 的演示语料，
-                 # 属于"代码的一部分"而不是运行时缓存。
-                 "data/papers.json"]
+# 只要"跑起来要用"的目录。agent/ 与 static/ 是旧链路（server.py:8848）的依赖，
+# docs/ 是文档、evals/ 是评测数据、tests/ 是自测——它们都不参与运行。
+INCLUDE_DIRS = ["tools", "web", "scripts"]
+INCLUDE_FILES = [
+    "README.md", ".env.example", ".gitignore", "requirements.txt",
+    # .bat 必须进包：收到包的人第一步是双击 start.bat，包里没有它，说明文档就等于没写。
+    "start.bat", "check.bat", "打开配置.bat",
+    "Dockerfile", ".dockerignore", "fly.toml", "render.yaml",
+]
+# 按相对路径排除：旧链路入口、发布脚本、以及必须配合 evals/ 才能跑的评测脚本。
+EXCLUDE_FILES = {
+    "server.py", "start_legacy.bat",
+    "tools/run_eval.py", "tools/run_find_eval.py",
+    "scripts/publish_github.py", "scripts/hf_space_export.py",
+    "scripts/push_github.cmd", "scripts/push_space.cmd", "scripts/push_space.ps1",
+    "scripts/probe_judgement.py",
+}
 EXCLUDE_SUFFIXES = {".pyc", ".log", ".zip", ".exe", ".whl"}
 EXCLUDE_PARTS = {"__pycache__", "data", "dist", ".packages", ".wheels", ".tmppip",
                  ".git", "scratch", ".venv", ".tmp"}
 
 CACHE_NAME = "litpilot-latest.zip"
 KEEP_OLD = 2  # besides the current build
+
+
+def _rel(p: Path) -> str:
+    return str(p.relative_to(ROOT)).replace("\\", "/")
 
 
 def _iter_files() -> list[Path]:
@@ -60,6 +90,8 @@ def _iter_files() -> list[Path]:
     keep: list[Path] = []
     for p in out:
         if p in seen or p.suffix in EXCLUDE_SUFFIXES or p.name == ".env":
+            continue
+        if _rel(p) in EXCLUDE_FILES:
             continue
         seen.add(p)
         keep.append(p)

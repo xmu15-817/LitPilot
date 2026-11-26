@@ -317,20 +317,51 @@ class RunIdSafety(unittest.TestCase):
         self.assertEqual(app._safe_run_id("judge-probe"), "judge-probe")
 
 
+class Pages(unittest.TestCase):
+    """前端是两个真页面：/ 开场页、/app 正式页。路由少一个，开场页的入口就点不通。"""
+
+    def test_both_pages_are_routed(self):
+        import app
+
+        paths = {getattr(r, "path", "") for r in app.app.routes}
+        self.assertIn("/", paths)
+        self.assertIn("/app", paths)
+
+
 class BundleSafety(unittest.TestCase):
-    def test_bundle_has_no_secrets_or_data(self):
+    """下载包＝「安装客户端」：只要运行必需的文件，文档与密钥都不能混进去。"""
+
+    def _names(self) -> list[str]:
         import zipbundle
 
-        names = [str(p.relative_to(zipbundle.ROOT)).replace("\\", "/")
-                 for p in zipbundle._iter_files()]
+        return [str(p.relative_to(zipbundle.ROOT)).replace("\\", "/")
+                for p in zipbundle._iter_files()]
+
+    def test_bundle_has_no_secrets_or_data(self):
+        names = self._names()
         self.assertTrue(any(n == "README.md" for n in names))
         self.assertFalse(any(n == ".env" for n in names))
-        # data/ 里只有 papers.json（旧链路 import 时就要用的演示语料）可以进包；
         # 缓存、抓到的 PDF、trace 一律不进——那些是运行时产物，不是代码。
         self.assertFalse(any(n.startswith("data/cache/") or n.startswith("data/runs/")
                              or n.startswith("data/memory/") for n in names))
         self.assertFalse(any(n.startswith("scratch/") for n in names))
         self.assertFalse(any(n.endswith(".pdf") for n in names))
+
+    def test_bundle_keeps_only_what_runs(self):
+        names = self._names()
+        # 少一个就跑不起来：入口、六工具（verifier 依赖 papercheck）、前端、启动脚本
+        for must in ("app.py", "config.py", "executor.py", "schema.py",
+                     "web/index.html", "web/app.html", "web/app.js", "web/style.css",
+                     "tools/base.py", "tools/papercheck/verify_doi.py",
+                     "requirements.txt", "start.bat", ".env.example"):
+            self.assertIn(must, names)
+        # 文档 / 证据 / 旧链路 / 发布脚本都不属于"运行所需"
+        for banned in ("docs", "evals", "tests", "agent", "static"):
+            self.assertFalse(any(n.startswith(banned + "/") for n in names), banned)
+        for banned in ("server.py", "start_legacy.bat",
+                       "tools/run_eval.py", "tools/run_find_eval.py",
+                       "scripts/publish_github.py"):
+            self.assertNotIn(banned, names)
 
 
 class ParseTimeout(unittest.TestCase):
