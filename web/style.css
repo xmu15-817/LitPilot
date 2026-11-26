@@ -40,17 +40,14 @@ body {
 }
 
 /* ---------- 顶栏 ---------- */
-/* 三列网格，logo 在左、中间、右各就各位。开场页与正式页各用一份 HTML，
-   两页的顶栏内容不同（开场页中间没有功能切换），所以三列必须显式指定位置：
-   靠自动排布的话，开场页的 .top-right 会掉进第二列——也就是屏幕正中。 */
+/* 两列：左边品牌、右边一排控件（离线开关 / 状态标 / 模型设置）。
+   三列网格已经撤掉——功能切换搬进了内容区，顶栏不再需要中间那一列，
+   也就不存在"中间列空了、右边的元素被自动排进正中"这种坑。 */
 .top {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  display: grid; grid-template-columns: minmax(0, 1fr) auto;
   align-items: center; gap: 16px;
   padding: 18px max(14px, calc((100vw - 1220px) / 4 + 14px)) 14px;
 }
-.brand { grid-column: 1; }
-.modes { grid-column: 2; }
-.top-right { grid-column: 3; }
 /* 正式页上 logo 是「回到首页」的链接（开场页上它只是纯文字），所以统一按链接处理 */
 .brand { display: flex; align-items: center; gap: 12px; color: inherit; text-decoration: none; animation: fadeIn .5s ease-out both; }
 .mark {
@@ -88,8 +85,18 @@ body {
 .install:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ---------- 模型设置（齿轮按钮 + 对话框） ----------
-   齿轮挨着「离线语料」开关：用户找"怎么连上模型"时，第一眼看的就是状态那一块。
-   对话框用原生 <dialog>：ESC 关闭、焦点陷阱、遮罩都由浏览器负责，不用自己写。 */
+   设置按钮排在顶栏最右端（离线开关、状态标之后）：它是"配置"，不是"当前状态"。
+   用浅描边 + 图标 + 文字，而不是黑底或纯图标——答辩现场会有人问"key 在哪填"。 */
+.settings-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 10px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--paper); color: var(--muted);
+  font-size: 12px; line-height: 1.5; white-space: nowrap;
+  transition: color .15s, border-color .15s, background .15s;
+}
+.settings-btn:hover { color: var(--text); border-color: #cfcac1; background: #fbfaf7; }
+.settings-btn svg { width: 14px; height: 14px; flex: none; }
+
 .icon-btn {
   width: 30px; height: 30px; padding: 0; flex: none;
   display: inline-grid; place-items: center;
@@ -271,16 +278,10 @@ button.mini.danger:hover { border-color: #f0c9c4; background: var(--d-bg); }
   gap: 26px; align-items: start;
   margin: 0 auto; padding: 4px max(14px, calc((100vw - 1220px) / 4 + 14px)) 64px;
 }
+/* 窄屏：单栏。功能切换已经在内容区里，跟着卡片一起左对齐，不用再单独排一行 */
 @media (max-width: 940px) {
   .shell { grid-template-columns: 1fr; }
-  /* 窄屏放不下三样并排：功能切换单独占第二行，居中 */
-  .top {
-    grid-template-columns: minmax(0, 1fr) auto; row-gap: 10px;
-    grid-template-areas: "brand right" "modes modes";
-  }
-  .brand { grid-area: brand; }
-  .modes { grid-area: modes; justify-self: center; }
-  .top-right { grid-area: right; }
+  .top { row-gap: 10px; }
 }
 
 /* ---------- 左栏（记忆库） ---------- */
@@ -614,8 +615,13 @@ button.mini {
 }
 button.mini:hover { border-color: #c9d8f2; background: var(--accent-soft); }
 
-/* ---------- 功能切换（顶栏中央） ---------- */
-.modes { display: inline-flex; gap: 2px; padding: 3px; background: var(--line-soft); border-radius: 9px; justify-self: center; }
+/* ---------- 功能切换（输入卡片正上方，左端与卡片对齐） ---------- */
+/* 它是 .doc 这个 flex 列的第一项：align-self: flex-start 让它只占自身宽度并贴左，
+   于是左边缘和下面的 .ask 卡片、对比表、研究判断完全对齐。 */
+.modes {
+  display: inline-flex; gap: 2px; padding: 3px; align-self: flex-start;
+  background: var(--line-soft); border-radius: 9px;
+}
 .modes .mode {
   padding: 5px 14px; font-size: 13px; font-family: inherit; color: var(--muted);
   background: transparent; border: 0; border-radius: 7px; cursor: pointer;

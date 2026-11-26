@@ -9,8 +9,8 @@ if not exist ".env" if exist ".env.example" copy /y ".env.example" ".env" >nul
 
 echo Opening .env ...
 echo.
-echo Preferred: open http://127.0.0.1:8000/app , click the gear icon, paste the key.
-echo            That takes effect immediately - no restart needed.
+echo Preferred: open http://127.0.0.1:8000/app , click "Model settings" at the top right.
+echo            Fill the key there - it takes effect immediately, no restart needed.
 echo.
 echo Fallback (this file): put your key like this  DEEPSEEK_API_KEY=sk-xxxx
 echo Then save, close Notepad, and RESTART LitPilot - .env is read only at startup.

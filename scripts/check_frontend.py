@@ -55,19 +55,20 @@ for label, text in (("开场页", html_home), ("正式页", html_app)):
 if len(versions) > 1:
     problems.append(f"两页引用的样式版本不一致: {sorted(versions)}")
 
-# 顶栏三列必须显式定位：开场页的顶栏没有中间的 .modes，靠 grid 自动排布会把
-# .top-right 放进第二列——也就是屏幕正中（这个 bug 真出现过，见 style.css 顶部注释）。
-def rule_body(selector: str) -> str:
-    m = re.search(re.escape(selector) + r"\s*\{([^}]*)\}", css)
-    return m.group(1) if m else ""
-
-
-for selector, column in ((".brand", "1"), (".modes", "2"), (".top-right", "3")):
-    body = rule_body(selector)
-    if not body:
-        problems.append(f"style.css 里找不到 {selector} 的规则")
-    elif not re.search(rf"grid-column:\s*{column}\b", body):
-        problems.append(f"{selector} 缺少 grid-column: {column}（顶栏会错列，按钮跑到中间）")
+# 版面归属：功能切换必须在内容列里（左端与输入卡片对齐），不能在顶栏正中；
+# 「模型设置」在顶栏最右端，且只出现在正式页。这三条都是被改错过的地方。
+_header_end = html_app.index("</header>")
+_modes_at = html_app.index('id="modes"')
+if _modes_at < _header_end:
+    problems.append("功能切换应该放在内容区（顶栏之后），现在还在顶栏里")
+if _modes_at < html_app.index('<main class="doc">'):
+    problems.append('功能切换应该在 <main class="doc"> 里，才能与输入卡片左端对齐')
+if 'id="settingsBtn"' not in html_app[:_header_end]:
+    problems.append("「模型设置」按钮应该在顶栏里")
+if '<span>模型设置</span>' not in html_app:
+    problems.append("「模型设置」按钮缺少文字标签")
+if "模型设置" in html_home:
+    problems.append("开场页不该出现「模型设置」")
 
 print(f"home ids={len(re.findall(r'id=', html_home))} "
       f"app ids={len(re.findall(r'id=', html_app))} js refs={len(used)}")

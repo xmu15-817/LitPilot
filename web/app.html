@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>LitPilot · 工作台</title>
-<link rel="stylesheet" href="/web/style.css?v=12" />
+<link rel="stylesheet" href="/web/style.css?v=13" />
 </head>
 <body>
 <header class="top">
@@ -15,22 +15,20 @@
       <p>文献综述智能体 · 每条结论都能翻回原文</p>
     </div>
   </a>
-  <!-- 功能切换住在顶栏正中：它决定的是"按下按钮之后发生什么"，是导航，不是某张卡片的一部分 -->
-  <nav class="modes" id="modes" role="tablist" aria-label="想做什么">
-    <button class="mode active" data-mode="review" role="tab" aria-selected="true">写综述</button>
-    <button class="mode" data-mode="find" role="tab" aria-selected="false">找论文</button>
-    <button class="mode" data-mode="verify" role="tab" aria-selected="false">核对论文</button>
-  </nav>
+  <!-- 功能切换挪到了内容区（输入卡片正上方）：它决定的是"这张卡片按下按钮之后做什么"，
+       所以应该和卡片左端对齐，而不是悬浮在顶栏正中。 -->
   <div class="top-right">
-    <button class="icon-btn" id="settingsBtn" type="button" title="模型设置（API Key）" aria-label="模型设置">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6h.09A1.7 1.7 0 0 0 10.11 3V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15.14 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.09a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.03z"/></svg>
-    </button>
     <label class="switch" title="离线语料：不联网、不调用模型，断网也能演示">
       <input type="checkbox" id="mockToggle" checked />
       <span class="track"><span class="knob"></span></span>
       <span class="switch-text">离线语料</span>
     </label>
     <span class="pill" id="healthPill">连接中…</span>
+    <!-- 设置键放在最右端：它是"配置"，不是"当前状态"，所以排在开关与状态标之后 -->
+    <button class="settings-btn" id="settingsBtn" type="button" title="模型设置（API Key / 地址 / 模型）">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6h.09A1.7 1.7 0 0 0 10.11 3V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15.14 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.09a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.03z"/></svg>
+      <span>模型设置</span>
+    </button>
   </div>
 </header>
 
@@ -45,6 +43,13 @@
   </aside>
 
   <main class="doc">
+    <!-- 三种模式共用下面这一张输入卡片：换的只是"按下按钮之后发生什么"。
+         放在卡片正上方、与卡片左端对齐，比悬浮在顶栏正中更容易读成"它的作用域"。 -->
+    <nav class="modes" id="modes" role="tablist" aria-label="想做什么">
+      <button class="mode active" data-mode="review" role="tab" aria-selected="true">写综述</button>
+      <button class="mode" data-mode="find" role="tab" aria-selected="false">找论文</button>
+      <button class="mode" data-mode="verify" role="tab" aria-selected="false">核对论文</button>
+    </nav>
     <section class="ask">
       <label class="ask-label" for="topic" id="askLabel">输入你想综述的主题，看看别人都做到了什么程度。</label>
       <div class="ask-row">
@@ -252,6 +257,6 @@
   <p class="settings-fine">Key 只写进本机 <code>.env</code>，页面上只显示头尾；除这个 API 地址外不会发往任何地方。</p>
 </dialog>
 
-<script src="/web/app.js?v=12"></script>
+<script src="/web/app.js?v=13"></script>
 </body>
 </html>
