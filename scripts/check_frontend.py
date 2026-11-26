@@ -28,7 +28,8 @@ for text in (html_home, html_app):
     for attr in re.findall(r'class="([^"]+)"', text):
         classes_html.update(attr.split())
 for attr in re.findall(r'class="([^"]+)"', js):
-    classes_html.update(w for w in attr.split() if not w.startswith("$"))
+    # 模板字符串里的 ${...} 不是 class 名，过滤掉，否则输出里全是噪声
+    classes_html.update(w for w in attr.split() if re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", w))
 
 problems: list[str] = []
 if missing:
@@ -55,18 +56,19 @@ for label, text in (("开场页", html_home), ("正式页", html_app)):
 if len(versions) > 1:
     problems.append(f"两页引用的样式版本不一致: {sorted(versions)}")
 
-# 版面归属：功能切换必须在内容列里（左端与输入卡片对齐），不能在顶栏正中；
-# 「模型设置」在顶栏最右端，且只出现在正式页。这三条都是被改错过的地方。
-_header_end = html_app.index("</header>")
-_modes_at = html_app.index('id="modes"')
-if _modes_at < _header_end:
-    problems.append("功能切换应该放在内容区（顶栏之后），现在还在顶栏里")
-if _modes_at < html_app.index('<main class="doc">'):
-    problems.append('功能切换应该在 <main class="doc"> 里，才能与输入卡片左端对齐')
-if 'id="settingsBtn"' not in html_app[:_header_end]:
-    problems.append("「模型设置」按钮应该在顶栏里")
-if '<span>模型设置</span>' not in html_app:
-    problems.append("「模型设置」按钮缺少文字标签")
+# 版面归属：三栏定死了各自的职责，挪错位置肉眼很难发现，这里用结构断言兜住。
+_sidebar = html_app.index('<aside class="sidebar">')
+_sidebar_end = html_app.index("</aside>", _sidebar)
+if not (_sidebar < html_app.index('id="modules"') < _sidebar_end):
+    problems.append("模块与会话列表应该在左栏（<aside class=\"sidebar\">）里")
+if not (_sidebar < html_app.index('id="settingsBtn"') < _sidebar_end):
+    problems.append("「模型设置」应该固定在左栏底部")
+if 'id="runs"' not in html_app:
+    problems.append("右栏缺少「本轮详情」容器（#runs）")
+if 'id="verifyBlock" hidden' not in html_app:
+    problems.append("核对卡片应该默认隐藏，只在核对模式下显示")
+if 'id="stepsCard" hidden' not in html_app or 'id="resultsCard" hidden' not in html_app:
+    problems.append("步骤卡与结论卡都应该默认隐藏，由 JS 按状态显示")
 if "模型设置" in html_home:
     problems.append("开场页不该出现「模型设置」")
 
@@ -78,7 +80,7 @@ print("HTML/JS 用了但 CSS 没定义的 class:", sorted(classes_html - classes
 print("页面归属检查:", "通过" if not problems else "失败")
 
 for p in problems:
-    print("  ✗", p)
+    print("  -", p)
 
 if problems:
     raise SystemExit("FRONTEND MISMATCH")

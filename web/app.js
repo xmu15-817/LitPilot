@@ -1,32 +1,34 @@
-/* LitPilot 正式页 —— 无框架、无构建，一个文件。
-   界面上的每一行都来自 SSE 事件或该轮的 JSONL trace，所以刷新/回放
-   能重建出同一屏：时间线是按 node 分组的执行过程，右栏是按字段对齐的产物。
+/* LitPilot 工作台 —— 无框架、无构建，一个文件。
 
-   正式页是独立页面 /app（app.html）。开场页是 /（index.html），不带 JS：
-   它上面的三张功能卡和开始按钮都是普通链接，直接带着 ?mode= 跳到这一页。
-   所以这里不需要"开场页 → 正式页"的显隐切换，也不需要拦截点击。 */
+   三栏：左=模块与会话（写综述/找论文/核对论文各一行，展开是各自的会话）；
+        中=输入卡 + 阶段卡（执行步骤 ↔ 对比表与结论 / 找论文结果）；
+        右=本轮详情（第 n 轮运行 → 指标 / 抽取 / 召回）。
+
+   会话存在 localStorage 里，每个模块各自一份，主题、论文、结果互不干扰。
+   所有运行数据仍然来自后端的 SSE 与 /api/runs/{id}/result —— 会话只负责"把它们归到哪一格"。
+*/
 
 const $ = (id) => document.getElementById(id);
-const state = {
-  runId: null, es: null, events: 0, step: 0, conclusion: "", followups: [],
-  mode: "review", findItems: [], findPicked: new Set(), findSeq: 0,
-  findData: null, findYear: 0, findSort: "rel", findHasPdf: false, findTop: false,
-  findSources: new Set(["arXiv", "OpenAlex", "Crossref", "S2", "DOAJ"]), findCites: {},
-  gateQueries: [], gateTimer: null,
-  // 时间线：runLive = 这一轮正在跑（当前步骤实时展开）；opened = 用户手动展开/收起的步骤。
-  runLive: false, opened: {},
-};
 
-/* 三种意图共用同一个输入框：换的是"按下按钮之后发生什么"，不是让用户去另一个页面。
-   输入框里的内容不随模式清空——用户常常先写主题，发现想找具体论文再切标签。 */
+/* ---------- 常量 ---------- */
 const MODE_UI = {
   review: { label: "输入你想综述的主题，看看别人都做到了什么程度。", button: "运行", placeholder: "例如：检索增强生成中的片段切分策略对比" },
   find: { label: "想找哪篇论文？", button: "查找", placeholder: "论文题名、关键词、arXiv 编号（2005.11401）或 DOI 都行" },
   verify: { label: "要核对哪篇论文？", button: "核对", placeholder: "arXiv 编号（如 2005.11401），或切到下方粘贴正文" },
 };
 
-/* node -> 第几步。时间线按这个映射把事件归进对应步骤的分组里。
-   memory 归第 2 步：召回发生在检索之前，语义上属于"准备检索"而不是"精读"。 */
+const MODULE_UI = {
+  review: { name: "写综述", hint: "一个主题换一张可核对的对比表" },
+  find: { name: "找论文", hint: "题名 / 关键词 / 编号，先定下读哪几篇" },
+  verify: { name: "核对论文", hint: "论文里的数字能不能翻回来源" },
+};
+
+const MODULE_ICON = {
+  review: '<svg class="module-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10M3 15h6"/></svg>',
+  find: '<svg class="module-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>',
+  verify: '<svg class="module-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5.5c0 4.4-3 7.6-7 9.5-4-1.9-7-5.1-7-9.5V6l7-3z"/><path d="M9 12l2.2 2.2L15.5 10"/></svg>',
+};
+
 const STEP_OF = {
   planner: 1, search: 2, memory: 2,
   fetch: 3, parse: 3, extract: 3, verify: 3,
@@ -44,17 +46,203 @@ const NODE_LABEL = {
   cluster: "CLUSTER", llm: "LLM",
 };
 
+const STORE_KEY = "litpilot.sessions.v1";
+
+const state = {
+  module: "review",
+  sessionId: null,
+  sessions: null,
+
+  view: "steps",          // 中栏（写综述）：steps | results
+  runId: null, es: null, events: 0, step: 0, conclusion: "", followups: [],
+  runLive: false, opened: {}, runCache: new Map(),
+
+  findItems: [], findPicked: new Set(), findSeq: 0, findData: null,
+  findYear: 0, findSort: "rel", findHasPdf: false, findTop: false,
+  findSources: new Set(["arXiv", "OpenAlex", "Crossref", "S2", "DOAJ"]), findCites: {},
+
+  gateQueries: [], gateTimer: null,
+
+  settingsTab: "models",
+};
+
+/* ---------- 会话存储 ---------- */
+function loadSessions() {
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (raw) {
+      const data = JSON.parse(raw);
+      return { review: data.review || [], find: data.find || [], verify: data.verify || [] };
+    }
+  } catch { /* 坏数据就当没有 */ }
+  return { review: [], find: [], verify: [] };
+}
+
+function saveSessions() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(state.sessions)); } catch { /* 隐私模式忽略 */ }
+}
+
+function sessionsOf(module) {
+  if (!state.sessions[module]) state.sessions[module] = [];
+  return state.sessions[module];
+}
+
+function activeSession() {
+  const list = sessionsOf(state.module);
+  return list.find((s) => s.id === state.sessionId) || null;
+}
+
+function newId() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+}
+
+function sessionTitle(module, payload) {
+  if (module === "review") return payload.topic || "新会话";
+  if (module === "find") return payload.query || "新会话";
+  return payload.arxiv || "粘贴正文";
+}
+
+function createSession(module) {
+  const s = { id: newId(), module, at: Date.now(), title: "新会话", view: "steps" };
+  if (module === "review") { s.topic = ""; s.runs = []; }
+  if (module === "find") { s.query = ""; s.items = []; s.rerank = ""; s.notes = []; }
+  if (module === "verify") { s.arxiv = ""; s.text = ""; s.report = null; }
+  sessionsOf(module).unshift(s);
+  saveSessions();
+  return s;
+}
+
+/* ---------- 左栏渲染 ---------- */
+function renderModules() {
+  const box = $("modules");
+  box.innerHTML = Object.keys(MODULE_UI).map((key) => {
+    const meta = MODULE_UI[key];
+    const list = sessionsOf(key);
+    const active = state.module === key;
+    const open = !!state.openModules[key];
+    const rows = list.map((s) => `
+      <button class="session${active && s.id === state.sessionId ? " active" : ""}" data-session="${s.id}" data-module="${key}" title="${esc(s.title)}">
+        <span class="session-title">${esc(s.title)}</span>
+        <span class="session-del" data-del="${s.id}" data-module="${key}" title="删除这个会话">×</span>
+      </button>`).join("");
+    return `
+      <section class="module${active ? " active" : ""}${open ? " open" : ""}" data-module="${key}">
+        <button class="module-head" data-module="${key}" role="tab" aria-selected="${active}">
+          ${MODULE_ICON[key]}
+          <span class="module-name">${meta.name}</span>
+          <span class="module-count">${list.length ? list.length + " 个会话" : ""}</span>
+          <span class="chev">▶</span>
+        </button>
+        <div class="sessions" ${open ? "" : "hidden"}>
+          ${rows || '<p class="sessions-empty">还没有会话，点下面新建。</p>'}
+          <button class="session-new" data-new="${key}">＋ 新建会话</button>
+        </div>
+      </section>`;
+  }).join("");
+}
+
+/* ---------- 阶段区（中栏） ---------- */
+function showStage(which) {
+  $("stepsCard").hidden = which !== "steps";
+  $("resultsCard").hidden = which !== "results";
+  $("findBlock").hidden = which !== "find";
+  $("stage").hidden = which === "none";
+}
+
+function hasRuns() {
+  const s = activeSession();
+  return !!(s && s.runs && s.runs.length);
+}
+
+function showView(view) {
+  state.view = view;
+  const s = activeSession();
+  if (s && state.module === "review") { s.view = view; saveSessions(); }
+  if (state.module !== "review") return;
+  showStage(view === "results" ? "results" : "steps");
+  $("toResults").hidden = view !== "steps" || !hasRuns();
+}
+
+/* 切换模块：保证该模块至少有一个会话，然后按会话内容重画中栏 */
+function setModule(module) {
+  if (!MODULE_UI[module]) return;
+  state.module = module;
+  state.openModules = { review: false, find: false, verify: false };
+  state.openModules[module] = true;
+  const list = sessionsOf(module);
+  if (!list.length) {
+    const s = createSession(module);
+    state.sessionId = s.id;
+  } else if (!list.some((s) => s.id === state.sessionId)) {
+    state.sessionId = list[0].id;
+  }
+  renderModules();
+  applySession();
+}
+
+function selectSession(module, id) {
+  state.module = module;
+  state.sessionId = id;
+  state.openModules = { review: false, find: false, verify: false };
+  state.openModules[module] = true;
+  renderModules();
+  applySession();
+}
+
+/* 把当前会话的内容铺到三栏里 */
+function applySession() {
+  const s = activeSession();
+  const module = state.module;
+  $("askCard").hidden = module === "verify";
+  $("verifyBlock").hidden = module !== "verify";
+  $("rightPane").hidden = module !== "review";
+  $("modeHint").hidden = true;
+
+  if (module === "review") {
+    $("askLabel").textContent = MODE_UI.review.label;
+    $("runBtn").textContent = MODE_UI.review.button;
+    $("hintBtn").textContent = MODE_UI.review.button;
+    $("topic").placeholder = MODE_UI.review.placeholder;
+    $("topic").value = s ? s.topic || "" : "";
+    openReviewSession();
+  } else if (module === "find") {
+    $("askLabel").textContent = MODE_UI.find.label;
+    $("runBtn").textContent = MODE_UI.find.button;
+    $("hintBtn").textContent = MODE_UI.find.button;
+    $("topic").placeholder = MODE_UI.find.placeholder;
+    $("topic").value = s ? s.query || "" : "";
+    state.findPicked = new Set();
+    state.findCites = {};
+    if (s && s.items && s.items.length) {
+      renderFind({ items: s.items, rerank: s.rerank || "bm25", notes: s.notes || [] });
+    } else {
+      resetFindStage();
+    }
+    showStage("find");
+  } else {
+    $("verifyArxiv").value = s ? s.arxiv || "" : "";
+    $("verifyText").value = s ? s.text || "" : "";
+    $("verifyBtn").disabled = false;
+    $("verifyBtn").textContent = "核对";
+    if (s && s.report) renderVerify(s.report);
+    else resetVerify();
+    showStage("none");
+  }
+}
+
 /* ---------- 启动 ---------- */
 async function refreshHealth() {
   try {
     const h = await (await fetch("/api/health")).json();
     const pill = $("healthPill");
     if (h.llm_ready) {
-      pill.textContent = `模型就绪 · ${h.model}`;
+      pill.textContent = `已配置模型 · ${h.model}`;
       pill.className = "pill ok";
+      pill.title = "模型已就绪，可以在「模型设置 → 模型列表」里切换";
     } else {
       pill.textContent = "未配置 API key · 仅离线语料";
       pill.className = "pill warn";
+      pill.title = "点左边的「模型设置」填一个 key";
     }
     return h;
   } catch {
@@ -65,29 +253,37 @@ async function refreshHealth() {
 }
 
 async function boot() {
+  state.sessions = loadSessions();
+  state.openModules = { review: true };
+
   const h = await refreshHealth();
   if (h) $("mockToggle").checked = h.llm_ready ? h.default_mock : true;
 
-  loadHistory();
-  $("settingsBtn").onclick = openSettings;
-  $("settingsClose").onclick = () => $("settingsDialog").close();
-  $("setSave").onclick = saveSettings;
-  $("setTest").onclick = testSettings;
-  $("setClear").onclick = clearSettings;
-  $("setKeyToggle").onclick = toggleKeyVisibility;
-  // 点遮罩关掉对话框（<dialog> 原生不带这个行为，但用户都这么期待）
-  $("settingsDialog").addEventListener("click", (e) => {
-    if (e.target === $("settingsDialog")) $("settingsDialog").close();
-  });
   $("runBtn").onclick = () => submit();
-  $("history").onchange = (e) => e.target.value && replayRun(e.target.value);
   $("topic").addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); });
-  $("topic").addEventListener("input", () => scheduleIntentHint());
-  $("modes").addEventListener("click", (e) => {
-    const btn = e.target.closest(".mode");
-    if (btn) setMode(btn.dataset.mode);
+  $("topic").addEventListener("input", () => { scheduleIntentHint(); markSessionDirty(); });
+
+  // 左栏：模块 / 会话 / 新建 / 删除，全部用事件委托
+  $("modules").addEventListener("click", (e) => {
+    const del = e.target.closest("[data-del]");
+    if (del) { e.stopPropagation(); removeSession(del.dataset.module, del.dataset.del); return; }
+    const neu = e.target.closest("[data-new]");
+    if (neu) { e.stopPropagation(); newSession(neu.dataset.new); return; }
+    const ses = e.target.closest("[data-session]");
+    if (ses) { selectSession(ses.dataset.module, ses.dataset.session); return; }
+    const head = e.target.closest(".module-head");
+    if (head) {
+      const key = head.dataset.module;
+      if (state.module === key) {
+        state.openModules[key] = !state.openModules[key];
+        renderModules();
+      } else setModule(key);
+    }
   });
-  $("modeHint").onclick = () => { if ($("modeHint").dataset.mode) setMode($("modeHint").dataset.mode); };
+
+  $("toSteps").onclick = () => showView("steps");
+  $("toResults").onclick = () => showView("results");
+
   $("seedBtn").onclick = seedIntoReview;
   $("bibBtn").onclick = () => exportCitations("bib");
   $("risBtn").onclick = () => exportCitations("ris");
@@ -96,210 +292,95 @@ async function boot() {
   $("findSort").onchange = applyFindFilter;
   $("findHasPdf").onchange = applyFindFilter;
   $("findTop").onchange = applyFindFilter;
-  document.querySelectorAll("#findFilters input[data-src]").forEach((el) => {
-    el.onchange = applyFindFilter;
-  });
+  document.querySelectorAll("#findFilters input[data-src]").forEach((el) => { el.onchange = applyFindFilter; });
   $("followBtn").onclick = runFollow;
   $("followInput").addEventListener("keydown", (e) => { if (e.key === "Enter") runFollow(); });
   $("verifyBtn").onclick = () => startVerify();
   $("verifyArxiv").addEventListener("keydown", (e) => { if (e.key === "Enter") startVerify(); });
   $("gateGo").onclick = () => answerGate();
   $("gateSkip").onclick = () => answerGate(state.gateQueries);
-  // 闸门面板平时住在输入区下方（gateHome），开闸时被搬进时间线的"步骤一"分组里；
-  // 记住老家在哪，关闸/重置时搬回去，免得被时间线重建时一起清掉。
   state.gateHome = $("gatePanel").parentElement;
 
-  /* 六个步骤先全部画出来（都是"未开始"）：清单是路线图，不该等点了运行才出现。 */
-  renderStepGroups();
+  // 右栏：展开某一轮 / 点指标问号
+  $("runs").addEventListener("click", (e) => {
+    const tip = e.target.closest(".tip-btn");
+    if (tip) { e.stopPropagation(); showMetricTip(tip); return; }
+    const head = e.target.closest(".run-head");
+    if (head) head.closest(".run").classList.toggle("open");
+  });
+  document.addEventListener("click", (e) => { if (!e.target.closest("#metricTip")) hideMetricTip(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") hideMetricTip(); });
 
-  /* 这一页可以从开场页带着意图进来（/app?mode=find），也可以被深链接回放（?replay=…）。
-     两件事都由 URL 决定，刷新后仍然成立——不再需要"开场页 → 正式页"的状态切换。 */
+  // 模型设置
+  $("settingsBtn").onclick = () => openSettings("models");
+  $("settingsClose").onclick = () => $("settingsDialog").close();
+  $("tabModels").onclick = () => switchSettingsTab("models");
+  $("tabApi").onclick = () => switchSettingsTab("api");
+  $("setSave").onclick = saveSettings;
+  $("setTest").onclick = testSettings;
+  $("setClear").onclick = clearSettings;
+  $("setKeyToggle").onclick = toggleKeyVisibility;
+  $("settingsDialog").addEventListener("click", (e) => {
+    if (e.target === $("settingsDialog")) $("settingsDialog").close();
+  });
+
+  // 从开场页带过来的意图：/app?mode=find
   const params = new URLSearchParams(location.search);
   const want = params.get("mode");
-  setMode(MODE_UI[want] ? want : "review");
+  setModule(MODE_UI[want] ? want : "review");
+
+  // 深链接回放某一轮：/app?replay=<run_id>（归到"写综述"的一个临时会话里）
   const replay = params.get("replay");
-  if (replay) replayRun(replay);
-
-  /* 指标旁的问号：点开看大白话说明，点别处或按 Esc 收起。 */
-  document.querySelectorAll(".tip-btn").forEach((b) => {
-    b.onclick = (e) => { e.stopPropagation(); showMetricTip(b); };
-  });
-  document.addEventListener("click", (e) => {
-    if (!e.target.closest("#metricTip")) hideMetricTip();
-  });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") hideMetricTip(); });
+  if (replay) replayIntoSession(replay);
 }
 
-/* ---------- 模型设置：在界面里填 API Key ----------
-   照市面上的通行做法做：齿轮入口、密码框 + 显示切换、只回显掩码、单独一个
-   「测试连接」。保存走 POST /api/settings —— 后端写回 .env 并把配置热更新，
-   所以填完立刻能用，不用重启进程，也不用再去双击「打开配置.bat」。 */
-
-function settingsStatus(msg, isError) {
-  const el = $("setStatus");
-  el.hidden = false;
-  el.textContent = msg;
-  el.className = "settings-status " + (isError ? "error" : "ok");
+/* ---------- 会话操作 ---------- */
+function newSession(module) {
+  const s = createSession(module);
+  state.module = module;
+  state.sessionId = s.id;
+  if (state.openModules) state.openModules[module] = true;
+  renderModules();
+  applySession();
+  if (module !== "verify") $("topic").focus();
 }
 
-function toggleKeyVisibility() {
-  const input = $("setKey");
-  const nowShown = input.type === "text";
-  input.type = nowShown ? "password" : "text";
-  $("setKeyToggle").textContent = nowShown ? "显示" : "隐藏";
-}
-
-function fillSettingsForm(s) {
-  $("setKey").value = "";
-  $("setKey").type = "password";
-  $("setKeyToggle").textContent = "显示";
-  $("setKey").placeholder = s.has_key ? `已配置 ${s.key_hint}（留空不修改）` : "sk-…";
-  $("setBase").value = s.base_url || "https://api.deepseek.com";
-  $("setModel").value = s.model || "deepseek-chat";
-  $("setClear").hidden = !s.has_key;
-}
-
-async function openSettings() {
-  const dlg = $("settingsDialog");
-  $("setStatus").hidden = true;
-  $("setSave").disabled = false;
-  $("setTest").disabled = false;
-  let s = {};
-  try {
-    s = await (await fetch("/api/settings")).json();
-  } catch {
-    settingsStatus("读不到当前设置：服务没连上。", true);
+function removeSession(module, id) {
+  if (!confirm("删除这个会话？（只删界面里的记录，不影响已经跑完的 trace）")) return;
+  const list = sessionsOf(module);
+  const i = list.findIndex((s) => s.id === id);
+  if (i < 0) return;
+  list.splice(i, 1);
+  saveSessions();
+  if (state.sessionId === id) {
+    if (list.length) state.sessionId = list[0].id;
+    else state.sessionId = createSession(module).id;
   }
-  fillSettingsForm(s);
-  $("settingsHint").textContent = s.mock_forced
-    ? "当前被 LITPILOT_MOCK=1 强制为离线语料模式，填了 key 也不会联网。"
-    : "保存后立即生效，不用重启程序。Key 只写进本机 .env，页面上只显示头尾。";
-  if (s.editable === false) {
-    $("setSave").disabled = true;
-    $("setTest").disabled = true;
-    settingsStatus("这是公网部署：只允许在运行服务的那台机器上改模型配置。", true);
-  }
-  dlg.showModal();
-  $("setKey").focus();
+  renderModules();
+  applySession();
 }
 
-async function saveSettings() {
-  const body = {};
-  const key = $("setKey").value.trim();
-  const base = $("setBase").value.trim();
-  const model = $("setModel").value.trim();
-  if (key) body.api_key = key;
-  if (base) body.base_url = base;
-  if (model) body.model = model;
-  // 留空 key 且地址/模型也没动：后端会回 400，这里先说清楚省一次请求
-  if (!key && !base && !model) {
-    settingsStatus("先填一个 API Key（或改一下地址/模型）再保存。", true);
-    return;
-  }
-
-  settingsStatus("保存中…");
-  let r, data;
-  try {
-    r = await fetch("/api/settings", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    data = await r.json();
-  } catch (e) {
-    return settingsStatus(`保存失败：${e.message}`, true);
-  }
-  if (!r.ok) return settingsStatus(data.detail || `HTTP ${r.status}`, true);
-
-  // 有了可用的 key 就顺手把「离线语料」关掉——用户填 key 就是为了用真模型
-  if (data.llm_ready) $("mockToggle").checked = false;
-  await refreshHealth();
-  fillSettingsForm(data);
-  const msg = data.llm_ready
-    ? `已保存，模型就绪 · ${data.model}${data.persisted === false ? "（写不进 .env，重启后会丢）" : ""}`
-    : `已保存，但仍然没有可用的 key${data.note ? "：" + data.note : ""}`;
-  settingsStatus(msg, !data.llm_ready);
+/* 输入框改动时把标题同步到会话上（标题就是主题 / 查询本身） */
+function markSessionDirty() {
+  const s = activeSession();
+  if (!s) return;
+  const v = $("topic").value.trim();
+  if (state.module === "review") s.topic = v;
+  else if (state.module === "find") s.query = v;
+  s.title = sessionTitle(state.module, s);
+  saveSessions();
+  const row = document.querySelector(`.session[data-session="${s.id}"] .session-title`);
+  if (row) row.textContent = s.title;
 }
 
-async function testSettings() {
-  // 只测"当前已保存的配置"：改了还没保存的值不参与，免得把测试结果记到别的配置头上
-  $("setTest").disabled = true;
-  settingsStatus("正在测试连接……（用 1 个 token 的 ping）");
-  try {
-    const r = await fetch("/api/settings/test", { method: "POST" });
-    const d = await r.json();
-    if (!r.ok) settingsStatus(d.detail || `HTTP ${r.status}`, true);
-    else if (d.ok) settingsStatus(`连通正常 · ${d.model} · ${d.latency_ms} ms`, false);
-    else settingsStatus(`连不通：${d.message}`, true);
-  } catch (e) {
-    settingsStatus(`测试失败：${e.message}`, true);
-  } finally {
-    $("setTest").disabled = false;
-  }
-}
-
-async function clearSettings() {
-  if (!confirm("清除已保存的 API Key？清除后会退回离线语料模式。")) return;
-  try {
-    const r = await fetch("/api/settings", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ clear_key: true }),
-    });
-    const d = await r.json();
-    if (!r.ok) return settingsStatus(d.detail || `HTTP ${r.status}`, true);
-    $("mockToggle").checked = true;
-    await refreshHealth();
-    fillSettingsForm(d);
-    settingsStatus("已清除 Key，现在只能用离线语料。", false);
-  } catch (e) {
-    settingsStatus(`清除失败：${e.message}`, true);
-  }
-}
-
-/* ---------- 意图：写综述 / 找论文 / 核对论文 ---------- */
-function setMode(mode) {
-  if (!MODE_UI[mode]) return;
-  state.mode = mode;
-  document.querySelectorAll("#modes .mode").forEach((b) => {
-    const on = b.dataset.mode === mode;
-    b.classList.toggle("active", on);
-    b.setAttribute("aria-selected", String(on));
-  });
-  const ui = MODE_UI[mode];
-  $("askLabel").textContent = ui.label;
-  $("runBtn").textContent = ui.button;
-  // 输入框下方那句提示里的动词跟着按钮走：运行 / 查找 / 核对
-  $("hintBtn").textContent = ui.button;
-  $("topic").placeholder = ui.placeholder;
-  $("modeHint").hidden = true;
-  $("findBlock").hidden = mode !== "find" || !state.findItems.length;
-  if (mode === "verify") $("verifyBlock").scrollIntoView({ behavior: "smooth", block: "start" });
-}
-
-function submit() {
-  const q = $("topic").value.trim();
-  if (!q) { $("topic").focus(); return; }
-  if (state.mode === "find") return doFind(q);
-  if (state.mode === "verify") {
-    const aid = (q.match(/\b(\d{4}\.\d{4,5})\b/) || [])[1];
-    if (aid) { $("verifyArxiv").value = aid; startVerify(); }
-    else {
-      $("verifyText").focus();
-      $("verifyBlock").scrollIntoView({ behavior: "smooth", block: "start" });
-      showVerifyStatus("粘贴正文到下面那个框里，点「核对」。", false);
-    }
-    return;
-  }
-  startRun(q);
-}
-
-/* 只给一句提示，不替用户切模式：手写主题的人被自动跳走会很恼火。 */
+/* ---------- 意图提示 ---------- */
 let intentTimer = null;
 function scheduleIntentHint() {
   clearTimeout(intentTimer);
   intentTimer = setTimeout(async () => {
     const q = $("topic").value.trim();
     const hint = $("modeHint");
-    if (q.length < 4 || state.mode !== "review") { hint.hidden = true; return; }
+    if (q.length < 4 || state.module !== "review") { hint.hidden = true; return; }
     try {
       const res = await fetch("/api/intent", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -307,19 +388,41 @@ function scheduleIntentHint() {
       });
       if (!res.ok) return;
       const data = await res.json();
-      if (data.hint && state.mode === "review") {
+      if (data.hint && state.module === "review") {
         hint.textContent = data.hint + "（点这里切过去）";
         hint.dataset.mode = "find";
         hint.hidden = false;
+        hint.onclick = () => { if (hint.dataset.mode) setModule(hint.dataset.mode); };
       } else hint.hidden = true;
     } catch { hint.hidden = true; }
   }, 450);
 }
 
+function submit() {
+  const q = $("topic").value.trim();
+  if (!q) { $("topic").focus(); return; }
+  if (state.module === "find") return doFind(q);
+  if (state.module === "verify") return;   // 核对模式的输入在它自己的卡片里
+  startRun(q);
+}
+
 /* ---------- 找论文 ---------- */
+function resetFindStage() {
+  $("findList").innerHTML = "";
+  $("findFoot").hidden = true;
+  $("findNotes").hidden = true;
+  $("findFilters").hidden = true;
+  $("findStatus").hidden = true;
+  $("findCount").textContent = "0 篇";
+  $("findRerank").textContent = "";
+  state.findItems = [];
+}
+
 async function doFind(query) {
   const seq = ++state.findSeq;
-  $("findBlock").hidden = false;
+  const s = activeSession();
+  if (s) { s.query = query; s.title = query; saveSessions(); renderModules(); }
+
   $("findList").innerHTML = "";
   $("findFoot").hidden = true;
   $("findNotes").hidden = true;
@@ -341,8 +444,8 @@ async function doFind(query) {
     data = await res.json();
   } catch (e) {
     if (seq !== state.findSeq) return;
-    st.className = "verify-status error";
     st.textContent = `查找失败：${e.message}`;
+    st.className = "verify-status error";
     return;
   }
   if (seq !== state.findSeq) return;
@@ -350,8 +453,8 @@ async function doFind(query) {
   state.findItems = data.items || [];
   state.findPicked.clear();
   state.findCites = {};
+  if (s) { s.items = state.findItems; s.rerank = data.rerank; s.notes = data.notes || []; saveSessions(); }
   renderFind(data);
-  $("findBlock").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 function currentSources() {
@@ -359,8 +462,6 @@ function currentSources() {
     .filter((el) => el.checked).map((el) => el.dataset.src));
 }
 
-/* 筛选和排序都在前端做：结果已经全在手里，回一次服务器只会更慢，
-   还会让"我筛掉的"和"服务器重新排的"对不上。 */
 function applyFindFilter() {
   state.findYear = Number($("findYear").value || 0);
   state.findSort = $("findSort").value;
@@ -372,17 +473,13 @@ function applyFindFilter() {
 
 function visibleFindItems() {
   const floor = state.findYear ? new Date().getFullYear() - state.findYear : 0;
-  const shown = state.findItems
-    .map((it, i) => ({ it, i }))
-    .filter(({ it }) => {
-      if (floor && (!it.year || it.year < floor)) return false;
-      if (state.findHasPdf && !it.pdf_url) return false;
-      // "只看 CCF-A" 依赖 venues.detect 认出的简称；认不出 venue 的论文会被筛掉——
-      // 这是有意的：宁可少列，也不要让"没查到发表信息"混进"顶会"里。
-      if (state.findTop && it.venue_tier !== "CCF-A") return false;
-      const srcs = it.sources && it.sources.length ? it.sources : [it.source];
-      return srcs.some((s) => state.findSources.has(s)) || srcs.includes("mock");
-    });
+  const shown = state.findItems.map((it, i) => ({ it, i })).filter(({ it }) => {
+    if (floor && (!it.year || it.year < floor)) return false;
+    if (state.findHasPdf && !it.pdf_url) return false;
+    if (state.findTop && it.venue_tier !== "CCF-A") return false;
+    const srcs = it.sources && it.sources.length ? it.sources : [it.source];
+    return srcs.some((s) => state.findSources.has(s)) || srcs.includes("mock");
+  });
   if (state.findSort === "year") shown.sort((a, b) => (b.it.year || 0) - (a.it.year || 0));
   else if (state.findSort === "cited") shown.sort((a, b) => (b.it.cited_by || 0) - (a.it.cited_by || 0));
   else if (state.findSort === "auth") shown.sort((a, b) => (b.it.authority || 0) - (a.it.authority || 0));
@@ -396,8 +493,7 @@ function renderFind(data) {
   list.innerHTML = "";
   const shown = visibleFindItems();
   $("findFilters").hidden = !state.findItems.length;
-  const floorNote = state.findItems.length && !shown.length ? "（当前筛选条件下没有结果）" : "";
-  if (floorNote) {
+  if (!shown.length) {
     const p = document.createElement("p");
     p.className = "hint";
     p.textContent = state.findTop
@@ -413,8 +509,7 @@ function renderFind(data) {
       ? `<span class="vname">${it.venue_lang === "zh" ? "《" + esc(it.venue_short) + "》" : esc(it.venue_short)}</span>${it.venue_tier ? `<span class="vtier">${esc(it.venue_tier)}</span>` : ""}`
       : (it.venue === "arXiv" ? `<span class="vpre">arXiv 预印本</span>` : esc(it.venue || ""));
     const authBadge = it.authority
-      ? `<span class="vauth" title="${esc(it.authority_why || "档位、被引、年份三项加权")}">权威 ${it.authority}</span>`
-      : "";
+      ? `<span class="vauth" title="${esc(it.authority_why || "档位、被引、年份三项加权")}">权威 ${it.authority}</span>` : "";
     const meta = [it.year ? esc(String(it.year)) : "", venueLine, authBadge,
       esc((it.authors || []).slice(0, 3).join(", "))].filter(Boolean).join(" · ");
     const links = [
@@ -425,9 +520,7 @@ function renderFind(data) {
     const citeBtns = [];
     if (it.doi || it.openalex_id) {
       citeBtns.push(`<button class="mini find-cite" data-dir="refs">参考文献</button>`);
-      if (it.cited_by > 0) {
-        citeBtns.push(`<button class="mini find-cite" data-dir="cites">被引 ${esc(String(it.cited_by))}</button>`);
-      }
+      if (it.cited_by > 0) citeBtns.push(`<button class="mini find-cite" data-dir="cites">被引 ${esc(String(it.cited_by))}</button>`);
     }
     card.innerHTML = `
       <label class="find-pick"><input type="checkbox" data-i="${i}" /></label>
@@ -443,13 +536,10 @@ function renderFind(data) {
     const box = card.querySelector("input");
     box.checked = state.findPicked.has(i);
     box.addEventListener("change", (e) => {
-      if (e.target.checked) state.findPicked.add(i);
-      else state.findPicked.delete(i);
+      if (e.target.checked) state.findPicked.add(i); else state.findPicked.delete(i);
       updateFindFoot();
     });
-    card.querySelectorAll(".find-cite").forEach((btn) => {
-      btn.onclick = () => toggleCite(card, it, btn.dataset.dir);
-    });
+    card.querySelectorAll(".find-cite").forEach((btn) => { btn.onclick = () => toggleCite(card, it, btn.dataset.dir); });
     card.querySelector(".find-code").onclick = () => toggleCode(card, it);
     list.appendChild(card);
   });
@@ -459,9 +549,7 @@ function renderFind(data) {
   if (data.notes && data.notes.length) {
     $("findNotes").textContent = data.notes.join("　");
     $("findNotes").hidden = false;
-  } else {
-    $("findNotes").hidden = true;
-  }
+  } else $("findNotes").hidden = true;
   if (!state.findItems.length) {
     const st = $("findStatus");
     st.hidden = false;
@@ -471,34 +559,21 @@ function renderFind(data) {
   updateFindFoot();
 }
 
-/* 引文网络按需展开：不点就不请求，展开过的结果留在页面里，来回点不会重复打 OpenAlex。 */
 async function toggleCite(card, it, direction) {
   const box = card.querySelector(".cite-list");
   const key = `${it.paper_id}|${direction}`;
-  if (state.findCites[key]) {
-    box.hidden = !box.hidden;
-    return;
-  }
+  if (state.findCites[key]) { box.hidden = !box.hidden; return; }
   box.hidden = false;
   box.innerHTML = `<p class="muted">正在取${direction === "refs" ? "参考文献" : "被引"}…</p>`;
   try {
     const res = await fetch("/api/cite", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        doi: it.doi || "", openalex: it.openalex_id || "",
-        direction, limit: 10,
-      }),
+      body: JSON.stringify({ doi: it.doi || "", openalex: it.openalex_id || "", direction, limit: 10 }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.detail || res.status);
-    if (data.error) {
-      box.innerHTML = `<p class="muted">没取到：${esc(data.error)}</p>`;
-      return;
-    }
-    if (!(data.items || []).length) {
-      box.innerHTML = `<p class="muted">OpenAlex 上没有可展开的条目。</p>`;
-      return;
-    }
+    if (data.error) { box.innerHTML = `<p class="muted">没取到：${esc(data.error)}</p>`; return; }
+    if (!(data.items || []).length) { box.innerHTML = `<p class="muted">OpenAlex 上没有可展开的条目。</p>`; return; }
     const html = data.items.map((x) => `
       <p class="cite-row">${esc(x.title)}${x.year ? ` <span class="muted">(${esc(String(x.year))})</span>` : ""}
         ${x.doi ? `· <a href="https://doi.org/${esc(x.doi)}" target="_blank" rel="noopener">DOI</a>` : ""}
@@ -510,7 +585,6 @@ async function toggleCite(card, it, direction) {
   }
 }
 
-/* 代码链接按需展开：GitHub 未登录只有 10 次/分钟，不点就不请求。 */
 async function toggleCode(card, it) {
   const box = card.querySelector(".code-list");
   if (box.dataset.loaded === "1") { box.hidden = !box.hidden; return; }
@@ -550,20 +624,14 @@ function updateFindFoot() {
   $("risBtn").disabled = n === 0;
 }
 
-/* ---------- 导出：BibTeX / RIS ----------
-   都用页面已有字段拼，不额外请求；键名用「第一作者姓+年份+题名首词」，
-   重复概率低到可以忽略，真撞了也是导入时改一下的事。 */
+/* ---------- 导出 BibTeX / RIS ---------- */
 function bibKey(it) {
   const first = (it.authors || [])[0] || "anon";
   const surname = first.split(/\s+/).slice(-1)[0].replace(/[^A-Za-z]/g, "") || "anon";
   const word = (it.title || "").split(/\s+/)[0].replace(/[^A-Za-z0-9]/g, "") || "untitled";
   return `${surname}${it.year || ""}${word}`;
 }
-
-function bibEscape(s) {
-  return String(s || "").replace(/([&%$#_{}])/g, "\\$1");
-}
-
+function bibEscape(s) { return String(s || "").replace(/([&%$#_{}])/g, "\\$1"); }
 function bibEntry(it) {
   const venue = it.venue || "";
   const isConf = it.source === "Crossref" || it.source === "S2" ? !!venue : false;
@@ -579,7 +647,6 @@ function bibEntry(it) {
   ].filter(Boolean);
   return `@${kind}{${bibKey(it)},\n${fields.join(",\n")}\n}`;
 }
-
 function risEntries(items) {
   const out = [];
   items.forEach((it) => {
@@ -595,7 +662,6 @@ function risEntries(items) {
   });
   return out.join("\n");
 }
-
 function exportCitations(kind) {
   const picked = [...state.findPicked].map((i) => state.findItems[i]).filter(Boolean);
   if (!picked.length) return;
@@ -614,7 +680,13 @@ function seedIntoReview() {
   const picked = [...state.findPicked].map((i) => state.findItems[i]).filter(Boolean);
   if (!picked.length) return;
   const topic = $("topic").value.trim() || "对比这些论文";
-  setMode("review");
+  const s = createSession("review");
+  s.topic = topic;
+  s.title = topic;
+  state.module = "review";
+  state.sessionId = s.id;
+  renderModules();
+  applySession();
   startRun(topic, picked.map((p) => ({
     paper_id: p.paper_id, title: p.title, year: p.year, authors: p.authors,
     abstract: p.abstract, url: p.url, pdf_url: p.pdf_url, doi: p.doi,
@@ -637,18 +709,12 @@ function openGate(detail) {
     rows.appendChild(row);
   });
   $("gatePanel").hidden = false;
-  // 面板出现在它发生的地方：时间线的"步骤一"分组里，而不是输入框下方
-  const host = document.querySelector('.step-group[data-step="1"] .sg-events');
-  if (host) host.appendChild($("gatePanel"));
   let left = Number(detail.timeout_s || 90);
-  const tick = () => {
-    $("gateCount").textContent = left > 0 ? `${left} 秒后自动继续` : "已超时，按原计划继续";
-  };
+  const tick = () => { $("gateCount").textContent = left > 0 ? `${left} 秒后自动继续` : "已超时，按原计划继续"; };
   tick();
   if (state.gateTimer) clearInterval(state.gateTimer);
   state.gateTimer = setInterval(() => {
-    left -= 1;
-    tick();
+    left -= 1; tick();
     if (left <= 0) { clearInterval(state.gateTimer); state.gateTimer = null; }
   }, 1000);
 }
@@ -666,32 +732,33 @@ async function answerGate(queries) {
   closeGate();
   try {
     const r = await fetch(`/api/runs/${state.runId}/answer`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
+      method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ queries: list }),
     });
     if (!r.ok) {
       const err = await r.json().catch(() => ({ detail: r.statusText }));
-      pushEvent({ node: "planner", status: "warn", ts: new Date().toISOString(),
-        title: `提交检索词失败：${err.detail || r.status}` });
+      pushEvent({ node: "planner", status: "warn", ts: new Date().toISOString(), title: `提交检索词失败：${err.detail || r.status}` });
     }
   } catch (e) {
-    pushEvent({ node: "planner", status: "warn", ts: new Date().toISOString(),
-      title: `提交检索词失败：${e.message}` });
+    pushEvent({ node: "planner", status: "warn", ts: new Date().toISOString(), title: `提交检索词失败：${e.message}` });
   }
 }
 
 /* ---------- 运行 ---------- */
 async function startRun(topic, seeds) {
   if (!topic) { $("topic").focus(); return; }
+  const s = activeSession();
+  if (s) { s.topic = topic; s.title = topic; saveSessions(); renderModules(); }
   $("topic").value = topic;
+
   const btn = $("runBtn");
   btn.disabled = true;
   btn.textContent = seeds && seeds.length ? "精读中…" : "运行中…";
-  resetUI();
+  resetStage();
+  showView("steps");
   state.runLive = true;
+
   if (seeds && seeds.length) {
-    $("findBlock").hidden = true;
     pushEvent({ node: "planner", status: "info", ts: new Date().toISOString(),
       title: `从「找论文」带入 ${seeds.length} 篇，跳过主题检索`, decision: "你挑的就是这轮要读的" });
   }
@@ -699,8 +766,7 @@ async function startRun(topic, seeds) {
   let res;
   try {
     res = await fetch("/api/runs", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
+      method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         topic,
         mock: $("mockToggle").checked,
@@ -709,20 +775,28 @@ async function startRun(topic, seeds) {
         confirm_queries: !(seeds && seeds.length) && $("hitlToggle").checked,
       }),
     });
-  } catch (e) {
-    return stopWith(`无法连接后端：${e.message}`);
-  }
+  } catch (e) { return stopWith(`无法连接后端：${e.message}`); }
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }));
     return stopWith(`启动失败：${err.detail || res.status}`);
   }
   const data = await res.json();
   state.runId = data.run_id;
+
+  // 这一轮记到当前会话下（最新的排最前，右侧就是"第 n 轮运行"）
+  const sess = activeSession();
+  if (sess) {
+    sess.runs = sess.runs || [];
+    sess.runs.unshift({ runId: data.run_id, at: Date.now(), topic });
+    sess.view = "steps";
+    saveSessions();
+    renderModules();
+    renderRuns();
+  }
   listen(data.run_id);
 }
 
 function stopWith(msg) {
-  // 这一类消息（连不上后端、额度用完）不属于六个步骤里的任何一步，直接挂在时间线末尾
   pushEvent({ node: "done", status: "error", title: msg, ts: new Date().toISOString(), ungrouped: true });
   finish();
 }
@@ -743,7 +817,7 @@ function listen(runId) {
     }
   };
   es.addEventListener("end", () => es.close());
-  es.onerror = () => { /* 浏览器会自动重连，SSE 心跳抖动不算失败 */ };
+  es.onerror = () => { /* 浏览器会自动重连 */ };
 }
 
 async function loadResult(runId) {
@@ -752,81 +826,65 @@ async function loadResult(runId) {
     if (!r.ok) throw new Error("结果尚未落盘");
     const data = await r.json();
     if (data.status === "running") { setTimeout(() => loadResult(runId), 600); return; }
-    renderResult(data);
+    state.runCache.set(runId, data);
+    renderRuns();
+    renderResults(data);
+    showView("results");
   } catch (e) {
     pushEvent({ node: "done", status: "warn", title: `读取结果失败：${e.message}`, ungrouped: true });
   } finally {
     finish();
-    loadHistory();
   }
 }
 
 function finish() {
   state.runLive = false;
-  // 跑完之后回到默认样子：每一步只留第一行。用户手动展开过的步骤保持原样。
   markStep();
-  document.querySelectorAll("#trace .step-group").forEach(refreshGroup);
   const btn = $("runBtn");
   btn.disabled = false;
-  btn.textContent = (MODE_UI[state.mode] || MODE_UI.review).button;
+  btn.textContent = MODE_UI[state.module] ? MODE_UI[state.module].button : "运行";
   closeGate();
 }
 
-function resetUI() {
+function resetStage() {
   closeGate();
   renderStepGroups();
-  $("traceEmpty").hidden = true;
+  $("traceEmpty").hidden = false;
   $("tbody").innerHTML = "";
-  $("tableBlock").hidden = true;
+  $("conclusion").hidden = true;
   $("judgeBlock").hidden = true;
   $("followup").hidden = true;
+  $("inspireBlock").hidden = true;
   $("foot").innerHTML = "";
-  $("memory").innerHTML = '<li class="empty">运行中，读到的论文会写进记忆库。</li>';
-  $("memCount").textContent = "0 条";
-  ["mCcr", "mCoverage", "mField", "mLevels", "mFail"].forEach((id) => { $(id).textContent = "—"; });
-  hideMetricTip();
   state.events = 0;
   state.step = 0;
   state.conclusion = "";
   state.opened = {};
 }
 
-/* ---------- 时间线：按步骤分组 ----------
-   左栏原来的"执行步骤"清单并进了这里：六个步骤各成一组，默认只露第一行，
-   其余折在「展开全部（剩 N 步）」后面。正在执行的那一步例外——它实时展开，
-   走到下一步时自动折回，所以一轮跑完之后的样子和默认一样。 */
+/* ---------- 执行步骤（每步默认收起） ---------- */
 function pushEvent(ev) {
   const list = $("trace");
   const node = ev.node || "step";
   let step = STEP_OF[node] || state.step || 1;
-
-  // Critic 会重跑 fetch/parse/extract/verify，"处理第 N 篇"也是 planner 节点——
-  // trace 是纯时序的，回头的事件一律归入当前阶段，否则同一阶段会被拆散到两组。
-  if (step < state.step) step = state.step;
-
+  if (step < state.step) step = state.step;   // Critic 会回跑前几步，别把同一阶段拆成两组
   $("traceEmpty").hidden = true;
 
-  if (ev.ungrouped) {
-    list.appendChild(eventLi(ev, node));
-    return;
-  }
+  if (ev.ungrouped) { list.appendChild(eventLi(ev, node)); return; }
   if (!list.querySelector(".step-group")) renderStepGroups();
 
   if (step > state.step) {
     const prev = state.step;
     state.step = step;
     markStep();
-    // 上一步从这里开始不再是"进行中"，折回一行
     const pg = list.querySelector(`.step-group[data-step="${prev}"]`);
     if (pg) refreshGroup(pg);
   }
 
   const group = list.querySelector(`.step-group[data-step="${step}"]`);
-  const li = eventLi(ev, node);
-  group.querySelector(".sg-events").appendChild(li);
+  group.querySelector(".sg-events").appendChild(eventLi(ev, node));
   state.events += 1;
   refreshGroup(group);
-  // 页面保持静态：新事件只往里填，不拖着页面往下走。正在看的步骤由用户自己定位。
 }
 
 function eventLi(ev, node) {
@@ -839,7 +897,6 @@ function eventLi(ev, node) {
   const details = claims && claims.length
     ? `<details><summary>查看证据（${claims.length} 条结论）</summary><div class="claims">${claims.map(claimHtml).join("")}</div></details>`
     : "";
-
   li.innerHTML = `
     <time>${esc(time)}</time>
     <div class="body">
@@ -849,7 +906,7 @@ function eventLi(ev, node) {
   return li;
 }
 
-/* 六个步骤先全部画出来（都是"未开始"）：清单本身就是一张路线图，不该等事件到了才出现。 */
+/* 六步全部先画出来（都是"未开始"），但都收起：点标题才展开，执行时也不自动展开。 */
 function renderStepGroups() {
   const list = $("trace");
   list.innerHTML = "";
@@ -858,41 +915,31 @@ function renderStepGroups() {
     g.className = "step-group pending";
     g.dataset.step = String(n);
     g.innerHTML = `
-      <div class="sg-head">
+      <button class="sg-head" type="button" aria-expanded="false">
         <span class="n">${n}</span>
         <span class="sg-name">${STEP_NAME[n]}</span>
         <span class="sg-state">未开始</span>
-        <button class="sg-toggle" hidden></button>
-      </div>
+        <span class="sg-chev">▶</span>
+      </button>
       <ol class="sg-events"></ol>`;
-    g.querySelector(".sg-toggle").onclick = () => {
-      state.opened[n] = !groupIsOpen(g);
+    g.querySelector(".sg-head").onclick = () => {
+      state.opened[n] = !g.classList.contains("open");
       refreshGroup(g);
     };
     list.appendChild(g);
   }
 }
 
-/* 展开与否：用户点过的听用户的；否则只有"正在执行的这一步"实时展开。 */
 function groupIsOpen(g) {
-  // 闸门开着的时候，步骤一必须保持展开，否则面板会被一起折进去
-  if (g.querySelector('#gatePanel:not([hidden])')) return true;
-  const n = Number(g.dataset.step);
-  const manual = state.opened[n];
-  if (manual != null) return manual;
-  return state.runLive && n === state.step;
+  return !!state.opened[Number(g.dataset.step)];
 }
 
 function refreshGroup(g) {
   const evs = g.querySelectorAll(".ev");
-  evs.forEach((li, i) => li.classList.toggle("more", i > 0));
-  const rest = Math.max(0, evs.length - 1);
   const open = groupIsOpen(g);
   g.classList.toggle("open", open);
-  const btn = g.querySelector(".sg-toggle");
-  btn.hidden = rest === 0;
-  btn.textContent = open ? "收起" : `展开全部（剩 ${rest} 步）`;
-  g.querySelector(".sg-state").textContent = evs.length ? `${evs.length} 步` : "未开始";
+  g.querySelector(".sg-head").setAttribute("aria-expanded", String(open));
+  g.querySelector(".sg-state").textContent = evs.length ? `${evs.length} 条` : "未开始";
 }
 
 function markStep() {
@@ -921,30 +968,13 @@ function claimHtml(c) {
   </div>`;
 }
 
-/* ---------- 指标说明（大白话） ---------- */
-/* 面向第一次看到这五个词的人：先说这个数回答了什么问题，再说括号里的分数怎么读，
-   最后提醒它高/低意味着什么。不堆术语。 */
+/* ---------- 指标说明 ---------- */
 const METRIC_TIPS = {
-  ccr: {
-    title: "引用可核对率",
-    text: "表里的结论，有多少条能翻回原文、找到那句原话。A 级是逐字对上，B 级是同一段里几乎一样；只有这两级才算\"可核对\"。括号里的 15/16 才是真相：分母是全部结论，不会因为抽不出来就少算。",
-  },
-  coverage: {
-    title: "结论覆盖",
-    text: "这一轮读了几篇论文，其中几篇真的读出了结论。5/5 就是每篇都有产出；3/5 说明有 2 篇什么都没抽到——它们不会被悄悄从分母里删掉。",
-  },
-  field: {
-    title: "字段完整率",
-    text: "方法、数据集、指标三样都抽齐的论文占几成。分母是所有候选论文，没抽全的就算不完整。论文的数值大多藏在表格里，所以这一项通常最低。",
-  },
-  levels: {
-    title: "证据等级",
-    text: "每条结论的证据分四档：A 原句逐字找到；B 同一段里几乎一样；C 只核到摘要、或原句定位不到；D 根本没给出处。A、B 才能进结论，C、D 留在表里并标\"已排除\"。这里是各档的条数。",
-  },
-  fail: {
-    title: "失败 / 重试",
-    text: "左边是工具失败的次数（下载超时、解析失败、模型没响应……），右边是系统自动重试的次数。每一次失败都写在时间线里，不会被藏起来。不是 0 不代表结果不能用，但值得点开看看。",
-  },
+  ccr: { title: "引用可核对率", text: "表里的结论，有多少条能翻回原文、找到那句原话。A 级是逐字对上，B 级是同一段里几乎一样；只有这两级才算\"可核对\"。括号里的 15/16 才是真相：分母是全部结论，不会因为抽不出来就少算。" },
+  coverage: { title: "结论覆盖", text: "这一轮读了几篇论文，其中几篇真的读出了结论。5/5 就是每篇都有产出；3/5 说明有 2 篇什么都没抽到——它们不会被悄悄从分母里删掉。" },
+  field: { title: "字段完整率", text: "方法、数据集、指标三样都抽齐的论文占几成。分母是所有候选论文，没抽全的就算不完整。论文的数值大多藏在表格里，所以这一项通常最低。" },
+  levels: { title: "证据等级", text: "每条结论的证据分四档：A 原句逐字找到；B 同一段里几乎一样；C 只核到摘要、或原句定位不到；D 根本没给出处。A、B 才能进结论，C、D 留在表里并标\"已排除\"。这里是各档的条数。" },
+  fail: { title: "失败 / 重试", text: "左边是工具失败的次数（下载超时、解析失败、模型没响应……），右边是系统自动重试的次数。每一次失败都写在执行步骤里，不会被藏起来。" },
 };
 
 function showMetricTip(btn) {
@@ -954,41 +984,113 @@ function showMetricTip(btn) {
   if (!t) return;
   tip.innerHTML = `<b>${esc(t.title)}</b>${esc(t.text)}`;
   tip.dataset.key = btn.dataset.tip;
-  btn.closest(".kv-row").appendChild(tip);
   tip.hidden = false;
 }
 
-function hideMetricTip() {
-  $("metricTip").hidden = true;
+function hideMetricTip() { $("metricTip").hidden = true; }
+
+/* ---------- 右栏：本轮详情 ---------- */
+function relTime(ts) {
+  if (!ts) return "";
+  const diff = Math.max(0, Date.now() - ts);
+  const m = Math.floor(diff / 60000);
+  if (m < 1) return "刚刚";
+  if (m < 60) return `${m} 分钟前`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h} 小时前`;
+  return `${Math.floor(h / 24)} 天前`;
 }
 
-/* ---------- 结果：表 / 判断 / 记忆 / 页脚 ---------- */
-function renderResult(data) {
+async function fetchRun(runId) {
+  if (state.runCache.has(runId)) return state.runCache.get(runId);
+  try {
+    const r = await fetch(`/api/runs/${runId}/result`);
+    if (!r.ok) return null;
+    const d = await r.json();
+    if (d.status === "running") return null;
+    state.runCache.set(runId, d);
+    return d;
+  } catch { return null; }
+}
+
+function metricsRows(m) {
+  return `
+    <div class="kv-row"><dt>引用可核对率<button class="tip-btn" data-tip="ccr">?</button></dt><dd>${Math.round((m.ccr || 0) * 100)}% (${m.claims_verified || 0}/${m.claims_total || 0})</dd></div>
+    <div class="kv-row"><dt>结论覆盖<button class="tip-btn" data-tip="coverage">?</button></dt><dd>${m.papers_with_claims || 0}/${m.papers_total || 0} 篇</dd></div>
+    <div class="kv-row"><dt>字段完整率<button class="tip-btn" data-tip="field">?</button></dt><dd>${Math.round((m.field_completeness || 0) * 100)}%</dd></div>
+    <div class="kv-row"><dt>证据等级<button class="tip-btn" data-tip="levels">?</button></dt><dd>${["A", "B", "C", "D"].map((k) => k + ((m.level_dist || {})[k] || 0)).join(" ")}</dd></div>
+    <div class="kv-row"><dt>失败 / 重试<button class="tip-btn" data-tip="fail">?</button></dt><dd>${m.failures || 0} / ${m.extract_retries || 0}</dd></div>`;
+}
+
+function papersHtml(data) {
+  const fields = new Map((data.fields || []).map((f) => [f.paper_id, f]));
+  return (data.papers || []).map((p) => {
+    const f = fields.get(p.paper_id) || {};
+    return `<div class="paper-line">${esc(short(p.title, 30))}<span class="y">${p.year || "—"}</span>
+      <span class="m">${esc(short(f.method || "方法未报告", 26))}</span></div>`;
+  }).join("") || '<p class="runs-empty">这一轮没有读到论文。</p>';
+}
+
+function recallHtml(data) {
+  const items = data.memory_recall || [];
+  if (!items.length) return '<p class="runs-empty">这次没有从历史记忆里召回到同主题论文。</p>';
+  return items.map((e) => `<div class="paper-line">${esc(short(e.title || "未命名", 30))}<span class="y">${e.year || "—"}</span>
+    <span class="m">${esc(short(e.method || "方法未报告", 26))}</span></div>`).join("");
+}
+
+function runHtml(run, index, total, data) {
+  const m = (data && data.metrics) || {};
+  const papers = (data && data.papers) || [];
+  const recall = (data && data.memory_recall) || [];
+  const open = index === 0 ? " open" : "";
+  return `
+  <div class="run${open}" data-run="${esc(run.runId)}">
+    <button class="run-head" type="button">
+      <b>第 ${total - index} 轮运行</b>
+      <span class="run-when">${esc(relTime(run.at))}</span>
+      <span class="run-chev">▶</span>
+    </button>
+    <div class="run-body">
+      <details class="run-sec" ${index === 0 ? "open" : ""}>
+        <summary>本轮指标<span class="n">${m.claims_total || 0} 条结论</span></summary>
+        <div class="body"><dl class="kv">${data ? metricsRows(m) : '<p class="runs-empty">结果还没落盘。</p>'}</dl></div>
+      </details>
+      <details class="run-sec">
+        <summary>本轮抽取<span class="n">${papers.length} 篇</span></summary>
+        <div class="body">${data ? papersHtml(data) : '<p class="runs-empty">读取中…</p>'}</div>
+      </details>
+      <details class="run-sec">
+        <summary>本轮召回<span class="n">${recall.length} 篇</span></summary>
+        <div class="body">${data ? recallHtml(data) : '<p class="runs-empty">读取中…</p>'}</div>
+      </details>
+    </div>
+  </div>`;
+}
+
+async function renderRuns() {
+  const box = $("runs");
+  const s = activeSession();
+  if (!s || !s.runs || !s.runs.length) {
+    box.innerHTML = '<p class="runs-empty">还没有运行记录。左边新建会话、跑一轮之后，这里会出现「第 1 轮运行」。</p>';
+    return;
+  }
+  const runs = s.runs;
+  const data = await Promise.all(runs.map((r) => fetchRun(r.runId)));
+  box.innerHTML = runs.map((r, i) => runHtml(r, i, runs.length, data[i])).join("");
+}
+
+/* ---------- 中栏：对比表与结论 ---------- */
+function renderResults(data) {
   const m = data.metrics || {};
   const papers = data.papers || [];
-  const fields = data.fields || [];
   const rows = data.table || [];
-
-  /* 指标（右侧栏）。面板一直显示，跑之前是"—"，这样版式不会在结果出来时跳一下 */
-  // CCR 必须带着分子/分母一起看：5 篇里只抽出 1 篇，也能是 100%。
-  $("mCcr").textContent = `${Math.round((m.ccr || 0) * 100)}% (${m.claims_verified || 0}/${m.claims_total || 0})`;
-  $("mCoverage").textContent = `${m.papers_with_claims || 0}/${m.papers_total || 0} 篇有结论`;
-  $("mField").textContent = `${Math.round((m.field_completeness || 0) * 100)}%`;
-  const dist = m.level_dist || {};
-  $("mLevels").textContent = ["A", "B", "C", "D"].map((k) => `${k}${dist[k] || 0}`).join(" ");
-  $("mFail").textContent = `${m.failures || 0} / ${m.extract_retries || 0}`;
-
-  /* 对比表 */
   const byId = new Map(papers.map((p) => [p.paper_id, p]));
-  $("tableBlock").hidden = rows.length === 0;
+
   $("tbody").innerHTML = rows.map((r) => {
     const p = byId.get(r.paper_id) || {};
     const metrics = (r.metrics || []).map((x) => `${x.name}=${x.value}`).join(" · ");
-    const tags = [
-      r.from_cache ? "缓存" : "",
-      r.source === "abstract" ? "仅摘要" : "",
-      r.used_in_conclusion ? "" : "已排除",
-    ].filter(Boolean).join(" · ");
+    const tags = [r.from_cache ? "缓存" : "", r.source === "abstract" ? "仅摘要" : "",
+      r.used_in_conclusion ? "" : "已排除"].filter(Boolean).join(" · ");
     const access = (p.url || "").includes("arxiv") ? "开放获取 (arXiv)" : (p.pdf_url ? "本地 PDF" : "—");
     const arxivId = ((p.url || "").match(/arxiv\.org\/abs\/([\d.]+)/i) || [])[1] || "";
     return `<tr class="${r.used_in_conclusion ? "" : "excluded"}" data-paper="${esc(r.paper_id)}">
@@ -1016,7 +1118,16 @@ function renderResult(data) {
   [...document.querySelectorAll("#tbody [data-verify]")].forEach((b) => {
     b.onclick = (e) => {
       e.stopPropagation();
-      $("verifyBlock").scrollIntoView({ behavior: "smooth", block: "start" });
+      // 从对比表的行点「核对」：开一个核对会话，切到核对模块再看结果
+      const s = createSession("verify");
+      s.arxiv = b.dataset.verify;
+      s.title = b.dataset.verify;
+      saveSessions();
+      state.module = "verify";
+      state.sessionId = s.id;
+      state.openModules = { review: false, find: false, verify: true };
+      renderModules();
+      applySession();
       startVerify(b.dataset.verify);
     };
   });
@@ -1024,11 +1135,10 @@ function renderResult(data) {
   if (state.conclusion || rows.length) {
     const usable = rows.filter((r) => r.used_in_conclusion).length;
     $("conclusion").hidden = false;
-    $("conclusion").textContent = state.conclusion ||
-      `${usable} 篇的结论能翻回原文；${rows.length - usable} 篇因证据不足被排除（表内保留，不静默丢弃）。`;
+    $("conclusion").textContent = state.conclusion
+      || `${usable} 篇的结论能翻回原文；${rows.length - usable} 篇因证据不足被排除（表内保留，不静默丢弃）。`;
   }
 
-  /* 研究判断 */
   const jd = data.judgement || {};
   const hasJudge = (jd.consensus || []).length || (jd.divergence || []).length || (jd.gaps || []).length;
   $("judgeBlock").hidden = !hasJudge;
@@ -1039,37 +1149,17 @@ function renderResult(data) {
     const insp = jd.inspiration || [];
     $("inspireBlock").hidden = !insp.length;
     if (insp.length) fillList("jInspiration", insp);
-    $("judgeSource").textContent = jd.source === "llm"
-      ? "由模型基于对比表归纳（不得引用表外论文）"
-      : "由规则从对比表统计得出";
+    $("judgeSource").textContent = jd.source === "llm" ? "由模型基于对比表归纳（不得引用表外论文）" : "由规则从对比表统计得出";
     state.followups = jd.followups || [];
     renderFollowups();
+  } else {
+    $("followup").hidden = true;
   }
 
-  /* 记忆库：本轮写入 + 同主题历史召回（召回只作背景，不进结论） */
-  const mem = papers.map((p) => {
-    const f = fields.find((x) => x.paper_id === p.paper_id) || {};
-    return `<li><b>${esc(short(p.title, 26))}</b>
-      <span class="meta">${p.year || "—"} · ${esc(short(f.method || "方法未报告", 18))}</span></li>`;
-  });
-  const recall = data.memory_recall || [];
-  if (recall.length) {
-    mem.push('<li class="muted">历史召回（仅作背景，不作证据）</li>');
-    recall.forEach((e) => mem.push(
-      `<li class="recalled"><b>${esc(short(e.title || "未命名", 24))}</b>
-        <span class="meta">${e.year || "—"} · ${esc(short(e.method || "方法未报告", 16))}</span></li>`
-    ));
-  }
-  $("memory").innerHTML = mem.length ? mem.join("") : '<li class="empty">这一轮没有可写入记忆的论文。</li>';
-  $("memCount").textContent = recall.length
-    ? `${fields.length} 条 · 召回 ${recall.length} 条`
-    : `${fields.length} 条`;
-
-  /* 页脚 */
   $("foot").innerHTML =
-    `论文 ${m.papers_total || papers.length} 篇 · 记录 ${state.events} 步 · ` +
+    `论文 ${m.papers_total || papers.length} 篇 · 记录 ${state.events} 条事件 · ` +
     `trace 已存 <span class="trace-path">data/runs/${esc(data.run_id)}.jsonl</span><br />` +
-    `数据来自 arXiv 开放接口；取不到全文时依次回退到本地缓存、摘要。论文标题可点开看证据。`;
+    `数据来自 arXiv 开放接口；取不到全文时依次回退到本地缓存、摘要。`;
 }
 
 function fillList(id, items) {
@@ -1090,13 +1180,10 @@ function toggleRowDetail(tr, claims) {
 
 function toClaimView(c) {
   const e = c.evidence || {};
-  return {
-    text: c.text, quote: e.quote || "", level: e.level || "D", page: e.page,
-    ratio: e.match_ratio, note: e.note || "", section: c.section || "",
-  };
+  return { text: c.text, quote: e.quote || "", level: e.level || "D", page: e.page,
+    ratio: e.match_ratio, note: e.note || "", section: c.section || "" };
 }
 
-/* ---------- 下一步方向 ---------- */
 function renderFollowups() {
   const chips = state.followups || [];
   if (!chips.length) { $("followup").hidden = true; return; }
@@ -1112,78 +1199,79 @@ function runFollow() {
   if (v) startRun(v);
 }
 
-/* ---------- 历史 / 回放 ---------- */
-async function loadHistory() {
-  try {
-    const data = await (await fetch("/api/runs")).json();
-    const sel = $("history");
-    const keep = sel.value;
-    sel.innerHTML = '<option value="">历史记录…</option>' +
-      (data.runs || []).map((x) => `<option value="${x.run_id}">${x.run_id} · ${x.events} 步</option>`).join("");
-    if (keep) sel.value = keep;
-  } catch { /* 历史是附加功能 */ }
+/* ---------- 深链接回放 ---------- */
+async function replayIntoSession(runId) {
+  const s = createSession("review");
+  s.topic = `回放 ${runId}`;
+  s.title = `回放 ${runId}`;
+  s.runs = [{ runId, at: Date.now(), topic: s.topic }];
+  s.view = "results";
+  state.module = "review";
+  state.sessionId = s.id;
+  saveSessions();
+  renderModules();
+  applySession();
 }
 
-async function replayRun(runId) {
-  resetUI();
-  $("runBtn").disabled = true;
-  $("runBtn").textContent = "回放中…";
-  try {
-    const tr = await (await fetch(`/api/runs/${runId}/trace`)).json();
-    (tr.events || []).forEach((ev) => {
-      pushEvent(ev);
-      if (ev.node === "done") state.conclusion = ev.decision || "";
-    });
-    await loadResult(runId);
-  } catch (e) {
-    stopWith(`回放失败：${e.message}`);
+async function openReviewSession() {
+  const s = activeSession();
+  renderRuns();
+  if (!s || !s.runs || !s.runs.length) {
+    resetStage();
+    showStage("steps");
+    $("toSteps").hidden = false;
+    return;
   }
+  const data = await fetchRun(s.runs[0].runId);
+  if (data) renderResults(data);
+  showView(s.view === "results" ? "results" : "steps");
+  $("toResults").hidden = !data;
+  if (!data) showStage("steps");
 }
 
 /* ---------- 论文核对 ---------- */
-/* 判定标签与 workbuddy skill `paper-source-verifier` 一致，外加 SELF（本文自身数据）。
-   "搜不到"只写"未检索到"，界面上不出现"造假/抄袭"这类词。 */
 const VERDICT_LABEL = {
   VERIFIED: "已核实", MISMATCH: "数值不一致", MISATTRIBUTED: "归因错误",
   NOT_FOUND: "未检索到", UNVERIFIABLE: "无法验证", SUSPECT: "存疑待复核", SELF: "本文数据",
 };
 
-async function startVerify(prefill) {
-  const arxiv = (prefill || $("verifyArxiv").value).trim();
-  const text = $("verifyText").value.trim();
-  if (!arxiv && !text) {
-    showVerifyStatus("填一个 arXiv 编号，或粘贴论文正文。", true);
-    return;
-  }
-  if (arxiv && text) {
-    showVerifyStatus("arXiv 编号和粘贴文本只能选一个：清空其中一个再试。", true);
-    return;
-  }
-  if (prefill) $("verifyArxiv").value = prefill;
-
-  const btn = $("verifyBtn");
-  btn.disabled = true;
-  btn.textContent = "核对中…";
+function resetVerify() {
+  $("verifyStatus").hidden = true;
   $("verifySummary").hidden = true;
   $("verifyTableWrap").hidden = true;
   $("verifyActions").hidden = true;
   $("verifyHigh").hidden = true;
+  $("verifyBody").innerHTML = "";
+}
+
+async function startVerify(prefill) {
+  const arxiv = (prefill || $("verifyArxiv").value).trim();
+  const text = $("verifyText").value.trim();
+  if (!arxiv && !text) { showVerifyStatus("填一个 arXiv 编号，或粘贴论文正文。", true); return; }
+  if (arxiv && text) { showVerifyStatus("arXiv 编号和粘贴文本只能选一个：清空其中一个再试。", true); return; }
+  if (prefill) { $("verifyArxiv").value = prefill; }
+
+  // 开一个核对会话，结果记在它下面
+  const s = activeSession() || createSession("verify");
+  s.arxiv = arxiv;
+  s.text = text;
+  s.title = arxiv || "粘贴正文";
+  saveSessions();
+  renderModules();
+
+  const btn = $("verifyBtn");
+  btn.disabled = true;
+  btn.textContent = "核对中…";
+  resetVerify();
   showVerifyStatus("正在读取论文并建立声明清单……");
 
   let res;
   try {
     res = await fetch("/api/verify", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        arxiv: arxiv || null,
-        text: text || null,
-        mock: $("mockToggle").checked,
-      }),
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ arxiv: arxiv || null, text: text || null, mock: $("mockToggle").checked }),
     });
-  } catch (e) {
-    return stopVerify(`无法连接后端：${e.message}`);
-  }
+  } catch (e) { return stopVerify(`无法连接后端：${e.message}`); }
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }));
     return stopVerify(`启动失败：${err.detail || res.status}`);
@@ -1207,9 +1295,7 @@ function stopVerify(msg) {
 }
 
 async function pollVerify(jobId, startedAt) {
-  if (Date.now() - startedAt > 240000) {
-    return stopVerify("核对超时（4 分钟）。可以先试一篇短一点的论文，或粘贴正文。");
-  }
+  if (Date.now() - startedAt > 240000) return stopVerify("核对超时（4 分钟）。可以先试一篇短一点的论文，或粘贴正文。");
   let data;
   try {
     const r = await fetch(`/api/verify/${jobId}`);
@@ -1223,23 +1309,21 @@ async function pollVerify(jobId, startedAt) {
     setTimeout(() => pollVerify(jobId, startedAt), 1200);
     return;
   }
-  if (data.status === "error") {
-    return stopVerify(`核对失败：${data.error || "未知原因"}`);
-  }
+  if (data.status === "error") return stopVerify(`核对失败：${data.error || "未知原因"}`);
   const btn = $("verifyBtn");
   btn.disabled = false;
   btn.textContent = "核对";
   $("verifyStatus").hidden = true;
+  const s = activeSession();
+  if (s) { s.report = data.report; saveSessions(); }
   renderVerify(data.report);
 }
 
 function renderVerify(rep) {
   if (!rep) return;
   const counts = rep.counts || {};
-  const chips = Object.keys(VERDICT_LABEL)
-    .filter((k) => counts[k])
-    .map((k) => `<span class="vchip v-${k}">${VERDICT_LABEL[k]} ${counts[k]}</span>`)
-    .join("");
+  const chips = Object.keys(VERDICT_LABEL).filter((k) => counts[k])
+    .map((k) => `<span class="vchip v-${k}">${VERDICT_LABEL[k]} ${counts[k]}</span>`).join("");
   $("verifySummary").hidden = false;
   $("verifySummary").innerHTML =
     `<div class="vsrc">${esc(rep.source_title || "（未命名）")}${
@@ -1249,8 +1333,7 @@ function renderVerify(rep) {
 
   $("verifyBody").innerHTML = (rep.claims || []).map((c) => {
     const ev = (c.evidence || []).filter((e) => e.url)
-      .map((e) => `<a href="${esc(e.url)}" target="_blank" rel="noreferrer">${esc(e.channel || "证据")}</a>`)
-      .join(" · ");
+      .map((e) => `<a href="${esc(e.url)}" target="_blank" rel="noreferrer">${esc(e.channel || "证据")}</a>`).join(" · ");
     const basis = Object.entries(c.checks || {})
       .map(([d, v]) => `<div class="dcheck"><b>${esc(d)}</b> ${esc(v)}</div>`).join("");
     return `<tr>
@@ -1264,8 +1347,7 @@ function renderVerify(rep) {
   }).join("");
   $("verifyTableWrap").hidden = false;
 
-  const high = (rep.claims || []).filter((c) =>
-    ["MISMATCH", "MISATTRIBUTED", "SUSPECT"].includes(c.verdict));
+  const high = (rep.claims || []).filter((c) => ["MISMATCH", "MISATTRIBUTED", "SUSPECT"].includes(c.verdict));
   if (high.length) {
     $("verifyHigh").hidden = false;
     $("verifyHigh").innerHTML = `<h3>需要作者处理（${high.length} 条）</h3><ul>` +
@@ -1274,6 +1356,177 @@ function renderVerify(rep) {
   }
   $("verifyActions").hidden = false;
   $("verifyReport").href = `/api/verify/${rep.id}/report.md`;
+}
+
+/* ---------- 模型设置 ---------- */
+function switchSettingsTab(tab) {
+  state.settingsTab = tab;
+  $("tabModels").classList.toggle("active", tab === "models");
+  $("tabApi").classList.toggle("active", tab === "api");
+  $("tabModels").setAttribute("aria-selected", String(tab === "models"));
+  $("tabApi").setAttribute("aria-selected", String(tab === "api"));
+  $("paneModels").hidden = tab !== "models";
+  $("paneApi").hidden = tab !== "api";
+  if (tab === "models") loadModels();
+}
+
+async function openSettings(tab) {
+  $("setStatus").hidden = true;
+  const dlg = $("settingsDialog");
+  let s = {};
+  try { s = await (await fetch("/api/settings")).json(); } catch { }
+  fillSettingsForm(s);
+  $("settingsHint").textContent = s.mock_forced
+    ? "当前被 LITPILOT_MOCK=1 强制为离线语料模式，填了 key 也不会联网。"
+    : "保存后立即生效，不用重启程序。Key 只写进本机 .env，页面上只显示头尾。";
+  if (s.editable === false) {
+    $("setSave").disabled = true;
+    $("setTest").disabled = true;
+    settingsStatus("这是公网部署：只允许在运行服务的那台机器上改模型配置。", true);
+  } else {
+    $("setSave").disabled = false;
+    $("setTest").disabled = false;
+  }
+  switchSettingsTab(tab || "models");
+  dlg.showModal();
+}
+
+function fillSettingsForm(s) {
+  $("setKey").value = "";
+  $("setKey").type = "password";
+  $("setKeyToggle").textContent = "显示";
+  $("setKey").placeholder = s.has_key ? `已配置 ${s.key_hint}（留空不修改）` : "sk-…";
+  $("setBase").value = s.base_url || "https://api.deepseek.com";
+  $("setModel").value = s.model || "deepseek-chat";
+  $("setClear").hidden = !s.has_key;
+}
+
+async function loadModels() {
+  const list = $("modelList");
+  list.innerHTML = '<li class="model-empty-hint">正在读取模型列表……</li>';
+  $("modelEmpty").hidden = true;
+  let data = { items: [], provider_error: "" };
+  try { data = await (await fetch("/api/models")).json(); } catch { }
+  const items = data.items || [];
+  if (!items.length) {
+    list.innerHTML = "";
+    $("modelEmpty").hidden = false;
+    return;
+  }
+  $("modelEmpty").hidden = true;
+  list.innerHTML = items.map((m) => `
+    <li>
+      <button class="model-item${m.id === data.current ? " current" : ""}" data-model="${esc(m.id)}">
+        <span class="id">${esc(m.id)}</span>
+        <span class="tag">${m.source === "configured" ? "已配置" : "供应商"}</span>
+        ${m.id === data.current ? '<span class="tag">当前</span>' : ""}
+      </button>
+    </li>`).join("");
+  [...list.querySelectorAll(".model-item")].forEach((btn) => {
+    btn.onclick = () => pickModel(btn.dataset.model);
+  });
+  if (data.provider_error) {
+    const p = document.createElement("li");
+    p.className = "model-empty-hint";
+    p.textContent = `供应商模型列表没取到：${data.provider_error}（不影响已配置的模型）`;
+    list.appendChild(p);
+  }
+}
+
+async function pickModel(model) {
+  try {
+    const r = await fetch("/api/settings", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model }),
+    });
+    const d = await r.json();
+    if (!r.ok) return settingsStatus(d.detail || `HTTP ${r.status}`, true);
+    settingsStatus(`已切换到 ${d.model}`, false);
+    await refreshHealth();
+    loadModels();
+  } catch (e) {
+    settingsStatus(`切换失败：${e.message}`, true);
+  }
+}
+
+function settingsStatus(msg, isError) {
+  const el = $("setStatus");
+  el.hidden = false;
+  el.textContent = msg;
+  el.className = "settings-status " + (isError ? "error" : "ok");
+}
+
+function toggleKeyVisibility() {
+  const input = $("setKey");
+  const nowShown = input.type === "text";
+  input.type = nowShown ? "password" : "text";
+  $("setKeyToggle").textContent = nowShown ? "显示" : "隐藏";
+}
+
+async function saveSettings() {
+  const body = {};
+  const key = $("setKey").value.trim();
+  const base = $("setBase").value.trim();
+  const model = $("setModel").value.trim();
+  if (key) body.api_key = key;
+  if (base) body.base_url = base;
+  if (model) body.model = model;
+  if (!key && !base && !model) { settingsStatus("先填一个 API Key（或改一下地址/模型）再保存。", true); return; }
+
+  settingsStatus("保存中…");
+  let r, data;
+  try {
+    r = await fetch("/api/settings", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    data = await r.json();
+  } catch (e) { return settingsStatus(`保存失败：${e.message}`, true); }
+  if (!r.ok) return settingsStatus(data.detail || `HTTP ${r.status}`, true);
+
+  if (data.llm_ready) $("mockToggle").checked = false;
+  await refreshHealth();
+  fillSettingsForm(data);
+  const msg = data.llm_ready
+    ? `已保存，模型就绪 · ${data.model}${data.persisted === false ? "（写不进 .env，重启后会丢）" : ""}`
+    : `已保存，但仍然没有可用的 key${data.note ? "：" + data.note : ""}`;
+  settingsStatus(msg, !data.llm_ready);
+  switchSettingsTab("models");   // 保存完直接回到模型列表，能看到刚接入的模型
+}
+
+async function testSettings() {
+  $("setTest").disabled = true;
+  settingsStatus("正在测试连接……（用 1 个 token 的 ping）");
+  try {
+    const r = await fetch("/api/settings/test", { method: "POST" });
+    const d = await r.json();
+    if (!r.ok) settingsStatus(d.detail || `HTTP ${r.status}`, true);
+    else if (d.ok) settingsStatus(`连通正常 · ${d.model} · ${d.latency_ms} ms`, false);
+    else settingsStatus(`连不通：${d.message}`, true);
+  } catch (e) {
+    settingsStatus(`测试失败：${e.message}`, true);
+  } finally {
+    $("setTest").disabled = false;
+  }
+}
+
+async function clearSettings() {
+  if (!confirm("清除已保存的 API Key？清除后会退回离线语料模式。")) return;
+  try {
+    const r = await fetch("/api/settings", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ clear_key: true }),
+    });
+    const d = await r.json();
+    if (!r.ok) return settingsStatus(d.detail || `HTTP ${r.status}`, true);
+    $("mockToggle").checked = true;
+    await refreshHealth();
+    fillSettingsForm(d);
+    settingsStatus("已清除 Key，现在只能用离线语料。", false);
+    switchSettingsTab("models");
+  } catch (e) {
+    settingsStatus(`清除失败：${e.message}`, true);
+  }
 }
 
 /* ---------- 工具 ---------- */

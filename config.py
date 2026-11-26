@@ -88,6 +88,39 @@ def llm_ready() -> bool:
     return bool(DEEPSEEK_API_KEY or BACKUP_READY)
 
 
+# ---------------------------------------------------------------- 模型列表
+# 界面上的「模型列表」＝ 本地记住的模型（填过 key 并保存过的）＋ 供应商 /models 返回的。
+# 本地这份落盘在 .env 的 LITPILOT_MODELS 里，所以换个进程启动也还在，不用重新配。
+
+_RAW_MODELS = os.getenv("LITPILOT_MODELS", "").strip()
+KNOWN_MODELS: list[str] = [m.strip() for m in _RAW_MODELS.split(",") if m.strip()]
+
+
+def known_models() -> list[str]:
+    """已配置过的模型名。
+
+    刻意不把"默认模型"硬塞进去：还没配 key 的时候列表就该是空的——界面上给的是
+    「模型列表为空，先去 API 配置接入一个模型」，而不是一个点了也没用的假选项。
+    真的配好 key（.env 里有）时，当前模型要出现在列表里。
+    """
+    out = [m for m in KNOWN_MODELS if m]
+    if DEEPSEEK_API_KEY and DEEPSEEK_MODEL not in out:
+        out.insert(0, DEEPSEEK_MODEL)
+    return out
+
+
+def remember_model(model: str) -> None:
+    """把这次保存的模型名写进列表，下次直接在「模型列表」里选，不用重填 key。"""
+    name = (model or "").strip()
+    if not name or name in KNOWN_MODELS:
+        return
+    KNOWN_MODELS.append(name)
+    try:
+        write_env({"LITPILOT_MODELS": ",".join(KNOWN_MODELS)})
+    except OSError:
+        pass  # 只读卷：本次进程内仍然记得
+
+
 # ---------------------------------------------------------------- 界面里的模型设置
 # 这一段是"在网页里填 key，填完立刻能用"的那一半。另一半在 llm.py：它必须每次
 # 读 config 的属性，而不是在 import 时把值抄进自己的命名空间——抄过去就再也改不

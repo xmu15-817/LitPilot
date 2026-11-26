@@ -24,6 +24,7 @@ __all__ = [
     "LLMError",
     "chat_json",
     "llm_ready",
+    "list_models",
     "model_name",
     "probe",
     "reset_usage",
@@ -205,6 +206,36 @@ async def chat_json(
                 break  # 这个端点用尽了，换下一个
 
     raise LLMError(f"{' → '.join(tried) or 'no endpoint'} 都失败：{last_err}")
+
+
+async def list_models() -> list[str]:
+    """向供应商要模型清单（OpenAI 兼容的 GET /models）。
+
+    这是「模型列表」里"供应商侧"的那一半——DeepSeek / OpenAI / OpenRouter / ollama
+    都实现了这个端点，所以换个中转也不用改代码。拿不到就抛 LLMError，由调用方决定
+    是显示"只有本地已配置的模型"还是把错误亮出来，而不是假装列表是空的。
+    """
+    if not config.llm_ready():
+        raise LLMError("还没有可用的 key")
+    target = targets()[0]
+    try:
+        async with httpx.AsyncClient(timeout=6) as client:
+            r = await client.get(
+                f"{target['base_url']}/models",
+                headers={"Authorization": f"Bearer {target['api_key']}"},
+            )
+    except Exception as exc:  # noqa: BLE001
+        raise LLMError(f"连不上 {target['base_url']}：{type(exc).__name__}") from exc
+    if r.status_code == 401:
+        raise LLMError("key 无效（HTTP 401）")
+    if r.status_code != 200:
+        raise LLMError(f"HTTP {r.status_code}")
+    try:
+        body = r.json()
+    except Exception as exc:  # noqa: BLE001
+        raise LLMError("返回的不是 JSON") from exc
+    ids = [str(m.get("id")) for m in (body.get("data") or []) if isinstance(m, dict) and m.get("id")]
+    return ids
 
 
 async def probe() -> dict:

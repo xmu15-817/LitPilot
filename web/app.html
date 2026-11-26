@@ -4,53 +4,36 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>LitPilot · 工作台</title>
-<link rel="stylesheet" href="/web/style.css?v=13" />
+<link rel="stylesheet" href="/web/style.css?v=14" />
 </head>
 <body>
-<header class="top">
-  <a class="brand" href="/" title="回到首页">
-    <span class="mark">LP</span>
-    <div class="brand-text">
-      <h1>LitPilot</h1>
-      <p>文献综述智能体 · 每条结论都能翻回原文</p>
-    </div>
-  </a>
-  <!-- 功能切换挪到了内容区（输入卡片正上方）：它决定的是"这张卡片按下按钮之后做什么"，
-       所以应该和卡片左端对齐，而不是悬浮在顶栏正中。 -->
-  <div class="top-right">
-    <label class="switch" title="离线语料：不联网、不调用模型，断网也能演示">
-      <input type="checkbox" id="mockToggle" checked />
-      <span class="track"><span class="knob"></span></span>
-      <span class="switch-text">离线语料</span>
-    </label>
-    <span class="pill" id="healthPill">连接中…</span>
-    <!-- 设置键放在最右端：它是"配置"，不是"当前状态"，所以排在开关与状态标之后 -->
-    <button class="settings-btn" id="settingsBtn" type="button" title="模型设置（API Key / 地址 / 模型）">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6h.09A1.7 1.7 0 0 0 10.11 3V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15.14 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.09a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.03z"/></svg>
-      <span>模型设置</span>
-    </button>
-  </div>
-</header>
+<div class="workspace">
 
-<div class="shell" id="app">
-  <aside class="rail">
-    <section class="rail-block">
-      <h2>记忆库 <span class="count" id="memCount">0 条</span></h2>
-      <ul class="memory" id="memory">
-        <li class="empty">运行后这里会出现本轮写进记忆的论文要点。</li>
-      </ul>
-    </section>
+  <!-- ============================ 左栏：品牌 + 三个模块（可展开会话）+ 模型设置 ============================ -->
+  <aside class="sidebar">
+    <a class="brand" href="/" title="回到首页">
+      <span class="mark">LP</span>
+      <span class="brand-name">LitPilot</span>
+      <span class="brand-sub">文献综述智能体 · 每条结论都能翻回原文</span>
+    </a>
+
+    <!-- 写综述 / 找论文 / 核对论文 各占一行，点开展开该模块的会话列表。
+         会话存在浏览器里，论文与主题互不干扰。 -->
+    <nav class="modules" id="modules" role="tablist" aria-label="功能"></nav>
+
+    <div class="side-bottom">
+      <button class="settings-btn" id="settingsBtn" type="button" title="模型设置（模型列表 / API 配置）">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6h.09A1.7 1.7 0 0 0 10.11 3V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15.14 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.09a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.03z"/></svg>
+        <span>模型设置</span>
+      </button>
+      <!-- 未配置时是黄色警告；配置好之后变绿并显示当前模型名 -->
+      <span class="pill" id="healthPill">连接中…</span>
+    </div>
   </aside>
 
-  <main class="doc">
-    <!-- 三种模式共用下面这一张输入卡片：换的只是"按下按钮之后发生什么"。
-         放在卡片正上方、与卡片左端对齐，比悬浮在顶栏正中更容易读成"它的作用域"。 -->
-    <nav class="modes" id="modes" role="tablist" aria-label="想做什么">
-      <button class="mode active" data-mode="review" role="tab" aria-selected="true">写综述</button>
-      <button class="mode" data-mode="find" role="tab" aria-selected="false">找论文</button>
-      <button class="mode" data-mode="verify" role="tab" aria-selected="false">核对论文</button>
-    </nav>
-    <section class="ask">
+  <!-- ============================ 中栏：输入卡 + 阶段卡（步骤 / 对比表 / 找论文 / 核对） ============================ -->
+  <main class="center">
+    <section class="card ask" id="askCard">
       <label class="ask-label" for="topic" id="askLabel">输入你想综述的主题，看看别人都做到了什么程度。</label>
       <div class="ask-row">
         <input id="topic" type="text" spellcheck="false"
@@ -59,20 +42,21 @@
         <button id="runBtn" class="primary">运行</button>
       </div>
       <p class="ask-note" id="traceEmpty">
-        点「<span id="hintBtn">查找</span>」，过程会实时填进下面六个步骤里：界定问题 → 检索 → 精读抽取 → 成表 → 核对出处 → 归纳判断。
-        默认每一步只显示第一行，点「展开全部」可以查看这一步的完整过程；页面不会自己往下滚。
+        点「<span id="hintBtn">运行</span>」，过程会实时填进下面的执行步骤里。步骤默认收起，点标题展开；一轮跑完后这里会切换成对比表与结论。
       </p>
       <p class="mode-hint" id="modeHint" hidden></p>
       <div class="ask-opts">
+        <label class="switch" title="离线语料：不联网、不调用模型，断网也能演示">
+          <input type="checkbox" id="mockToggle" checked />
+          <span class="track"><span class="knob"></span></span>
+          <span class="switch-text">离线语料</span>
+        </label>
         <label class="check" title="第三篇论文首次下载超时，用来演示降级与重试">
           <input type="checkbox" id="faultToggle" checked /> 注入一次下载超时
         </label>
         <label class="check" title="拆解完先停一下，把检索词给你看一眼；不改就点继续">
           <input type="checkbox" id="hitlToggle" checked /> 先让我确认检索词
         </label>
-        <select id="history" title="回放历史记录">
-          <option value="">历史记录…</option>
-        </select>
       </div>
       <div class="gate" id="gatePanel" hidden>
         <div class="gate-head">
@@ -87,111 +71,8 @@
       </div>
     </section>
 
-    <section class="block find" id="findBlock" hidden>
-      <h2>找到的论文 <span class="muted" id="findCount">0 篇</span>
-        <span class="muted" id="findRerank"></span></h2>
-      <p class="verify-status" id="findStatus" hidden></p>
-      <p class="hint" id="findNotes" hidden></p>
-      <div class="find-filters" id="findFilters" hidden>
-        <label>年份
-          <select id="findYear">
-            <option value="0">全部</option>
-            <option value="3">近 3 年</option>
-            <option value="5">近 5 年</option>
-            <option value="10">近 10 年</option>
-          </select>
-        </label>
-        <label>排序
-          <select id="findSort">
-            <option value="rel">相关度</option>
-            <option value="auth">权威度（档位+被引+年份）</option>
-            <option value="year">年份（新→旧）</option>
-            <option value="cited">被引（多→少）</option>
-          </select>
-        </label>
-        <label class="find-src"><input type="checkbox" data-src="arXiv" checked />arXiv</label>
-        <label class="find-src"><input type="checkbox" data-src="OpenAlex" checked />OpenAlex</label>
-        <label class="find-src"><input type="checkbox" data-src="Crossref" checked />Crossref</label>
-        <label class="find-src"><input type="checkbox" data-src="S2" checked />S2</label>
-        <label class="find-src"><input type="checkbox" data-src="DOAJ" checked />DOAJ（中文 OA）</label>
-        <label class="find-src"><input type="checkbox" id="findHasPdf" />只要可下全文</label>
-        <label class="find-src"><input type="checkbox" id="findTop" />只看 CCF-A</label>
-        <button id="findApply" class="mini">应用筛选</button>
-      </div>
-      <div class="find-list" id="findList"></div>
-      <div class="find-foot" id="findFoot" hidden>
-        <span class="muted" id="findSelected">已选 0 篇</span>
-        <button id="seedBtn" class="ghost-primary" disabled>用选中的论文写综述</button>
-        <button id="bibBtn" class="mini" disabled>导出 BibTeX</button>
-        <button id="risBtn" class="mini" disabled>导出 RIS</button>
-      </div>
-    </section>
-
-    <!-- 过程区：左边是按步骤分组的时间线（左宽），右边是本轮指标（右窄） -->
-    <section class="workbench">
-      <div class="wb-main">
-        <ol class="timeline" id="trace"></ol>
-      </div>
-      <aside class="wb-side" aria-label="本轮指标">
-        <h2>本轮指标</h2>
-        <dl class="kv">
-          <div class="kv-row"><dt>引用可核对率<button class="tip-btn" data-tip="ccr" aria-label="引用可核对率是什么意思">?</button></dt><dd id="mCcr">—</dd></div>
-          <div class="kv-row"><dt>结论覆盖<button class="tip-btn" data-tip="coverage" aria-label="结论覆盖是什么意思">?</button></dt><dd id="mCoverage">—</dd></div>
-          <div class="kv-row"><dt>字段完整率<button class="tip-btn" data-tip="field" aria-label="字段完整率是什么意思">?</button></dt><dd id="mField">—</dd></div>
-          <div class="kv-row"><dt>证据等级<button class="tip-btn" data-tip="levels" aria-label="证据等级是什么意思">?</button></dt><dd id="mLevels">—</dd></div>
-          <div class="kv-row"><dt>失败 / 重试<button class="tip-btn" data-tip="fail" aria-label="失败与重试是什么意思">?</button></dt><dd id="mFail">—</dd></div>
-        </dl>
-        <div class="tip-pop" id="metricTip" hidden></div>
-      </aside>
-    </section>
-
-    <section class="block followup" id="followup" hidden>
-      <h2>接下来聚焦哪个方向？<span class="muted">也可以自己写一个</span></h2>
-      <div class="chips" id="followChips"></div>
-      <div class="follow-row">
-        <input id="followInput" type="text" placeholder="或者自己写一个方向，回车继续" />
-        <button id="followBtn" class="ghost-primary">继续</button>
-      </div>
-    </section>
-
-    <section class="block" id="tableBlock" hidden>
-      <h2>对比表 <span class="muted" id="rowCounter">0 篇</span></h2>
-      <div class="table-scroll">
-        <table id="table">
-          <thead>
-            <tr>
-              <th>论文</th><th>年份</th><th>方法</th><th>数据集</th><th>指标</th><th>证据</th><th>获取</th>
-            </tr>
-          </thead>
-          <tbody id="tbody"></tbody>
-        </table>
-      </div>
-      <p class="conclusion" id="conclusion" hidden></p>
-    </section>
-
-    <section class="block" id="judgeBlock" hidden>
-      <h2>研究判断 <span class="muted" id="judgeSource"></span></h2>
-      <div class="judge">
-        <div class="j-block">
-          <h3><span class="dot ok"></span>共识</h3>
-          <ul id="jConsensus"></ul>
-        </div>
-        <div class="j-block">
-          <h3><span class="dot warn"></span>分歧</h3>
-          <ul id="jDivergence"></ul>
-        </div>
-        <div class="j-block">
-          <h3><span class="dot gap"></span>空白</h3>
-          <ul id="jGaps"></ul>
-        </div>
-      </div>
-      <div class="inspire" id="inspireBlock" hidden>
-        <h3>开题灵感 <span class="muted">都落在上面这些论文的空缺上，不是泛泛而谈</span></h3>
-        <ul id="jInspiration"></ul>
-      </div>
-    </section>
-
-    <section class="block verify" id="verifyBlock">
+    <!-- 核对论文：这张卡只在核对模式下出现，同时承担"输入 + 结果" -->
+    <section class="card verify-card" id="verifyBlock" hidden>
       <h2>论文核对 <span class="muted">来源是否真存在、数值是否对得上</span></h2>
       <p class="hint">
         把论文正文（含参考文献更好）贴进来，或填一个 arXiv 编号。核对的是证据链：
@@ -220,43 +101,180 @@
       <div class="verify-high" id="verifyHigh" hidden></div>
     </section>
 
-    <footer class="foot" id="foot"></footer>
+    <section class="stage" id="stage">
+      <!-- 执行步骤（写综述专用） -->
+      <div class="card stage-card" id="stepsCard" hidden>
+        <div class="card-head">
+          <h2>执行步骤</h2>
+          <button class="mini" id="toResults" hidden>查看对比表与结论 →</button>
+        </div>
+        <div class="stage-body">
+          <ol class="timeline" id="trace"></ol>
+        </div>
+      </div>
+
+      <!-- 对比表 + 研究判断（同一张卡），位于步骤卡下方与右侧详情卡同高 -->
+      <div class="card stage-card" id="resultsCard" hidden>
+        <div class="card-head">
+          <button class="mini" id="toSteps">← 返回查看执行步骤</button>
+          <h2>对比表与结论 <span class="muted" id="rowCounter">0 篇</span></h2>
+        </div>
+        <div class="stage-body">
+          <div class="table-scroll">
+            <table id="table">
+              <thead>
+                <tr>
+                  <th>论文</th><th>年份</th><th>方法</th><th>数据集</th><th>指标</th><th>证据</th><th>获取</th>
+                </tr>
+              </thead>
+              <tbody id="tbody"></tbody>
+            </table>
+          </div>
+          <p class="conclusion" id="conclusion" hidden></p>
+
+          <!-- 方向选择夹在表与判断中间：读完表，紧接着决定下一步聚焦哪 -->
+          <section class="followup" id="followup" hidden>
+            <h3>接下来聚焦哪个方向？<span class="muted">也可以自己写一个</span></h3>
+            <div class="chips" id="followChips"></div>
+            <div class="follow-row">
+              <input id="followInput" type="text" placeholder="或者自己写一个方向，回车继续" />
+              <button id="followBtn" class="ghost-primary">继续</button>
+            </div>
+          </section>
+
+          <section class="judge" id="judgeBlock" hidden>
+            <h3 class="judge-title">研究判断 <span class="muted" id="judgeSource"></span></h3>
+            <div class="judge-grid">
+              <div class="j-block">
+                <h4><span class="dot ok"></span>共识</h4>
+                <ul id="jConsensus"></ul>
+              </div>
+              <div class="j-block">
+                <h4><span class="dot warn"></span>分歧</h4>
+                <ul id="jDivergence"></ul>
+              </div>
+              <div class="j-block">
+                <h4><span class="dot gap"></span>空白</h4>
+                <ul id="jGaps"></ul>
+              </div>
+            </div>
+            <div class="inspire" id="inspireBlock" hidden>
+              <h4>开题灵感 <span class="muted">都落在上面这些论文的空缺上，不是泛泛而谈</span></h4>
+              <ul id="jInspiration"></ul>
+            </div>
+          </section>
+
+          <!-- 页脚放在卡内：这样中栏与右栏的卡片底边才对得上 -->
+          <footer class="foot" id="foot"></footer>
+        </div>
+      </div>
+
+      <!-- 找论文结果 -->
+      <div class="card stage-card find-card" id="findBlock" hidden>
+        <div class="card-head">
+          <h2>找到的论文 <span class="muted" id="findCount">0 篇</span><span class="muted" id="findRerank"></span></h2>
+        </div>
+        <div class="stage-body">
+          <p class="verify-status" id="findStatus" hidden></p>
+          <p class="hint" id="findNotes" hidden></p>
+          <div class="find-filters" id="findFilters" hidden>
+            <label>年份
+              <select id="findYear">
+                <option value="0">全部</option>
+                <option value="3">近 3 年</option>
+                <option value="5">近 5 年</option>
+                <option value="10">近 10 年</option>
+              </select>
+            </label>
+            <label>排序
+              <select id="findSort">
+                <option value="rel">相关度</option>
+                <option value="auth">权威度（档位+被引+年份）</option>
+                <option value="year">年份（新→旧）</option>
+                <option value="cited">被引（多→少）</option>
+              </select>
+            </label>
+            <label class="find-src"><input type="checkbox" data-src="arXiv" checked />arXiv</label>
+            <label class="find-src"><input type="checkbox" data-src="OpenAlex" checked />OpenAlex</label>
+            <label class="find-src"><input type="checkbox" data-src="Crossref" checked />Crossref</label>
+            <label class="find-src"><input type="checkbox" data-src="S2" checked />S2</label>
+            <label class="find-src"><input type="checkbox" data-src="DOAJ" checked />DOAJ（中文 OA）</label>
+            <label class="find-src"><input type="checkbox" id="findHasPdf" />只要可下全文</label>
+            <label class="find-src"><input type="checkbox" id="findTop" />只看 CCF-A</label>
+            <button id="findApply" class="mini">应用筛选</button>
+          </div>
+          <div class="find-list" id="findList"></div>
+          <div class="find-foot" id="findFoot" hidden>
+            <span class="muted" id="findSelected">已选 0 篇</span>
+            <button id="seedBtn" class="ghost-primary" disabled>用选中的论文写综述</button>
+            <button id="bibBtn" class="mini" disabled>导出 BibTeX</button>
+            <button id="risBtn" class="mini" disabled>导出 RIS</button>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
+
+  <!-- ============================ 右栏：本轮详情（第 n 轮运行 → 指标 / 抽取 / 召回） ============================ -->
+  <aside class="right" id="rightPane">
+    <div class="card run-card">
+      <div class="card-head">
+        <h2>本轮详情</h2>
+      </div>
+      <div class="runs" id="runs">
+        <p class="runs-empty">还没有运行记录。左边新建会话、跑一轮之后，这里会出现「第 1 轮运行」。</p>
+      </div>
+      <div class="tip-pop" id="metricTip" hidden></div>
+    </div>
+  </aside>
 </div>
 
-<!-- 模型设置：填 key 用的模态框。照市面上的通行做法——齿轮入口、密码框 + 显示切换、
-     只回显掩码、「测试连接」按钮。保存走 POST /api/settings：后端写回 .env 并把配置
-     热更新，所以填完立刻能用，不需要重启程序，也不用再去双击「打开配置.bat」。 -->
+<!-- 模型设置：两个页签——模型列表（已配置的模型直接选）与 API 配置 -->
 <dialog id="settingsDialog" class="settings" aria-labelledby="settingsTitle">
   <div class="settings-head">
     <h2 id="settingsTitle">模型设置</h2>
     <button class="icon-btn" id="settingsClose" type="button" aria-label="关闭">✕</button>
   </div>
-  <p class="settings-note" id="settingsHint"></p>
-  <label class="settings-field">
-    <span>API Key</span>
-    <span class="key-row">
-      <input id="setKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…" />
-      <button class="mini" id="setKeyToggle" type="button">显示</button>
-    </span>
-  </label>
-  <label class="settings-field">
-    <span>API 地址（OpenAI 兼容即可，自建/中转也填这里）</span>
-    <input id="setBase" type="url" spellcheck="false" placeholder="https://api.deepseek.com" />
-  </label>
-  <label class="settings-field">
-    <span>模型</span>
-    <input id="setModel" type="text" spellcheck="false" placeholder="deepseek-chat" />
-  </label>
-  <p class="settings-status" id="setStatus" hidden></p>
-  <div class="settings-foot">
-    <button class="primary mini" id="setSave" type="button">保存</button>
-    <button class="mini" id="setTest" type="button">测试连接</button>
-    <button class="mini danger" id="setClear" type="button" hidden>清除 Key</button>
+  <div class="settings-tabs" role="tablist">
+    <button class="settings-tab active" id="tabModels" data-tab="models" role="tab" aria-selected="true">模型列表</button>
+    <button class="settings-tab" id="tabApi" data-tab="api" role="tab" aria-selected="false">API 配置</button>
   </div>
-  <p class="settings-fine">Key 只写进本机 <code>.env</code>，页面上只显示头尾；除这个 API 地址外不会发往任何地方。</p>
+
+  <div class="settings-pane" id="paneModels">
+    <p class="settings-note">点一下直接切换，不用重新填 key。</p>
+    <ul class="model-list" id="modelList"></ul>
+    <p class="settings-empty" id="modelEmpty" hidden>
+      模型列表为空。请先到「API 配置」接入一个模型——填好 key 并保存后，这个模型名会自动出现在这里，下次直接选。
+    </p>
+  </div>
+
+  <div class="settings-pane" id="paneApi" hidden>
+    <p class="settings-note" id="settingsHint"></p>
+    <label class="settings-field">
+      <span>API Key</span>
+      <span class="key-row">
+        <input id="setKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…" />
+        <button class="mini" id="setKeyToggle" type="button">显示</button>
+      </span>
+    </label>
+    <label class="settings-field">
+      <span>API 地址（OpenAI 兼容即可，自建/中转也填这里）</span>
+      <input id="setBase" type="url" spellcheck="false" placeholder="https://api.deepseek.com" />
+    </label>
+    <label class="settings-field">
+      <span>模型</span>
+      <input id="setModel" type="text" spellcheck="false" placeholder="deepseek-chat" />
+    </label>
+    <p class="settings-status" id="setStatus" hidden></p>
+    <div class="settings-foot">
+      <button class="primary mini" id="setSave" type="button">保存</button>
+      <button class="mini" id="setTest" type="button">测试连接</button>
+      <button class="mini danger" id="setClear" type="button" hidden>清除 Key</button>
+    </div>
+    <p class="settings-fine">Key 只写进本机 <code>.env</code>，页面上只显示头尾；除这个 API 地址外不会发往任何地方。</p>
+  </div>
 </dialog>
 
-<script src="/web/app.js?v=13"></script>
+<script src="/web/app.js?v=14"></script>
 </body>
 </html>

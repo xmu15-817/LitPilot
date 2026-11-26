@@ -301,9 +301,32 @@ async def save_settings(req: SettingsRequest, request: Request) -> dict:
     except OSError as exc:  # 只读卷 / 镜像层：本次运行仍然生效，但要说清楚重启会丢
         persisted, note = False, f"写不进 .env（{exc}），重启后会丢"
     config.apply_llm_settings(**clean)
+    # 存进「模型列表」：下次直接选，不用重新填 key（这是"配置一次，反复切换"的关键）
+    config.remember_model(config.DEEPSEEK_MODEL)
     state = config.llm_settings()
     state["editable"] = True
     return {"ok": True, "persisted": persisted, "note": note, **state}
+
+
+@app.get("/api/models")
+async def models() -> dict:
+    """「模型列表」：本地记住的（填过 key 保存过的）＋ 供应商 /models 返回的。
+
+    顺序有意义：本地已配置的排前面（那些是验证过能用的），供应商列表排在后面。
+    供应商接口挂了不影响本地列表，但会把原因带回去，界面照实显示。
+    """
+    items = [{"id": m, "source": "configured"} for m in config.known_models()]
+    known = {i["id"] for i in items}
+    provider_error = ""
+    if config.llm_ready():
+        try:
+            for mid in await llm.list_models():
+                if mid not in known:
+                    items.append({"id": mid, "source": "provider"})
+                    known.add(mid)
+        except llm.LLMError as exc:
+            provider_error = str(exc)
+    return {"items": items, "current": config.DEEPSEEK_MODEL, "provider_error": provider_error}
 
 
 @app.post("/api/settings/test")
