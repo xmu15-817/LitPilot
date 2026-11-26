@@ -45,25 +45,40 @@ const NODE_LABEL = {
 };
 
 /* ---------- 启动 ---------- */
-async function boot() {
+async function refreshHealth() {
   try {
     const h = await (await fetch("/api/health")).json();
     const pill = $("healthPill");
     if (h.llm_ready) {
       pill.textContent = `模型就绪 · ${h.model}`;
       pill.className = "pill ok";
-      $("mockToggle").checked = h.default_mock;
     } else {
       pill.textContent = "未配置 API key · 仅离线语料";
       pill.className = "pill warn";
-      $("mockToggle").checked = true;
     }
+    return h;
   } catch {
     $("healthPill").textContent = "服务未连接";
     $("healthPill").className = "pill warn";
+    return null;
   }
+}
+
+async function boot() {
+  const h = await refreshHealth();
+  if (h) $("mockToggle").checked = h.llm_ready ? h.default_mock : true;
 
   loadHistory();
+  $("settingsBtn").onclick = openSettings;
+  $("settingsClose").onclick = () => $("settingsDialog").close();
+  $("setSave").onclick = saveSettings;
+  $("setTest").onclick = testSettings;
+  $("setClear").onclick = clearSettings;
+  $("setKeyToggle").onclick = toggleKeyVisibility;
+  // 点遮罩关掉对话框（<dialog> 原生不带这个行为，但用户都这么期待）
+  $("settingsDialog").addEventListener("click", (e) => {
+    if (e.target === $("settingsDialog")) $("settingsDialog").close();
+  });
   $("runBtn").onclick = () => submit();
   $("history").onchange = (e) => e.target.value && replayRun(e.target.value);
   $("topic").addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); });
@@ -113,6 +128,131 @@ async function boot() {
     if (!e.target.closest("#metricTip")) hideMetricTip();
   });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") hideMetricTip(); });
+}
+
+/* ---------- 模型设置：在界面里填 API Key ----------
+   照市面上的通行做法做：齿轮入口、密码框 + 显示切换、只回显掩码、单独一个
+   「测试连接」。保存走 POST /api/settings —— 后端写回 .env 并把配置热更新，
+   所以填完立刻能用，不用重启进程，也不用再去双击「打开配置.bat」。 */
+
+function settingsStatus(msg, isError) {
+  const el = $("setStatus");
+  el.hidden = false;
+  el.textContent = msg;
+  el.className = "settings-status " + (isError ? "error" : "ok");
+}
+
+function toggleKeyVisibility() {
+  const input = $("setKey");
+  const nowShown = input.type === "text";
+  input.type = nowShown ? "password" : "text";
+  $("setKeyToggle").textContent = nowShown ? "显示" : "隐藏";
+}
+
+function fillSettingsForm(s) {
+  $("setKey").value = "";
+  $("setKey").type = "password";
+  $("setKeyToggle").textContent = "显示";
+  $("setKey").placeholder = s.has_key ? `已配置 ${s.key_hint}（留空不修改）` : "sk-…";
+  $("setBase").value = s.base_url || "https://api.deepseek.com";
+  $("setModel").value = s.model || "deepseek-chat";
+  $("setClear").hidden = !s.has_key;
+}
+
+async function openSettings() {
+  const dlg = $("settingsDialog");
+  $("setStatus").hidden = true;
+  $("setSave").disabled = false;
+  $("setTest").disabled = false;
+  let s = {};
+  try {
+    s = await (await fetch("/api/settings")).json();
+  } catch {
+    settingsStatus("读不到当前设置：服务没连上。", true);
+  }
+  fillSettingsForm(s);
+  $("settingsHint").textContent = s.mock_forced
+    ? "当前被 LITPILOT_MOCK=1 强制为离线语料模式，填了 key 也不会联网。"
+    : "保存后立即生效，不用重启程序。Key 只写进本机 .env，页面上只显示头尾。";
+  if (s.editable === false) {
+    $("setSave").disabled = true;
+    $("setTest").disabled = true;
+    settingsStatus("这是公网部署：只允许在运行服务的那台机器上改模型配置。", true);
+  }
+  dlg.showModal();
+  $("setKey").focus();
+}
+
+async function saveSettings() {
+  const body = {};
+  const key = $("setKey").value.trim();
+  const base = $("setBase").value.trim();
+  const model = $("setModel").value.trim();
+  if (key) body.api_key = key;
+  if (base) body.base_url = base;
+  if (model) body.model = model;
+  // 留空 key 且地址/模型也没动：后端会回 400，这里先说清楚省一次请求
+  if (!key && !base && !model) {
+    settingsStatus("先填一个 API Key（或改一下地址/模型）再保存。", true);
+    return;
+  }
+
+  settingsStatus("保存中…");
+  let r, data;
+  try {
+    r = await fetch("/api/settings", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    data = await r.json();
+  } catch (e) {
+    return settingsStatus(`保存失败：${e.message}`, true);
+  }
+  if (!r.ok) return settingsStatus(data.detail || `HTTP ${r.status}`, true);
+
+  // 有了可用的 key 就顺手把「离线语料」关掉——用户填 key 就是为了用真模型
+  if (data.llm_ready) $("mockToggle").checked = false;
+  await refreshHealth();
+  fillSettingsForm(data);
+  const msg = data.llm_ready
+    ? `已保存，模型就绪 · ${data.model}${data.persisted === false ? "（写不进 .env，重启后会丢）" : ""}`
+    : `已保存，但仍然没有可用的 key${data.note ? "：" + data.note : ""}`;
+  settingsStatus(msg, !data.llm_ready);
+}
+
+async function testSettings() {
+  // 只测"当前已保存的配置"：改了还没保存的值不参与，免得把测试结果记到别的配置头上
+  $("setTest").disabled = true;
+  settingsStatus("正在测试连接……（用 1 个 token 的 ping）");
+  try {
+    const r = await fetch("/api/settings/test", { method: "POST" });
+    const d = await r.json();
+    if (!r.ok) settingsStatus(d.detail || `HTTP ${r.status}`, true);
+    else if (d.ok) settingsStatus(`连通正常 · ${d.model} · ${d.latency_ms} ms`, false);
+    else settingsStatus(`连不通：${d.message}`, true);
+  } catch (e) {
+    settingsStatus(`测试失败：${e.message}`, true);
+  } finally {
+    $("setTest").disabled = false;
+  }
+}
+
+async function clearSettings() {
+  if (!confirm("清除已保存的 API Key？清除后会退回离线语料模式。")) return;
+  try {
+    const r = await fetch("/api/settings", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ clear_key: true }),
+    });
+    const d = await r.json();
+    if (!r.ok) return settingsStatus(d.detail || `HTTP ${r.status}`, true);
+    $("mockToggle").checked = true;
+    await refreshHealth();
+    fillSettingsForm(d);
+    settingsStatus("已清除 Key，现在只能用离线语料。", false);
+  } catch (e) {
+    settingsStatus(`清除失败：${e.message}`, true);
+  }
 }
 
 /* ---------- 意图：写综述 / 找论文 / 核对论文 ---------- */

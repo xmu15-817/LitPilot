@@ -21,7 +21,7 @@ import uuid
 from datetime import datetime
 from urllib.parse import parse_qs, urlencode
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -30,6 +30,7 @@ from starlette.responses import HTMLResponse, JSONResponse, Response
 import config
 import finder
 import hitl
+import llm
 import sources
 import verifier
 from executor import execute
@@ -218,6 +219,102 @@ async def health() -> dict:
 @app.get("/api/tools")
 async def tools() -> dict:
     return {"tools": TOOL_SPECS, "names": [t["name"] for t in TOOL_SPECS]}
+
+
+# ---------------------------------------------------------------- 模型设置（界面填 key）
+
+class SettingsRequest(BaseModel):
+    """「模型设置」的保存请求：字段都可选，只传要改的那几项。"""
+
+    api_key: str | None = None
+    base_url: str | None = None
+    model: str | None = None
+    clear_key: bool = False
+
+
+def _is_local(request: Request) -> bool:
+    host = (request.client.host if request.client else "") or ""
+    return host in ("127.0.0.1", "::1")
+
+
+def _settings_writable(request: Request) -> bool:
+    """公网部署（设了访问口令）时，只允许本机改模型配置。
+
+    这不是洁癖：base_url 一旦能被远程改，别人把它指向自己的服务器，下一次真实
+    运行就会把这里的 key 发过去——那属于提权，不是便利。本地开发不受影响。
+    """
+    return _is_local(request) or not config.SHARE_TOKEN
+
+
+@app.get("/api/settings")
+async def read_settings(request: Request) -> dict:
+    """给设置面板读当前状态。永远不回显完整 key，只给头尾。"""
+    state = config.llm_settings()
+    state["editable"] = _settings_writable(request)
+    state["share_token"] = bool(config.SHARE_TOKEN)
+    return state
+
+
+@app.post("/api/settings")
+async def save_settings(req: SettingsRequest, request: Request) -> dict:
+    """保存并**当场生效**：写回 .env（下次启动仍然有效）+ 热更新进程内配置。
+
+    所以不需要重启程序，也不需要再去双击「打开配置.bat」。
+    """
+    if not _settings_writable(request):
+        raise HTTPException(
+            status_code=403,
+            detail="公网部署下只允许在本机修改模型配置（防止 API 地址被指向第三方以窃取 key）。",
+        )
+    updates: dict[str, str] = {}
+    clean: dict[str, str] = {}
+    if req.clear_key:
+        updates["DEEPSEEK_API_KEY"] = ""
+        clean["api_key"] = ""
+    elif req.api_key is not None:
+        key = req.api_key.strip()
+        if key:
+            if not key.isascii():
+                raise HTTPException(status_code=400, detail="key 里有非 ASCII 字符，可能是把占位符一起粘了进来")
+            if len(key) < 8:
+                raise HTTPException(status_code=400, detail="这串太短，不像一个 key")
+        updates["DEEPSEEK_API_KEY"] = key
+        clean["api_key"] = key
+    if req.base_url is not None:
+        base = req.base_url.strip().rstrip("/")
+        if base:
+            if not base.startswith(("http://", "https://")):
+                raise HTTPException(status_code=400, detail="API 地址必须以 http:// 或 https:// 开头")
+            updates["DEEPSEEK_BASE_URL"] = base
+            clean["base_url"] = base
+    if req.model is not None:
+        model = req.model.strip()
+        if model:
+            updates["DEEPSEEK_MODEL"] = model
+            clean["model"] = model
+    if not updates:
+        raise HTTPException(status_code=400, detail="没有要保存的内容")
+
+    persisted, note = True, ""
+    try:
+        config.write_env(updates)
+    except OSError as exc:  # 只读卷 / 镜像层：本次运行仍然生效，但要说清楚重启会丢
+        persisted, note = False, f"写不进 .env（{exc}），重启后会丢"
+    config.apply_llm_settings(**clean)
+    state = config.llm_settings()
+    state["editable"] = True
+    return {"ok": True, "persisted": persisted, "note": note, **state}
+
+
+@app.post("/api/settings/test")
+async def test_settings(request: Request) -> dict:
+    """「测试连接」：用 1 个 token 的 ping 验证 key / 地址 / 模型能不能用。"""
+    if not _settings_writable(request):
+        raise HTTPException(status_code=403, detail="公网部署下只允许在本机测试连接。")
+    try:
+        return {"ok": True, **await llm.probe()}
+    except llm.LLMError as exc:
+        return {"ok": False, "message": str(exc)}
 
 
 @app.post("/api/intent")

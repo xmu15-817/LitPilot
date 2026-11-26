@@ -13,6 +13,7 @@ from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parent
 load_dotenv(ROOT / ".env")
+ENV_PATH = ROOT / ".env"
 
 # ---------------------------------------------------------------- paths
 # LITPILOT_DATA points data/ somewhere else (a mounted volume, a tmpfs). On Fly.io
@@ -85,3 +86,82 @@ BACKUP_READY = bool(DEEPSEEK_BACKUP_BASE_URL and DEEPSEEK_BACKUP_API_KEY)
 def llm_ready() -> bool:
     """True when a real model call is possible (primary or backup endpoint)."""
     return bool(DEEPSEEK_API_KEY or BACKUP_READY)
+
+
+# ---------------------------------------------------------------- 界面里的模型设置
+# 这一段是"在网页里填 key，填完立刻能用"的那一半。另一半在 llm.py：它必须每次
+# 读 config 的属性，而不是在 import 时把值抄进自己的命名空间——抄过去就再也改不
+# 动了，那正是旧版本非得重启进程的原因。
+
+def _clean_key(value: str | None) -> str:
+    """占位符、空白或含非 ASCII 的 key 一律视为未配置（理由见上面 _RAW_KEY 的注释）。"""
+    raw = (value or "").strip().strip('"').strip("'")
+    return raw if raw.isascii() else ""
+
+
+def masked_key() -> str:
+    """给界面看头尾；完整 key 永远不经过 HTTP。"""
+    key = DEEPSEEK_API_KEY
+    if not key:
+        return ""
+    return key[:6] + "…" + key[-4:] if len(key) > 12 else key[:2] + "…"
+
+
+def llm_settings() -> dict:
+    """「模型设置」要显示的全部状态（永远不含完整 key）。"""
+    return {
+        "llm_ready": llm_ready(),
+        "has_key": bool(DEEPSEEK_API_KEY),
+        "key_hint": masked_key(),
+        "base_url": DEEPSEEK_BASE_URL,
+        "model": DEEPSEEK_MODEL,
+        "default_mock": DEFAULT_MOCK,
+        "mock_forced": bool(_MOCK_ENV),
+        "env_file": ENV_PATH.name,
+    }
+
+
+def apply_llm_settings(*, api_key: str | None = None, base_url: str | None = None,
+                       model: str | None = None) -> None:
+    """热更新模型配置：改完立刻生效，不用重启进程。
+
+    同时写回 os.environ，这样 eval 脚本或子进程拿到的也是新值。
+    """
+    global DEEPSEEK_API_KEY, DEEPSEEK_BASE_URL, DEEPSEEK_MODEL, DEFAULT_MOCK
+    if api_key is not None:
+        DEEPSEEK_API_KEY = _clean_key(api_key)
+        os.environ["DEEPSEEK_API_KEY"] = DEEPSEEK_API_KEY
+    if base_url:
+        DEEPSEEK_BASE_URL = base_url.strip().rstrip("/")
+        os.environ["DEEPSEEK_BASE_URL"] = DEEPSEEK_BASE_URL
+    if model:
+        DEEPSEEK_MODEL = model.strip()
+        os.environ["DEEPSEEK_MODEL"] = DEEPSEEK_MODEL
+    # 被 LITPILOT_MOCK=1 强制离线时不因为填了 key 就偷偷联网
+    if not _MOCK_ENV:
+        DEFAULT_MOCK = not DEEPSEEK_API_KEY
+
+
+def write_env(updates: dict[str, str], path: Path | None = None) -> Path:
+    """把几个键写回 .env：其余行（含注释）原样保留，原子替换。
+
+    为什么落盘而不只放内存：填一次就该一直有效，不然第二天开机还得再填一遍。
+    容器/只读卷上写不进去时由调用方降级成"本次运行内生效"。
+    """
+    target = Path(path) if path else ENV_PATH
+    lines = target.read_text(encoding="utf-8").splitlines() if target.exists() else []
+    pending = {k: ("" if v is None else str(v)) for k, v in updates.items()}
+    out: list[str] = []
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            out.append(line)
+            continue
+        key = stripped.split("=", 1)[0].strip()
+        out.append(f"{key}={pending.pop(key)}" if key in pending else line)
+    out.extend(f"{k}={v}" for k, v in pending.items())
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(target.name + ".tmp")
+    tmp.write_text("\n".join(out).rstrip() + "\n", encoding="utf-8")
+    os.replace(tmp, target)
+    return target

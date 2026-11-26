@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>LitPilot · 工作台</title>
-<link rel="stylesheet" href="/web/style.css?v=11" />
+<link rel="stylesheet" href="/web/style.css?v=12" />
 </head>
 <body>
 <header class="top">
@@ -22,6 +22,9 @@
     <button class="mode" data-mode="verify" role="tab" aria-selected="false">核对论文</button>
   </nav>
   <div class="top-right">
+    <button class="icon-btn" id="settingsBtn" type="button" title="模型设置（API Key）" aria-label="模型设置">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6h.09A1.7 1.7 0 0 0 10.11 3V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15.14 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.09a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.03z"/></svg>
+    </button>
     <label class="switch" title="离线语料：不联网、不调用模型，断网也能演示">
       <input type="checkbox" id="mockToggle" checked />
       <span class="track"><span class="knob"></span></span>
@@ -216,6 +219,39 @@
   </main>
 </div>
 
-<script src="/web/app.js?v=11"></script>
+<!-- 模型设置：填 key 用的模态框。照市面上的通行做法——齿轮入口、密码框 + 显示切换、
+     只回显掩码、「测试连接」按钮。保存走 POST /api/settings：后端写回 .env 并把配置
+     热更新，所以填完立刻能用，不需要重启程序，也不用再去双击「打开配置.bat」。 -->
+<dialog id="settingsDialog" class="settings" aria-labelledby="settingsTitle">
+  <div class="settings-head">
+    <h2 id="settingsTitle">模型设置</h2>
+    <button class="icon-btn" id="settingsClose" type="button" aria-label="关闭">✕</button>
+  </div>
+  <p class="settings-note" id="settingsHint"></p>
+  <label class="settings-field">
+    <span>API Key</span>
+    <span class="key-row">
+      <input id="setKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…" />
+      <button class="mini" id="setKeyToggle" type="button">显示</button>
+    </span>
+  </label>
+  <label class="settings-field">
+    <span>API 地址（OpenAI 兼容即可，自建/中转也填这里）</span>
+    <input id="setBase" type="url" spellcheck="false" placeholder="https://api.deepseek.com" />
+  </label>
+  <label class="settings-field">
+    <span>模型</span>
+    <input id="setModel" type="text" spellcheck="false" placeholder="deepseek-chat" />
+  </label>
+  <p class="settings-status" id="setStatus" hidden></p>
+  <div class="settings-foot">
+    <button class="primary mini" id="setSave" type="button">保存</button>
+    <button class="mini" id="setTest" type="button">测试连接</button>
+    <button class="mini danger" id="setClear" type="button" hidden>清除 Key</button>
+  </div>
+  <p class="settings-fine">Key 只写进本机 <code>.env</code>，页面上只显示头尾；除这个 API 地址外不会发往任何地方。</p>
+</dialog>
+
+<script src="/web/app.js?v=12"></script>
 </body>
 </html>

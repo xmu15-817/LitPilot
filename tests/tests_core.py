@@ -15,11 +15,13 @@ import sys
 import unittest
 import uuid
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.append(str(ROOT / ".packages"))
 
+import config  # noqa: E402
 import executor  # noqa: E402
 import memory  # noqa: E402
 import synth  # noqa: E402
@@ -388,6 +390,87 @@ class ParseTimeout(unittest.TestCase):
             self.assertIn("PDF 解析超过", ctx.exception.reason)
         finally:
             ps._read_pages, config.PARSE_TIMEOUT_S = old_fn, old_to
+
+
+class Settings(unittest.TestCase):
+    """界面里填 key 的那套：写回 .env、热更新、只回显掩码、公网只让本机改。"""
+
+    def test_write_env_keeps_comments_and_replaces_keys(self):
+        import config
+
+        d = _tmpdir()
+        try:
+            env = d / ".env"
+            env.write_text(
+                "# 顶部注释\nDEEPSEEK_API_KEY=sk-old\nDEEPSEEK_BASE_URL=https://old.example\n# 中间注释\nOTHER=1\n",
+                encoding="utf-8",
+            )
+            config.write_env({"DEEPSEEK_API_KEY": "sk-new", "DEEPSEEK_MODEL": "deepseek-flash"}, path=env)
+            text = env.read_text(encoding="utf-8")
+            # 注释与无关的键原样保留
+            self.assertIn("# 顶部注释", text)
+            self.assertIn("# 中间注释", text)
+            self.assertIn("OTHER=1", text)
+            # 命中的键被替换，没命中的追加，且不出现重复行
+            self.assertIn("DEEPSEEK_API_KEY=sk-new", text)
+            self.assertIn("DEEPSEEK_BASE_URL=https://old.example", text)
+            self.assertIn("DEEPSEEK_MODEL=deepseek-flash", text)
+            self.assertEqual(text.count("DEEPSEEK_API_KEY="), 1)
+            self.assertNotIn("sk-old", text)
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+    def test_apply_takes_effect_without_restart(self):
+        import os
+
+        import config
+        import llm
+
+        with (
+            mock.patch.dict(os.environ),
+            mock.patch.object(config, "DEEPSEEK_API_KEY", ""),
+            mock.patch.object(config, "DEFAULT_MOCK", True),
+            mock.patch.object(config, "DEEPSEEK_MODEL", "deepseek-chat"),
+            mock.patch.object(config, "_MOCK_ENV", ""),
+        ):
+            self.assertFalse(config.llm_ready())
+            config.apply_llm_settings(api_key="sk-live-1234567890", model="deepseek-flash")
+            # 立刻生效：不需要重新 import，也不需要重启进程
+            self.assertTrue(config.llm_ready())
+            self.assertFalse(config.DEFAULT_MOCK)
+            self.assertEqual(llm.targets()[0]["model"], "deepseek-flash")
+            self.assertEqual(llm.model_name(), "deepseek-flash")
+            self.assertEqual(llm._prices(), llm.PRICES["deepseek-flash"])
+
+    def test_masked_key_never_leaks_the_middle(self):
+        import config
+
+        with mock.patch.object(config, "DEEPSEEK_API_KEY", "sk-abcdefghijklmnop1234"):
+            hint = config.masked_key()
+        self.assertTrue(hint.startswith("sk-abc"))
+        self.assertTrue(hint.endswith("1234"))
+        self.assertNotIn("defghijklmnop", hint)
+
+    def test_placeholder_key_is_not_a_key(self):
+        import config
+
+        self.assertEqual(config._clean_key("sk-在这里填你的key"), "")
+        self.assertEqual(config._clean_key("  sk-real-key  "), "sk-real-key")
+
+    def test_public_deployment_only_lets_loopback_write(self):
+        from starlette.requests import Request
+
+        import app
+        import config
+
+        def req(host: str) -> Request:
+            return Request({"type": "http", "client": (host, 1234), "headers": []})
+
+        with mock.patch.object(config, "SHARE_TOKEN", "secret"):
+            self.assertTrue(app._settings_writable(req("127.0.0.1")))
+            self.assertFalse(app._settings_writable(req("203.0.113.9")))
+        with mock.patch.object(config, "SHARE_TOKEN", ""):
+            self.assertTrue(app._settings_writable(req("203.0.113.9")))
 
 
 if __name__ == "__main__":

@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.append(str(ROOT / ".packages"))  # httpx 只装在 .packages 里（.venv 是 3.13）
 
+import config  # noqa: E402
 import llm  # noqa: E402
 
 
@@ -49,23 +50,22 @@ def _ok(url: str) -> _Resp:
 
 class Targets(unittest.TestCase):
     def test_primary_only_when_backup_not_configured(self):
-        # config.llm_ready / targets 都在 import 时绑定了模块级变量：测试必须把
-        # primary 的 key 也 patch 进 llm 命名空间，不能依赖 .env 里恰好有真 key
-        #（占位符 key 现在在 config 里就被视为未配置）。
+        # llm 现在每次读 config 的属性（网页里填的 key 才能热生效），所以用例 patch
+        # 的是 config，不是 llm——patch llm 已经管不到 targets() 了。
         with (
-            mock.patch.object(llm, "DEEPSEEK_API_KEY", "test-key"),
-            mock.patch.object(llm, "BACKUP_READY", False),
+            mock.patch.object(config, "DEEPSEEK_API_KEY", "test-key"),
+            mock.patch.object(config, "BACKUP_READY", False),
         ):
             names = [t["name"] for t in llm.targets()]
         self.assertEqual(names, ["primary"])
 
     def test_backup_appended_when_configured(self):
         with (
-            mock.patch.object(llm, "DEEPSEEK_API_KEY", "test-key"),
-            mock.patch.object(llm, "BACKUP_READY", True),
-            mock.patch.object(llm, "DEEPSEEK_BACKUP_BASE_URL", "http://backup.test/v1"),
-            mock.patch.object(llm, "DEEPSEEK_BACKUP_API_KEY", "bk"),
-            mock.patch.object(llm, "DEEPSEEK_BACKUP_MODEL", "small-model"),
+            mock.patch.object(config, "DEEPSEEK_API_KEY", "test-key"),
+            mock.patch.object(config, "BACKUP_READY", True),
+            mock.patch.object(config, "DEEPSEEK_BACKUP_BASE_URL", "http://backup.test/v1"),
+            mock.patch.object(config, "DEEPSEEK_BACKUP_API_KEY", "bk"),
+            mock.patch.object(config, "DEEPSEEK_BACKUP_MODEL", "small-model"),
         ):
             targets = llm.targets()
         self.assertEqual([t["name"] for t in targets], ["primary", "backup"])
@@ -79,20 +79,19 @@ class Failover(unittest.TestCase):
         llm.reset_usage()
 
     def _run(self, handler):
-        # chat_json 的闸门读的是 config.llm_ready（从 config import 进来的名字），
-        # 不 patch 它的话，.env 没配真 key 时这组用例会整体报"key 未配置"。
+        # chat_json 的闸门读的是 config.llm_ready()，所以要 patch config 上的那个。
         with (
-            mock.patch.object(llm, "llm_ready", lambda: True),
-            mock.patch.object(llm, "DEEPSEEK_API_KEY", "test-key"),
+            mock.patch.object(config, "llm_ready", lambda: True),
+            mock.patch.object(config, "DEEPSEEK_API_KEY", "test-key"),
             mock.patch.object(llm.httpx, "AsyncClient", lambda *a, **k: _Client(handler)),
         ):
             return asyncio.run(llm.chat_json("sys", "user", retries=0))
 
     def _with_backup(self):
         return (
-            mock.patch.object(llm, "BACKUP_READY", True),
-            mock.patch.object(llm, "DEEPSEEK_BACKUP_BASE_URL", "http://backup.test/v1"),
-            mock.patch.object(llm, "DEEPSEEK_BACKUP_API_KEY", "bk"),
+            mock.patch.object(config, "BACKUP_READY", True),
+            mock.patch.object(config, "DEEPSEEK_BACKUP_BASE_URL", "http://backup.test/v1"),
+            mock.patch.object(config, "DEEPSEEK_BACKUP_API_KEY", "bk"),
         )
 
     def test_primary_failure_falls_through_to_backup(self):

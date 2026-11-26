@@ -3,37 +3,38 @@
 Only two things matter for this project:
   1. JSON mode must be reliable -> we re-ask with the parse error attached.
   2. A failure must be visible, never silently swallowed -> LLMError carries why.
+
+配置一律通过 ``config.*`` 现取，不在 import 时抄进本模块的命名空间：网页上填的
+key 要能立刻生效，靠的就是这一条（旧版本 `from config import DEEPSEEK_API_KEY`
+把值冻住了，改完只能重启进程）。
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
+import time
 
 import httpx
 
-from config import (
-    BACKUP_READY,
-    DEEPSEEK_API_KEY,
-    DEEPSEEK_BACKUP_API_KEY,
-    DEEPSEEK_BACKUP_BASE_URL,
-    DEEPSEEK_BACKUP_MODEL,
-    DEEPSEEK_BASE_URL,
-    DEEPSEEK_MODEL,
-    LLM_TEMPERATURE,
-    LLM_TIMEOUT_S,
-    llm_ready,
-)
+import config
 
 __all__ = [
     "LLMError",
     "chat_json",
     "llm_ready",
     "model_name",
+    "probe",
     "reset_usage",
     "usage",
     "targets",
 ]
+
+
+def llm_ready() -> bool:
+    """保留这个出口：调用方（finder / rerank / verifier / synth）都写 llm.llm_ready()。"""
+    return config.llm_ready()
 
 # 官方价（USD / 1M tokens）。原来只有一张 flash 峰价表，但默认模型是
 # deepseek-chat —— 成本会被算高 4 倍左右，答辩时那张"$0.0x/轮"的表就不可信了。
@@ -47,7 +48,7 @@ PRICES = {
 
 
 def _prices() -> dict:
-    return PRICES.get(DEEPSEEK_MODEL, PRICES["deepseek-flash"])
+    return PRICES.get(config.DEEPSEEK_MODEL, PRICES["deepseek-flash"])
 
 USAGE: dict[str, int] = {
     "calls": 0,
@@ -102,7 +103,7 @@ def _record_usage(body: dict) -> None:
 
 
 def model_name() -> str:
-    return DEEPSEEK_MODEL
+    return config.DEEPSEEK_MODEL
 
 
 def _extract_json(text: str) -> dict:
@@ -128,22 +129,22 @@ def targets() -> list[dict]:
     所以"换源了"这件事用户看得见，不是悄悄发生。
     """
     out = []
-    if DEEPSEEK_API_KEY:
+    if config.DEEPSEEK_API_KEY:
         out.append(
             {
                 "name": "primary",
-                "base_url": DEEPSEEK_BASE_URL,
-                "api_key": DEEPSEEK_API_KEY,
-                "model": DEEPSEEK_MODEL,
+                "base_url": config.DEEPSEEK_BASE_URL,
+                "api_key": config.DEEPSEEK_API_KEY,
+                "model": config.DEEPSEEK_MODEL,
             }
         )
-    if BACKUP_READY:
+    if config.BACKUP_READY:
         out.append(
             {
                 "name": "backup",
-                "base_url": DEEPSEEK_BACKUP_BASE_URL,
-                "api_key": DEEPSEEK_BACKUP_API_KEY,
-                "model": DEEPSEEK_BACKUP_MODEL,
+                "base_url": config.DEEPSEEK_BACKUP_BASE_URL,
+                "api_key": config.DEEPSEEK_BACKUP_API_KEY,
+                "model": config.DEEPSEEK_BACKUP_MODEL,
             }
         )
     return out
@@ -156,7 +157,7 @@ async def chat_json(
     retries: int = 2,
     temperature: float | None = None,
 ) -> dict:
-    if not llm_ready():
+    if not config.llm_ready():
         raise LLMError("DEEPSEEK_API_KEY is not configured")
 
     last_err: Exception | None = None
@@ -170,7 +171,7 @@ async def chat_json(
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
             ],
-            "temperature": LLM_TEMPERATURE if temperature is None else temperature,
+            "temperature": config.LLM_TEMPERATURE if temperature is None else temperature,
             "response_format": {"type": "json_object"},
             "stream": False,
         }
@@ -180,7 +181,7 @@ async def chat_json(
         }
         for attempt in range(retries + 1):
             try:
-                async with httpx.AsyncClient(timeout=LLM_TIMEOUT_S) as client:
+                async with httpx.AsyncClient(timeout=config.LLM_TIMEOUT_S) as client:
                     r = await client.post(
                         f"{target['base_url']}/chat/completions", json=payload, headers=headers
                     )
@@ -199,10 +200,53 @@ async def chat_json(
             except Exception as exc:  # noqa: BLE001 - every failure must be retried or surfaced
                 last_err = exc
                 if attempt < retries:
-                    import asyncio
-
                     await asyncio.sleep(1.5 * (attempt + 1))
                     continue
                 break  # 这个端点用尽了，换下一个
 
     raise LLMError(f"{' → '.join(tried) or 'no endpoint'} 都失败：{last_err}")
+
+
+async def probe() -> dict:
+    """用最小代价确认当前配置真的能拿到回复：「测试连接」按钮背后就是它。
+
+    只发 1 个 token 的 ping，不写 JSON 约束——这里要判的是"这个 key 能不能用"，
+    模型会不会输出 JSON 是另一回事，混在一起会把 401 误报成格式错误。
+    错误按 401/402/429 分开说，因为用户要做的事完全不同（换 key / 充钱 / 等一会）。
+    """
+    if not config.llm_ready():
+        raise LLMError("还没有可用的 key")
+    target = targets()[0]
+    payload = {
+        "model": target["model"],
+        "messages": [{"role": "user", "content": "ping"}],
+        "max_tokens": 1,
+        "temperature": 0,
+        "stream": False,
+    }
+    headers = {
+        "Authorization": f"Bearer {target['api_key']}",
+        "Content-Type": "application/json",
+    }
+    started = time.perf_counter()
+    try:
+        async with httpx.AsyncClient(timeout=config.LLM_TIMEOUT_S) as client:
+            r = await client.post(
+                f"{target['base_url']}/chat/completions", json=payload, headers=headers
+            )
+    except Exception as exc:  # noqa: BLE001
+        raise LLMError(f"连不上 {target['base_url']}：{type(exc).__name__}: {exc}") from exc
+
+    if r.status_code == 401:
+        raise LLMError("key 无效或已过期（HTTP 401）")
+    if r.status_code == 402:
+        raise LLMError("账户余额不足（HTTP 402）")
+    if r.status_code == 429:
+        raise LLMError("被限流了（HTTP 429），过一会儿再试")
+    if r.status_code >= 400:
+        raise LLMError(f"HTTP {r.status_code}: {r.text[:160]}")
+    return {
+        "model": target["model"],
+        "base_url": target["base_url"],
+        "latency_ms": int((time.perf_counter() - started) * 1000),
+    }
