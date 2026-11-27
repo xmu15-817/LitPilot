@@ -326,9 +326,9 @@ async function boot() {
   $("setTest").onclick = testSettings;
   $("setClear").onclick = clearSettings;
   $("setKeyToggle").onclick = toggleKeyVisibility;
-  // 设置面板只认右上角的 ✕：点遮罩、按 Esc 都不关。
-  // 以前"点遮罩也关"，但输入框紧贴边缘，手一滑就把填到一半的 key 关没了。
-  $("settingsDialog").addEventListener("cancel", (e) => e.preventDefault());
+  // 设置面板：Esc 和右上角 ✕ 都能关，点遮罩不关。
+  // 遮罩曾经也能关，但输入框紧贴边缘，手一滑就把填到一半的 key 关没了。
+  // 所以这里不拦 cancel（Esc 走原生关闭），也不给遮罩绑点击。
 
   // 从开场页带过来的意图：/app?mode=find
   const params = new URLSearchParams(location.search);

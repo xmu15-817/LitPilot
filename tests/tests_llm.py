@@ -79,10 +79,14 @@ class Failover(unittest.TestCase):
         llm.reset_usage()
 
     def _run(self, handler):
-        # chat_json 的闸门读的是 config.llm_ready()，所以要 patch config 上的那个。
+        # 除了 key，还要把 base_url / model 也钉住：用例靠"URL 里有没有 deepseek"
+        # 来区分主/备端点，而操作者可能把 .env 指向别家（比如 bigmodel），
+        # 那时主端点会被当成备份、backup_calls 永远是 0。测试不该依赖本机 .env。
         with (
             mock.patch.object(config, "llm_ready", lambda: True),
             mock.patch.object(config, "DEEPSEEK_API_KEY", "test-key"),
+            mock.patch.object(config, "DEEPSEEK_BASE_URL", "https://api.deepseek.com"),
+            mock.patch.object(config, "DEEPSEEK_MODEL", "deepseek-chat"),
             mock.patch.object(llm.httpx, "AsyncClient", lambda *a, **k: _Client(handler)),
         ):
             return asyncio.run(llm.chat_json("sys", "user", retries=0))
