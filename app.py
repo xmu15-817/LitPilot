@@ -296,7 +296,7 @@ async def save_settings(req: SettingsRequest, request: Request) -> dict:
         base = config.normalize_base_url(req.base_url)
         if base:
             if not base.startswith(("http://", "https://")):
-                raise HTTPException(status_code=400, detail="API 地址必须以 http:// 或 https:// 开头")
+                raise HTTPException(status_code=400, detail="URL 地址必须以 http:// 或 https:// 开头")
             updates["DEEPSEEK_BASE_URL"] = base
             clean["base_url"] = base
     if req.model is not None:
@@ -304,6 +304,34 @@ async def save_settings(req: SettingsRequest, request: Request) -> dict:
         if model:
             updates["DEEPSEEK_MODEL"] = model
             clean["model"] = model
+    old_base = config.normalize_base_url(config.DEEPSEEK_BASE_URL)
+    new_base = clean.get("base_url")
+    changing_provider = bool(new_base) and new_base != old_base
+
+    if changing_provider and not clean.get("api_key"):
+        # 换了一家供应商却没给 key：旧 key 对这家一定无效，与其存一条注定 401 的配置，
+        # 不如当面说清楚。
+        raise HTTPException(status_code=400, detail="换了 URL 地址就要同时填这家的 API Key（不同供应商的 key 不通用）")
+
+    if not clean.get("model") and (clean.get("api_key") or changing_provider):
+        # 没填模型名就自动挑一个：问供应商 /models，取第一个。界面上因此不需要"手动填模型"。
+        # 换了供应商却一个模型都拉不到，说明 key 大概率不对——这时候不该悄悄沿用旧模型名，
+        # 否则会存下一条"bigmodel 下面挂着 deepseek-chat"的错配置。
+        try:
+            ids = await llm.list_models(
+                api_key=clean.get("api_key") or config.DEEPSEEK_API_KEY,
+                base_url=new_base or old_base,
+            )
+        except llm.LLMError:
+            ids = []
+        if ids:
+            updates["DEEPSEEK_MODEL"] = ids[0]
+            clean["model"] = ids[0]
+        elif changing_provider:
+            raise HTTPException(
+                status_code=400,
+                detail="没能从这家拉到模型列表（key 可能无效，或该地址不支持 /models）。先点「测试连接」确认，再保存。",
+            )
     if not updates:
         raise HTTPException(status_code=400, detail="没有要保存的内容")
 

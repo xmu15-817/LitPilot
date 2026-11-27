@@ -1413,31 +1413,18 @@ async function openSettings(tab) {
 }
 
 function fillSettingsForm(s) {
+  // 保存完 / 每次打开都是空表单：当前配置只在上面的绿色提醒条里显示。
+  // 之前会把已保存的地址回填进来，容易被当成"还没保存的编辑内容"。
   $("setKey").value = "";
   $("setKey").type = "password";
   $("setKeyToggle").textContent = "显示";
-  $("setKey").placeholder = s.has_key ? `已配置 ${s.key_hint}（留空不修改）` : "sk-…";
-  $("setBase").value = s.base_url || "https://api.deepseek.com";
-  $("setModel").value = s.model || "deepseek-chat";
-  $("setClear").hidden = !s.has_key;
+  $("setKey").placeholder = "sk-…";
+  $("setBase").value = "";
+  $("setClear").hidden = !(s && s.has_key);
 }
 
 /* 模型列表：按接入方（一个 API Key / base_url 一组）收起，点开看这组下的模型。
    分隔只用横线，不做卡片——一屏里动辄几十个模型，边框会显得很吵。 */
-/* 保存后清空表单：这三个框清掉，只把已保存的值放进占位符里当提示。
-   避免下一次打开时以为"这些是还没保存的编辑内容"。 */
-function clearSettingsForm(s) {
-  $("setKey").value = "";
-  $("setKey").type = "password";
-  $("setKeyToggle").textContent = "显示";
-  $("setKey").placeholder = s && s.has_key ? `已配置 ${s.key_hint}（留空不修改）` : "sk-…";
-  $("setBase").value = "";
-  $("setBase").placeholder = s && s.base_url ? s.base_url : "https://api.deepseek.com";
-  $("setModel").value = "";
-  $("setModel").placeholder = s && s.model ? s.model : "deepseek-chat";
-  $("setClear").hidden = !(s && s.has_key);
-}
-
 async function loadModels() {
   const list = $("modelList");
   list.innerHTML = '<p class="model-empty-hint">正在读取模型列表……</p>';
@@ -1574,11 +1561,9 @@ async function saveSettings() {
   const body = {};
   const key = $("setKey").value.trim();
   const base = $("setBase").value.trim();
-  const model = $("setModel").value.trim();
   if (key) body.api_key = key;
   if (base) body.base_url = base;
-  if (model) body.model = model;
-  if (!key && !base && !model) { settingsStatus("先填一个 API Key（或改一下地址/模型）再保存。", true); return; }
+  if (!key && !base) { settingsStatus("先填一个 API Key（或改一下 URL 地址）再保存。", true); return; }
 
   settingsStatus("保存中…");
   let r, data;
@@ -1593,7 +1578,8 @@ async function saveSettings() {
 
   if (data.llm_ready) $("mockToggle").checked = false;
   await refreshHealth();
-  clearSettingsForm(data);   // 保存后表单默认清空，已保存的值只在占位符里提示
+  fillSettingsForm(data);   // 保存后把两个输入框彻底清空（含占位符里的"已配置…"）
+  $("setBase").value = "";
   updateSettingsBanner(data);
   const msg = data.llm_ready
     ? `已保存，模型就绪 · ${data.model}${data.persisted === false ? "（写不进 .env，重启后会丢）" : ""}`
@@ -1605,8 +1591,9 @@ async function saveSettings() {
 async function testSettings() {
   // 测的是**表单里这组值**（没填的项由后端回落到已保存配置）：刚粘完 key 就能测，
   // 不用先保存。这一步不落盘，所以成功后还要点「保存」。
+  // 模型名不用填：换了一家供应商时，后端会问它的 /models 取第一个可用模型来 ping。
   const key = $("setKey").value.trim();
-  const body = { base_url: $("setBase").value.trim(), model: $("setModel").value.trim() };
+  const body = { base_url: $("setBase").value.trim() };
   if (key) body.api_key = key;
   $("setTest").disabled = true;
   settingsStatus("正在测试连接……（用 1 个 token 的 ping 测表单里这组配置）");

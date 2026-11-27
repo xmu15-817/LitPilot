@@ -252,11 +252,19 @@ async def probe(*, api_key: str | None = None, base_url: str | None = None,
     """
     key = (api_key or config.DEEPSEEK_API_KEY or "").strip()
     base = config.normalize_base_url(base_url or config.DEEPSEEK_BASE_URL)
-    name = (model or config.DEEPSEEK_MODEL or "").strip()
+    name = (model or "").strip()
     if not key:
         raise LLMError("还没有填写 API Key")
     if not name:
-        raise LLMError("还没有填写模型名")
+        # 没指定模型：同地址就直接用当前模型；换了一家就先问它有哪些模型，取第一个来 ping。
+        # 这样界面上不需要"手动填模型名"这一栏。
+        if base == config.normalize_base_url(config.DEEPSEEK_BASE_URL) and config.DEEPSEEK_MODEL:
+            name = config.DEEPSEEK_MODEL
+        else:
+            ids = await list_models(api_key=key, base_url=base)  # 401/404 等直接冒泡
+            if not ids:
+                raise LLMError("供应商没返回任何模型，无法自动选择；请确认这个 key 的权限")
+            name = ids[0]
 
     payload = {
         "model": name,
