@@ -498,6 +498,26 @@ class Settings(unittest.TestCase):
             self.assertEqual(config.CONNECTIONS, [])
             self.assertFalse(config.delete_connection(c["id"]))
 
+    def test_active_config_is_adopted_into_connections(self):
+        """老版本升级上来时，.env 里的当前配置要先收进连接表，否则配第二家就把它顶掉。"""
+        import config
+
+        with (
+            mock.patch.object(config, "write_env", lambda *a, **k: None),
+            mock.patch.object(config, "CONNECTIONS", []),
+            mock.patch.object(config, "DEEPSEEK_API_KEY", "sk-deep-123456789"),
+            mock.patch.object(config, "DEEPSEEK_BASE_URL", "https://api.deepseek.com/v1"),
+            mock.patch.object(config, "DEEPSEEK_MODEL", "deepseek-chat"),
+        ):
+            conn = config.adopt_active_connection()
+            self.assertIsNotNone(conn)
+            self.assertEqual(conn["id"], "https://api.deepseek.com/v1")
+            self.assertEqual(conn["label"], "deepseek")
+            self.assertIn("deepseek-chat", conn["models"])
+            # 幂等：已经收养过就不会再加一条
+            self.assertIsNone(config.adopt_active_connection())
+            self.assertEqual(len(config.CONNECTIONS), 1)
+
     def test_public_deployment_only_lets_loopback_write(self):
         from starlette.requests import Request
 

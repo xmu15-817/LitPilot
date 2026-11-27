@@ -196,6 +196,33 @@ def _persist_connections() -> None:
         pass  # 只读卷：本次进程内仍然可用
 
 
+def adopt_active_connection() -> dict | None:
+    """把 .env 里现有的"当前生效配置"收进连接表（升级迁移）。
+
+    老版本只有 DEEPSEEK_API_KEY / BASE_URL / MODEL 三个键，没有连接表。升级后如果
+    不先收养它，用户再配第二家 provider 时，表里空空如也，这一保存就会把老配置
+    挤掉（key 也会被覆盖）。所以：第一次打开模型列表、或第一次保存之前，先收养一次。
+    """
+    if not DEEPSEEK_API_KEY:
+        return None
+    base = normalize_base_url(DEEPSEEK_BASE_URL)
+    if find_connection(base):
+        return None
+    conn = {
+        "id": base,
+        "label": label_from_base_url(base),
+        "base_url": base,
+        "key": DEEPSEEK_API_KEY,
+        "model": DEEPSEEK_MODEL,
+        # 只认当前这一个模型名：LITPILOT_MODELS 里可能混着别家的名字（历史遗留），
+        # 塞进这一组会把 glm 的模型挂到 deepseek 名下。
+        "models": [DEEPSEEK_MODEL] if DEEPSEEK_MODEL else [],
+    }
+    CONNECTIONS.append(conn)
+    _persist_connections()
+    return conn
+
+
 def find_connection(conn_id: str) -> dict | None:
     return next((c for c in CONNECTIONS if c["id"] == conn_id), None)
 

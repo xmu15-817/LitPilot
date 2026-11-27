@@ -276,6 +276,8 @@ async def save_settings(req: SettingsRequest, request: Request) -> dict:
         )
     updates: dict[str, str] = {}
     clean: dict[str, str] = {}
+    # 先收养当前生效配置，免得下面一覆盖就把它从列表里弄丢
+    config.adopt_active_connection()
     if req.clear_key:
         updates["DEEPSEEK_API_KEY"] = ""
         clean["api_key"] = ""
@@ -368,6 +370,8 @@ async def models() -> dict:
     groups: list[dict] = []
     active_base = config.DEEPSEEK_BASE_URL
     active = bool(config.DEEPSEEK_API_KEY)
+    # 老版本的配置还没进连接表时，先收养一次（下次保存别的 provider 就不会顶掉它）
+    config.adopt_active_connection()
     for c in config.connections():
         groups.append({
             "id": c["id"],
