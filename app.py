@@ -568,6 +568,12 @@ async def create_run(req: RunRequest) -> dict:
         try:
             await execute(run_id, topic, mock=mock, inject_fault=inject, trace=tr,
                           seeds=seeds or None, confirm_queries=req.confirm_queries)
+        except asyncio.CancelledError:
+            # 用户点了取消：不是故障，但在 trace 里要留一行，回放时能看出这轮为什么断在这
+            tr.emit("done", "已取消（你点的，不是出错）", status="warn",
+                    detail={"cancelled": True}, decision="已产生的事件保留，可回放")
+            tr.close()
+            raise
         except Exception as exc:  # noqa: BLE001 - the run must end with a visible reason
             tr.emit("done", f"运行异常终止：{type(exc).__name__}: {exc}", status="error",
                     detail={"error": repr(exc)}, decision="异常已记录，可复现")
@@ -577,6 +583,27 @@ async def create_run(req: RunRequest) -> dict:
 
     RUNS[run_id]["task"] = asyncio.create_task(runner())
     return {"run_id": run_id, "mock": mock, "inject_fault": inject, "topic": topic}
+
+
+@app.post("/api/runs/{run_id}/cancel")
+async def cancel_run(run_id: str) -> dict:
+    """取消一轮还在跑的综述。
+
+    顺序有意义：先把可能正在等待的"选方向/改检索词"闸门放行，再取消任务——
+    否则那个协程会一直挂在 asyncio.Event 上，取消信号也进不去。
+    """
+    run_id = _safe_run_id(run_id)
+    entry = RUNS.get(run_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="run 不存在")
+    if entry.get("done"):
+        raise HTTPException(status_code=409, detail="这一轮已经结束了")
+    hitl.cancel(run_id)
+    task = entry.get("task")
+    if task is None or task.done():
+        raise HTTPException(status_code=409, detail="任务已经不在运行")
+    task.cancel()
+    return {"ok": True, "cancelled": True}
 
 
 @app.post("/api/runs/{run_id}/answer")
@@ -818,6 +845,15 @@ async def create_verify(req: VerifyRequest) -> dict:
     payload = {k: getattr(req, k) for k in ("arxiv", "text", "run_id", "paper_index")}
     job_id = verifier.start(kind=kind, payload=payload, mock=mock)
     return {"job_id": job_id, "mock": mock, "kind": kind}
+
+
+@app.post("/api/verify/{job_id}/cancel")
+async def cancel_verify(job_id: str) -> dict:
+    """取消一个还在跑的核对任务。"""
+    job_id = _safe_run_id(job_id)
+    if not verifier.cancel(job_id):
+        raise HTTPException(status_code=409, detail="这个核对任务已经结束或不在运行")
+    return {"ok": True}
 
 
 @app.get("/api/verify/{job_id}")

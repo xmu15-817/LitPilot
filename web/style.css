@@ -489,6 +489,8 @@ tbody tr.detail-row td { background: #faf8f4; padding: 10px 12px 12px; }
 .vchip.v-MISATTRIBUTED { background: var(--c-bg); color: var(--c); }
 .vchip.v-SUSPECT { background: var(--c-bg); color: var(--c); }
 .vchip.v-NOT_FOUND { background: var(--line-soft); color: var(--muted); }
+/* 无法核验：不是"没找到"，而是"这篇的材料里根本查不到"，用虚框区分 */
+.vchip.v-UNVERIFIABLE { background: #f4f2ed; color: #7d7a74; border: 1px dashed #d8d3c9; }
 .vchip.v-SELF { background: var(--b-bg); color: var(--b); }
 .verify-card table td { vertical-align: top; font-size: 12.5px; }
 .vquote { color: var(--text); line-height: 1.5; }
@@ -577,6 +579,15 @@ tbody tr.detail-row td { background: #faf8f4; padding: 10px 12px 12px; }
 #askInput:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(26,95,208,.1); }
 .ask-status { margin: 8px 0 0; font-size: 12px; line-height: 1.6; color: var(--muted); }
 .ask-status.error { color: var(--d); }
+
+/* 流式连接状态：只在断线时出现，重连成功后自己消失 */
+.stream-state {
+  margin: 8px 2px 0; font-size: 12px; line-height: 1.6; color: var(--c);
+  padding: 5px 10px; background: var(--c-bg); border-radius: 6px;
+}
+
+/* 找论文区/空状态的说明文字（此前只有 .verify-card .hint 有样式） */
+.hint { margin: 0 0 8px; font-size: 12px; line-height: 1.8; color: var(--faint); }
 .qa { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
 .qa-item { border-left: 2px solid var(--line); padding: 2px 0 2px 10px; font-size: 12.5px; line-height: 1.7; }
 .qa-q { color: var(--muted); }

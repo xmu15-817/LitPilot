@@ -67,8 +67,7 @@ const state = {
   gateQueries: [], gateTimer: null,
   // 追问：按 run_id 存问答对，切换会话/轮次不会串
   asks: new Map(), resultRunId: null,
-
-  settingsTab: "models",
+  verifyJobId: null,
 };
 
 /* ---------- 会话存储 ---------- */
@@ -266,6 +265,8 @@ async function boot() {
   if (h) $("mockToggle").checked = h.llm_ready ? h.default_mock : true;
 
   $("runBtn").onclick = () => submit();
+  $("cancelBtn").onclick = () => cancelRun();
+  $("verifyCancel").onclick = () => cancelVerify();
   $("topic").addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); });
   $("topic").addEventListener("input", () => { scheduleIntentHint(); markSessionDirty(); });
 
@@ -782,6 +783,8 @@ async function startRun(topic, seeds) {
   const btn = $("runBtn");
   btn.disabled = true;
   btn.textContent = seeds && seeds.length ? "精读中…" : "运行中…";
+  $("cancelBtn").hidden = false;
+  $("streamState").hidden = true;
   resetStage();
   showView("steps");
   state.runLive = true;
@@ -833,7 +836,9 @@ function listen(runId) {
   if (state.es) state.es.close();
   const es = new EventSource(`/api/runs/${runId}/stream`);
   state.es = es;
+  es.onopen = () => { $("streamState").hidden = true; };
   es.onmessage = (m) => {
+    $("streamState").hidden = true;
     let ev;
     try { ev = JSON.parse(m.data); } catch { return; }
     pushEvent(ev);
@@ -845,7 +850,27 @@ function listen(runId) {
     }
   };
   es.addEventListener("end", () => es.close());
-  es.onerror = () => { /* 浏览器会自动重连 */ };
+  es.onerror = () => {
+    // 浏览器会自动重连，replay 会把漏掉的事件补齐；这里只负责让用户知道"断过"
+    if (!state.runLive) return;
+    $("streamState").hidden = false;
+  };
+}
+
+async function cancelRun() {
+  if (!state.runId) return;
+  if (!confirm("停掉这一轮？已经跑出来的事件会留在 trace 里，可以回放。")) return;
+  try {
+    const r = await fetch(`/api/runs/${state.runId}/cancel`, { method: "POST" });
+    if (!r.ok) {
+      const err = await r.json().catch(() => ({ detail: r.statusText }));
+      pushEvent({ node: "done", status: "warn", ts: new Date().toISOString(),
+        title: `取消失败：${err.detail || r.status}`, ungrouped: true });
+    }
+  } catch (e) {
+    pushEvent({ node: "done", status: "warn", ts: new Date().toISOString(),
+      title: `取消失败：${e.message}`, ungrouped: true });
+  }
 }
 
 async function loadResult(runId) {
@@ -871,6 +896,8 @@ function finish() {
   const btn = $("runBtn");
   btn.disabled = false;
   btn.textContent = MODE_UI[state.module] ? MODE_UI[state.module].button : "运行";
+  $("cancelBtn").hidden = true;
+  $("streamState").hidden = true;
   closeGate();
 }
 
@@ -1350,6 +1377,7 @@ async function startVerify(prefill) {
   const btn = $("verifyBtn");
   btn.disabled = true;
   btn.textContent = "核对中…";
+  $("verifyCancel").hidden = false;
   resetVerify();
   showVerifyStatus("正在读取论文并建立声明清单……");
 
@@ -1365,7 +1393,21 @@ async function startVerify(prefill) {
     return stopVerify(`启动失败：${err.detail || res.status}`);
   }
   const data = await res.json();
+  state.verifyJobId = data.job_id;
   pollVerify(data.job_id, Date.now());
+}
+
+async function cancelVerify() {
+  if (!state.verifyJobId) return;
+  try {
+    await fetch(`/api/verify/${state.verifyJobId}/cancel`, { method: "POST" });
+  } catch { /* 取消失败就让轮询自己收尾 */ }
+  $("verifyCancel").hidden = true;
+  const btn = $("verifyBtn");
+  btn.disabled = false;
+  btn.textContent = "核对";
+  showVerifyStatus("已取消（报告未生成）", true);
+  $("verifyStatus").hidden = false;
 }
 
 function showVerifyStatus(msg, isError) {
@@ -1379,6 +1421,7 @@ function stopVerify(msg) {
   const btn = $("verifyBtn");
   btn.disabled = false;
   btn.textContent = "核对";
+  $("verifyCancel").hidden = true;
   showVerifyStatus(msg, true);
 }
 
@@ -1398,9 +1441,11 @@ async function pollVerify(jobId, startedAt) {
     return;
   }
   if (data.status === "error") return stopVerify(`核对失败：${data.error || "未知原因"}`);
+  if (data.status === "cancelled") return stopVerify("已取消（报告未生成）");
   const btn = $("verifyBtn");
   btn.disabled = false;
   btn.textContent = "核对";
+  $("verifyCancel").hidden = true;
   $("verifyStatus").hidden = true;
   const s = activeSession();
   if (s) { s.report = data.report; saveSessions(); }
@@ -1448,7 +1493,6 @@ function renderVerify(rep) {
 
 /* ---------- 模型设置 ---------- */
 function switchSettingsTab(tab) {
-  state.settingsTab = tab;
   $("tabModels").classList.toggle("active", tab === "models");
   $("tabApi").classList.toggle("active", tab === "api");
   $("tabModels").setAttribute("aria-selected", String(tab === "models"));

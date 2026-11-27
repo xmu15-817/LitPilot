@@ -357,8 +357,10 @@ class BundleSafety(unittest.TestCase):
                      "tools/base.py", "tools/papercheck/verify_doi.py",
                      "requirements.txt", "start.bat", ".env.example"):
             self.assertIn(must, names)
+        # README 教人跑 `unittest discover -s tests`，所以 tests/ 必须在包里
+        self.assertIn("tests/tests_core.py", names)
         # 文档 / 证据 / 旧链路 / 发布脚本都不属于"运行所需"
-        for banned in ("docs", "evals", "tests", "agent", "static"):
+        for banned in ("docs", "evals", "agent", "static"):
             self.assertFalse(any(n.startswith(banned + "/") for n in names), banned)
         for banned in ("server.py", "start_legacy.bat",
                        "tools/run_eval.py", "tools/run_find_eval.py",

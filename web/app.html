@@ -3,131 +3,129 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>LitPilot · 工作台</title>
-<link rel="stylesheet" href="/web/style.css?v=24" />
+<title>LitPilot 路 宸ヤ綔鍙?/title>
+<link rel="stylesheet" href="/web/style.css?v=25" />
 </head>
 <body>
 <div class="workspace">
 
-  <!-- ============================ 左栏：品牌 + 三个模块（可展开会话）+ 模型设置 ============================ -->
+  <!-- ============================ 宸︽爮锛氬搧鐗?+ 涓変釜妯″潡锛堝彲灞曞紑浼氳瘽锛? 妯″瀷璁剧疆 ============================ -->
   <aside class="sidebar">
-    <!-- 只有这一段滚动：会话再多，底部的「模型设置」也钉在原地 -->
+    <!-- 鍙湁杩欎竴娈垫粴鍔細浼氳瘽鍐嶅锛屽簳閮ㄧ殑銆屾ā鍨嬭缃€嶄篃閽夊湪鍘熷湴 -->
     <div class="side-scroll">
-      <a class="brand" href="/" title="回到首页">
+      <a class="brand" href="/" title="鍥炲埌棣栭〉">
         <span class="mark">LP</span>
         <span class="brand-name">LitPilot</span>
-        <span class="brand-sub">文献综述智能体 · 每条结论都能翻回原文</span>
+        <span class="brand-sub">鏂囩尞缁艰堪鏅鸿兘浣?路 姣忔潯缁撹閮借兘缈诲洖鍘熸枃</span>
       </a>
 
-      <!-- 写综述 / 找论文 / 核对论文 各占一行，点开展开该模块的会话列表。
-           会话存在浏览器里，论文与主题互不干扰。 -->
-      <nav class="modules" id="modules" role="tablist" aria-label="功能"></nav>
+      <!-- 鍐欑患杩?/ 鎵捐鏂?/ 鏍稿璁烘枃 鍚勫崰涓€琛岋紝鐐瑰紑灞曞紑璇ユā鍧楃殑浼氳瘽鍒楄〃銆?           浼氳瘽瀛樺湪娴忚鍣ㄩ噷锛岃鏂囦笌涓婚浜掍笉骞叉壈銆?-->
+      <nav class="modules" id="modules" role="tablist" aria-label="鍔熻兘"></nav>
     </div>
 
     <div class="side-bottom">
-      <button class="settings-btn" id="settingsBtn" type="button" title="模型设置（模型列表 / API 配置）">
+      <button class="settings-btn" id="settingsBtn" type="button" title="妯″瀷璁剧疆锛堟ā鍨嬪垪琛?/ API 閰嶇疆锛?>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6h.09A1.7 1.7 0 0 0 10.11 3V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15.14 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.09a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.03z"/></svg>
-        <span>模型设置</span>
+        <span>妯″瀷璁剧疆</span>
       </button>
-      <!-- 只显示状态，不可点击：它是一枚指示灯，不是入口（入口是左边的「模型设置」） -->
-      <span class="pill" id="healthPill" title="当前模型状态">连接中…</span>
+      <!-- 鍙樉绀虹姸鎬侊紝涓嶅彲鐐瑰嚮锛氬畠鏄竴鏋氭寚绀虹伅锛屼笉鏄叆鍙ｏ紙鍏ュ彛鏄乏杈圭殑銆屾ā鍨嬭缃€嶏級 -->
+      <span class="pill" id="healthPill" title="褰撳墠妯″瀷鐘舵€?>杩炴帴涓€?/span>
     </div>
   </aside>
 
-  <!-- ============================ 中栏：输入卡 + 阶段卡（步骤 / 对比表 / 找论文 / 核对） ============================ -->
+  <!-- ============================ 涓爮锛氳緭鍏ュ崱 + 闃舵鍗★紙姝ラ / 瀵规瘮琛?/ 鎵捐鏂?/ 鏍稿锛?============================ -->
   <main class="center">
     <section class="card ask" id="askCard">
-      <label class="ask-label" for="topic" id="askLabel">输入你想综述的主题，看看别人都做到了什么程度。</label>
+      <label class="ask-label" for="topic" id="askLabel">杈撳叆浣犳兂缁艰堪鐨勪富棰橈紝鐪嬬湅鍒汉閮藉仛鍒颁簡浠€涔堢▼搴︺€?/label>
       <div class="ask-row">
         <input id="topic" type="text" spellcheck="false"
-               placeholder="例如：检索增强生成中的片段切分策略对比" />
-        <button id="runBtn" class="primary">运行</button>
+               placeholder="渚嬪锛氭绱㈠寮虹敓鎴愪腑鐨勭墖娈靛垏鍒嗙瓥鐣ュ姣? />
+        <button id="runBtn" class="primary">杩愯</button>
+        <button id="cancelBtn" class="mini danger" type="button" hidden title="鍋滄帀杩欎竴杞紙宸蹭骇鐢熺殑浜嬩欢淇濈暀鍙洖鏀撅級">鍙栨秷</button>
       </div>
+      <p class="stream-state" id="streamState" hidden>杩炴帴涓柇锛屾鍦ㄩ噸杩炩€︼紙閲嶈繛鍚庝細鑷姩琛ラ綈浜嬩欢锛?/p>
       <p class="ask-note" id="traceEmpty">
-        点「<span id="hintBtn">运行</span>」，过程会实时填进下面的执行步骤里。步骤默认收起，点标题展开；一轮跑完后这里会切换成对比表与结论。
-      </p>
+        鐐广€?span id="hintBtn">杩愯</span>銆嶏紝杩囩▼浼氬疄鏃跺～杩涗笅闈㈢殑鎵ц姝ラ閲屻€傛楠ら粯璁ゆ敹璧凤紝鐐规爣棰樺睍寮€锛涗竴杞窇瀹屽悗杩欓噷浼氬垏鎹㈡垚瀵规瘮琛ㄤ笌缁撹銆?      </p>
       <p class="mode-hint" id="modeHint" hidden></p>
       <div class="ask-opts">
-        <label class="switch" title="离线语料：不联网、不调用模型，断网也能演示">
+        <label class="switch" title="绂荤嚎璇枡锛氫笉鑱旂綉銆佷笉璋冪敤妯″瀷锛屾柇缃戜篃鑳芥紨绀?>
           <input type="checkbox" id="mockToggle" checked />
           <span class="track"><span class="knob"></span></span>
-          <span class="switch-text">离线语料</span>
+          <span class="switch-text">绂荤嚎璇枡</span>
         </label>
-        <label class="check" title="第三篇论文首次下载超时，用来演示降级与重试">
-          <input type="checkbox" id="faultToggle" checked /> 注入一次下载超时
-        </label>
-        <label class="check" title="拆解完先停一下，把检索词给你看一眼；不改就点继续">
-          <input type="checkbox" id="hitlToggle" checked /> 先让我确认检索词
+        <label class="check" title="绗笁绡囪鏂囬娆′笅杞借秴鏃讹紝鐢ㄦ潵婕旂ず闄嶇骇涓庨噸璇?>
+          <input type="checkbox" id="faultToggle" checked /> 娉ㄥ叆涓€娆′笅杞借秴鏃?        </label>
+        <label class="check" title="鎷嗚В瀹屽厛鍋滀竴涓嬶紝鎶婃绱㈣瘝缁欎綘鐪嬩竴鐪硷紱涓嶆敼灏辩偣缁х画">
+          <input type="checkbox" id="hitlToggle" checked /> 鍏堣鎴戠‘璁ゆ绱㈣瘝
         </label>
       </div>
       <div class="gate" id="gatePanel" hidden>
         <div class="gate-head">
-          <span class="gate-title"><strong>先选方向，或直接改检索词</strong><span class="gate-note">（方向决定检索什么，不改就超时按原计划走；最多 6 条检索词）</span></span>
+          <span class="gate-title"><strong>鍏堥€夋柟鍚戯紝鎴栫洿鎺ユ敼妫€绱㈣瘝</strong><span class="gate-note">锛堟柟鍚戝喅瀹氭绱粈涔堬紝涓嶆敼灏辫秴鏃舵寜鍘熻鍒掕蛋锛涙渶澶?6 鏉℃绱㈣瘝锛?/span></span>
           <span class="gate-count" id="gateCount"></span>
         </div>
         <div class="gate-dirs" id="gateDirs" hidden></div>
         <div class="gate-rows" id="gateRows"></div>
         <div class="gate-foot">
-          <button id="gateGo" class="primary mini">用这些检索词继续</button>
-          <button id="gateSkip" class="mini">跳过，用原计划</button>
+          <button id="gateGo" class="primary mini">鐢ㄨ繖浜涙绱㈣瘝缁х画</button>
+          <button id="gateSkip" class="mini">璺宠繃锛岀敤鍘熻鍒?/button>
         </div>
       </div>
     </section>
 
-    <!-- 核对论文：这张卡只在核对模式下出现，同时承担"输入 + 结果" -->
+    <!-- 鏍稿璁烘枃锛氳繖寮犲崱鍙湪鏍稿妯″紡涓嬪嚭鐜帮紝鍚屾椂鎵挎媴"杈撳叆 + 缁撴灉" -->
     <section class="card verify-card" id="verifyBlock" hidden>
-      <h2>论文核对 <span class="muted">来源是否真存在、数值是否对得上</span></h2>
+      <h2>璁烘枃鏍稿 <span class="muted">鏉ユ簮鏄惁鐪熷瓨鍦ㄣ€佹暟鍊兼槸鍚﹀寰椾笂</span></h2>
       <p class="hint">
-        把论文正文（含参考文献更好）贴进来，或填一个 arXiv 编号。核对的是证据链：
-        每条带数字的声明能不能翻回一个真实、可打开、数值一致的来源；搜不到不等于不存在。
-      </p>
+        鎶婅鏂囨鏂囷紙鍚弬鑰冩枃鐚洿濂斤級璐磋繘鏉ワ紝鎴栧～涓€涓?arXiv 缂栧彿銆傛牳瀵圭殑鏄瘉鎹摼锛?        姣忔潯甯︽暟瀛楃殑澹版槑鑳戒笉鑳界炕鍥炰竴涓湡瀹炪€佸彲鎵撳紑銆佹暟鍊间竴鑷寸殑鏉ユ簮锛涙悳涓嶅埌涓嶇瓑浜庝笉瀛樺湪銆?      </p>
       <div class="verify-form">
         <input id="verifyArxiv" type="text" spellcheck="false"
-               placeholder="arXiv 编号或链接，例如 2005.11401" />
-        <button id="verifyBtn" class="primary">核对</button>
+               placeholder="arXiv 缂栧彿鎴栭摼鎺ワ紝渚嬪 2005.11401" />
+        <button id="verifyBtn" class="primary">鏍稿</button>
+        <button id="verifyCancel" class="mini danger" type="button" hidden>鍙栨秷</button>
       </div>
       <textarea id="verifyText" spellcheck="false"
-        placeholder="或者直接粘贴论文正文 / 参考文献列表……（有 DOI 或 arXiv 编号的条目才可能被机器核对）"></textarea>
+        placeholder="鎴栬€呯洿鎺ョ矘璐磋鏂囨鏂?/ 鍙傝€冩枃鐚垪琛ㄢ€︹€︼紙鏈?DOI 鎴?arXiv 缂栧彿鐨勬潯鐩墠鍙兘琚満鍣ㄦ牳瀵癸級"></textarea>
       <p class="verify-status" id="verifyStatus" hidden></p>
       <div class="verify-summary" id="verifySummary" hidden></div>
       <div class="table-scroll" id="verifyTableWrap" hidden>
         <table id="verifyTable">
           <thead>
-            <tr><th>#</th><th>原文摘录</th><th>来源</th><th>判定</th><th>置信度</th><th>依据</th></tr>
+            <tr><th>#</th><th>鍘熸枃鎽樺綍</th><th>鏉ユ簮</th><th>鍒ゅ畾</th><th>缃俊搴?/th><th>渚濇嵁</th></tr>
           </thead>
           <tbody id="verifyBody"></tbody>
         </table>
       </div>
       <div class="verify-actions" id="verifyActions" hidden>
-        <a id="verifyReport" class="dl" href="#" download>下载核对报告（Markdown）</a>
+        <a id="verifyReport" class="dl" href="#" download>涓嬭浇鏍稿鎶ュ憡锛圡arkdown锛?/a>
       </div>
       <div class="verify-high" id="verifyHigh" hidden></div>
     </section>
 
     <section class="stage" id="stage">
-      <!-- 执行步骤（写综述专用） -->
+      <!-- 鎵ц姝ラ锛堝啓缁艰堪涓撶敤锛?-->
       <div class="card stage-card" id="stepsCard" hidden>
         <div class="card-head">
-          <h2>执行步骤</h2>
-          <button class="mini" id="toResults" hidden>查看对比表与结论 →</button>
+          <h2>鎵ц姝ラ</h2>
+          <button class="mini" id="toResults" hidden>鏌ョ湅瀵规瘮琛ㄤ笌缁撹 鈫?/button>
         </div>
         <div class="stage-body">
           <ol class="timeline" id="trace"></ol>
         </div>
       </div>
 
-      <!-- 对比表 + 研究判断（同一张卡），位于步骤卡下方与右侧详情卡同高 -->
+      <!-- 瀵规瘮琛?+ 鐮旂┒鍒ゆ柇锛堝悓涓€寮犲崱锛夛紝浣嶄簬姝ラ鍗′笅鏂逛笌鍙充晶璇︽儏鍗″悓楂?-->
       <div class="card stage-card" id="resultsCard" hidden>
         <div class="card-head">
-          <button class="mini" id="toSteps">← 返回查看执行步骤</button>
-          <h2>对比表与结论 <span class="muted" id="rowCounter">0 篇</span></h2>
+          <button class="mini" id="toSteps">鈫?杩斿洖鏌ョ湅鎵ц姝ラ</button>
+          <h2>瀵规瘮琛ㄤ笌缁撹 <span class="muted" id="rowCounter">0 绡?/span></h2>
         </div>
         <div class="stage-body">
           <div class="table-scroll">
             <table id="table">
               <thead>
                 <tr>
-                  <th>论文</th><th>年份</th><th>方法</th><th>数据集</th><th>指标</th><th>证据</th><th>获取</th>
+                  <th>璁烘枃</th><th>骞翠唤</th><th>鏂规硶</th><th>鏁版嵁闆?/th><th>鎸囨爣</th><th>璇佹嵁</th><th>鑾峰彇</th>
                 </tr>
               </thead>
               <tbody id="tbody"></tbody>
@@ -135,138 +133,137 @@
           </div>
           <p class="conclusion" id="conclusion" hidden></p>
 
-          <!-- 方向选择夹在表与判断中间：读完表，紧接着决定下一步聚焦哪 -->
+          <!-- 鏂瑰悜閫夋嫨澶瑰湪琛ㄤ笌鍒ゆ柇涓棿锛氳瀹岃〃锛岀揣鎺ョ潃鍐冲畾涓嬩竴姝ヨ仛鐒﹀摢 -->
           <section class="followup" id="followup" hidden>
-            <h3>接下来聚焦哪个方向？<span class="muted">也可以自己写一个</span></h3>
+            <h3>鎺ヤ笅鏉ヨ仛鐒﹀摢涓柟鍚戯紵<span class="muted">涔熷彲浠ヨ嚜宸卞啓涓€涓?/span></h3>
             <div class="chips" id="followChips"></div>
             <div class="follow-row">
-              <input id="followInput" type="text" placeholder="或者自己写一个方向，回车继续" />
-              <button id="followBtn" class="ghost-primary">继续</button>
+              <input id="followInput" type="text" placeholder="鎴栬€呰嚜宸卞啓涓€涓柟鍚戯紝鍥炶溅缁х画" />
+              <button id="followBtn" class="ghost-primary">缁х画</button>
             </div>
           </section>
 
           <section class="judge" id="judgeBlock" hidden>
-            <h3 class="judge-title">研究判断 <span class="muted" id="judgeSource"></span></h3>
+            <h3 class="judge-title">鐮旂┒鍒ゆ柇 <span class="muted" id="judgeSource"></span></h3>
             <div class="judge-grid">
               <div class="j-block">
-                <h4><span class="dot ok"></span>共识</h4>
+                <h4><span class="dot ok"></span>鍏辫瘑</h4>
                 <ul id="jConsensus"></ul>
               </div>
               <div class="j-block">
-                <h4><span class="dot warn"></span>分歧</h4>
+                <h4><span class="dot warn"></span>鍒嗘</h4>
                 <ul id="jDivergence"></ul>
               </div>
               <div class="j-block">
-                <h4><span class="dot gap"></span>空白</h4>
+                <h4><span class="dot gap"></span>绌虹櫧</h4>
                 <ul id="jGaps"></ul>
               </div>
             </div>
             <div class="inspire" id="inspireBlock" hidden>
-              <h4>开题灵感 <span class="muted">都落在上面这些论文的空缺上，不是泛泛而谈</span></h4>
+              <h4>寮€棰樼伒鎰?<span class="muted">閮借惤鍦ㄤ笂闈㈣繖浜涜鏂囩殑绌虹己涓婏紝涓嶆槸娉涙硾鑰岃皥</span></h4>
               <ul id="jInspiration"></ul>
             </div>
           </section>
 
-          <!-- 追问：只用手上这一轮的材料回答（原来在旧链路 /api/ask 里） -->
+          <!-- 杩介棶锛氬彧鐢ㄦ墜涓婅繖涓€杞殑鏉愭枡鍥炵瓟锛堝師鏉ュ湪鏃ч摼璺?/api/ask 閲岋級 -->
           <section class="ask-box" id="askBox" hidden>
-            <h3>追问这几篇 <span class="muted">只根据本轮的表与结论回答</span></h3>
+            <h3>杩介棶杩欏嚑绡?<span class="muted">鍙牴鎹湰杞殑琛ㄤ笌缁撹鍥炵瓟</span></h3>
             <div class="ask-row2">
-              <input id="askInput" type="text" spellcheck="false" placeholder="例如：这几篇里谁的评测最不可复现？" />
-              <button id="askBtn" class="mini" type="button">提问</button>
+              <input id="askInput" type="text" spellcheck="false" placeholder="渚嬪锛氳繖鍑犵瘒閲岃皝鐨勮瘎娴嬫渶涓嶅彲澶嶇幇锛? />
+              <button id="askBtn" class="mini" type="button">鎻愰棶</button>
             </div>
             <p class="ask-status" id="askStatus" hidden></p>
             <div class="qa" id="qaList"></div>
           </section>
 
-          <!-- 页脚放在卡内：这样中栏与右栏的卡片底边才对得上 -->
+          <!-- 椤佃剼鏀惧湪鍗″唴锛氳繖鏍蜂腑鏍忎笌鍙虫爮鐨勫崱鐗囧簳杈规墠瀵瑰緱涓?-->
           <footer class="foot" id="foot"></footer>
         </div>
       </div>
 
-      <!-- 找论文结果 -->
+      <!-- 鎵捐鏂囩粨鏋?-->
       <div class="card stage-card find-card" id="findBlock" hidden>
         <div class="card-head">
-          <h2>找到的论文 <span class="muted" id="findCount">0 篇</span><span class="muted" id="findRerank"></span></h2>
+          <h2>鎵惧埌鐨勮鏂?<span class="muted" id="findCount">0 绡?/span><span class="muted" id="findRerank"></span></h2>
         </div>
         <div class="stage-body">
           <p class="verify-status" id="findStatus" hidden></p>
           <p class="hint" id="findNotes" hidden></p>
           <div class="find-filters" id="findFilters" hidden>
-            <label>年份
+            <label>骞翠唤
               <select id="findYear">
-                <option value="0">全部</option>
-                <option value="3">近 3 年</option>
-                <option value="5">近 5 年</option>
-                <option value="10">近 10 年</option>
+                <option value="0">鍏ㄩ儴</option>
+                <option value="3">杩?3 骞?/option>
+                <option value="5">杩?5 骞?/option>
+                <option value="10">杩?10 骞?/option>
               </select>
             </label>
-            <label>排序
+            <label>鎺掑簭
               <select id="findSort">
-                <option value="rel">相关度</option>
-                <option value="auth">权威度（档位+被引+年份）</option>
-                <option value="year">年份（新→旧）</option>
-                <option value="cited">被引（多→少）</option>
+                <option value="rel">鐩稿叧搴?/option>
+                <option value="auth">鏉冨▉搴︼紙妗ｄ綅+琚紩+骞翠唤锛?/option>
+                <option value="year">骞翠唤锛堟柊鈫掓棫锛?/option>
+                <option value="cited">琚紩锛堝鈫掑皯锛?/option>
               </select>
             </label>
             <label class="find-src"><input type="checkbox" data-src="arXiv" checked />arXiv</label>
             <label class="find-src"><input type="checkbox" data-src="OpenAlex" checked />OpenAlex</label>
             <label class="find-src"><input type="checkbox" data-src="Crossref" checked />Crossref</label>
             <label class="find-src"><input type="checkbox" data-src="S2" checked />S2</label>
-            <label class="find-src"><input type="checkbox" data-src="DOAJ" checked />DOAJ（中文 OA）</label>
-            <label class="find-src"><input type="checkbox" id="findHasPdf" />只要可下全文</label>
-            <label class="find-src"><input type="checkbox" id="findTop" />只看 CCF-A</label>
-            <button id="findApply" class="mini">应用筛选</button>
+            <label class="find-src"><input type="checkbox" data-src="DOAJ" checked />DOAJ锛堜腑鏂?OA锛?/label>
+            <label class="find-src"><input type="checkbox" id="findHasPdf" />鍙鍙笅鍏ㄦ枃</label>
+            <label class="find-src"><input type="checkbox" id="findTop" />鍙湅 CCF-A</label>
+            <button id="findApply" class="mini">搴旂敤绛涢€?/button>
           </div>
           <div class="find-list" id="findList"></div>
           <div class="find-foot" id="findFoot" hidden>
-            <span class="muted" id="findSelected">已选 0 篇</span>
-            <button id="seedBtn" class="ghost-primary" disabled>用选中的论文写综述</button>
-            <button id="bibBtn" class="mini" disabled>导出 BibTeX</button>
-            <button id="risBtn" class="mini" disabled>导出 RIS</button>
+            <span class="muted" id="findSelected">宸查€?0 绡?/span>
+            <button id="seedBtn" class="ghost-primary" disabled>鐢ㄩ€変腑鐨勮鏂囧啓缁艰堪</button>
+            <button id="bibBtn" class="mini" disabled>瀵煎嚭 BibTeX</button>
+            <button id="risBtn" class="mini" disabled>瀵煎嚭 RIS</button>
           </div>
         </div>
       </div>
     </section>
   </main>
 
-  <!-- ============================ 右栏：本轮详情（第 n 轮运行 → 指标 / 抽取 / 召回） ============================ -->
+  <!-- ============================ 鍙虫爮锛氭湰杞鎯咃紙绗?n 杞繍琛?鈫?鎸囨爣 / 鎶藉彇 / 鍙洖锛?============================ -->
   <aside class="right" id="rightPane">
     <div class="card run-card">
       <div class="card-head">
-        <h2>本轮详情</h2>
+        <h2>鏈疆璇︽儏</h2>
       </div>
       <div class="runs" id="runs">
-        <p class="runs-empty">还没有运行记录。左边新建会话、跑一轮之后，这里会出现「第 1 轮运行」。</p>
+        <p class="runs-empty">杩樻病鏈夎繍琛岃褰曘€傚乏杈规柊寤轰細璇濄€佽窇涓€杞箣鍚庯紝杩欓噷浼氬嚭鐜般€岀 1 杞繍琛屻€嶃€?/p>
       </div>
       <div class="tip-pop" id="metricTip" hidden></div>
     </div>
   </aside>
 </div>
 
-<!-- 模型设置：两个页签——模型列表（已配置的模型直接选）与 API 配置 -->
+<!-- 妯″瀷璁剧疆锛氫袱涓〉绛锯€斺€旀ā鍨嬪垪琛紙宸查厤缃殑妯″瀷鐩存帴閫夛級涓?API 閰嶇疆 -->
 <dialog id="settingsDialog" class="settings" aria-labelledby="settingsTitle">
   <div class="settings-head">
-    <h2 id="settingsTitle">模型设置</h2>
-    <button class="icon-btn" id="settingsClose" type="button" aria-label="关闭">✕</button>
+    <h2 id="settingsTitle">妯″瀷璁剧疆</h2>
+    <button class="icon-btn" id="settingsClose" type="button" aria-label="鍏抽棴">鉁?/button>
   </div>
 
-  <!-- 未配置 API Key 的提醒就放在这一页里：进设置第一眼看到，点「去配置」直接跳到 API 配置 -->
+  <!-- 鏈厤缃?API Key 鐨勬彁閱掑氨鏀惧湪杩欎竴椤甸噷锛氳繘璁剧疆绗竴鐪肩湅鍒帮紝鐐广€屽幓閰嶇疆銆嶇洿鎺ヨ烦鍒?API 閰嶇疆 -->
   <div class="settings-banner" id="settingsBanner" hidden>
     <span class="settings-banner-text" id="settingsBannerText"></span>
-    <button class="mini" id="settingsBannerGo" type="button">去配置</button>
+    <button class="mini" id="settingsBannerGo" type="button">鍘婚厤缃?/button>
   </div>
 
   <div class="settings-tabs" role="tablist">
-    <button class="settings-tab active" id="tabModels" data-tab="models" role="tab" aria-selected="true">模型列表</button>
-    <button class="settings-tab" id="tabApi" data-tab="api" role="tab" aria-selected="false">API 配置</button>
+    <button class="settings-tab active" id="tabModels" data-tab="models" role="tab" aria-selected="true">妯″瀷鍒楄〃</button>
+    <button class="settings-tab" id="tabApi" data-tab="api" role="tab" aria-selected="false">API 閰嶇疆</button>
   </div>
 
   <div class="settings-pane" id="paneModels">
-    <p class="settings-note">按接入方（一个 API Key 一组）收起；点开是这组下面的模型，点模型即切换。</p>
+    <p class="settings-note">鎸夋帴鍏ユ柟锛堜竴涓?API Key 涓€缁勶級鏀惰捣锛涚偣寮€鏄繖缁勪笅闈㈢殑妯″瀷锛岀偣妯″瀷鍗冲垏鎹€?/p>
     <div class="model-list" id="modelList"></div>
     <p class="settings-empty" id="modelEmpty" hidden>
-      还没有接入任何模型。请到「API 配置」填一个 key 并保存——保存后这里会出现一组以接入方命名的模型。
-    </p>
+      杩樻病鏈夋帴鍏ヤ换浣曟ā鍨嬨€傝鍒般€孉PI 閰嶇疆銆嶅～涓€涓?key 骞朵繚瀛樷€斺€斾繚瀛樺悗杩欓噷浼氬嚭鐜颁竴缁勪互鎺ュ叆鏂瑰懡鍚嶇殑妯″瀷銆?    </p>
   </div>
 
   <div class="settings-pane" id="paneApi" hidden>
@@ -274,27 +271,27 @@
     <label class="settings-field">
       <span>API Key</span>
       <span class="key-row">
-        <input id="setKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…" />
-        <button class="mini" id="setKeyToggle" type="button">显示</button>
+        <input id="setKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-鈥? />
+        <button class="mini" id="setKeyToggle" type="button">鏄剧ず</button>
       </span>
     </label>
     <label class="settings-field">
-      <span>URL 地址（OpenAI 兼容即可，自建/中转也填这里）</span>
+      <span>URL 鍦板潃锛圤penAI 鍏煎鍗冲彲锛岃嚜寤?涓浆涔熷～杩欓噷锛?/span>
       <input id="setBase" type="url" spellcheck="false" placeholder="https://api.deepseek.com" />
-      <span class="settings-hint">填到版本号那一层即可（如 <code>…/v4</code>）：调用时会<b>自动补上 <code>/chat/completions</code></b>；末尾已经带了的会自动去掉，不会拼成两层。</span>
-      <span class="settings-hint">不用手动填模型：保存后会从这家供应商拉取全部模型并自动选一个，之后可在「模型列表」里换。</span>
+      <span class="settings-hint">濉埌鐗堟湰鍙烽偅涓€灞傚嵆鍙紙濡?<code>鈥?v4</code>锛夛細璋冪敤鏃朵細<b>鑷姩琛ヤ笂 <code>/chat/completions</code></b>锛涙湯灏惧凡缁忓甫浜嗙殑浼氳嚜鍔ㄥ幓鎺夛紝涓嶄細鎷兼垚涓ゅ眰銆?/span>
+      <span class="settings-hint">涓嶇敤鎵嬪姩濉ā鍨嬶細淇濆瓨鍚庝細浠庤繖瀹朵緵搴斿晢鎷夊彇鍏ㄩ儴妯″瀷骞惰嚜鍔ㄩ€変竴涓紝涔嬪悗鍙湪銆屾ā鍨嬪垪琛ㄣ€嶉噷鎹€?/span>
     </label>
     <p class="settings-status" id="setStatus" hidden></p>
-    <p class="settings-flow">推荐顺序：先点「测试连接」确认这组配置能用，再点「保存」启用。测试本身不保存任何东西。</p>
+    <p class="settings-flow">鎺ㄨ崘椤哄簭锛氬厛鐐广€屾祴璇曡繛鎺ャ€嶇‘璁よ繖缁勯厤缃兘鐢紝鍐嶇偣銆屼繚瀛樸€嶅惎鐢ㄣ€傛祴璇曟湰韬笉淇濆瓨浠讳綍涓滆タ銆?/p>
     <div class="settings-foot">
-      <button class="mini" id="setTest" type="button">测试连接</button>
-      <button class="primary mini" id="setSave" type="button">保存并启用</button>
-      <button class="mini danger" id="setClear" type="button" hidden>清除 Key</button>
+      <button class="mini" id="setTest" type="button">娴嬭瘯杩炴帴</button>
+      <button class="primary mini" id="setSave" type="button">淇濆瓨骞跺惎鐢?/button>
+      <button class="mini danger" id="setClear" type="button" hidden>娓呴櫎 Key</button>
     </div>
-    <p class="settings-fine">Key 只写进本机 <code>.env</code>，页面上只显示头尾；除这个 API 地址外不会发往任何地方。</p>
+    <p class="settings-fine">Key 鍙啓杩涙湰鏈?<code>.env</code>锛岄〉闈笂鍙樉绀哄ご灏撅紱闄よ繖涓?API 鍦板潃澶栦笉浼氬彂寰€浠讳綍鍦版柟銆?/p>
   </div>
 </dialog>
 
-<script src="/web/app.js?v=24"></script>
+<script src="/web/app.js?v=25"></script>
 </body>
 </html>

@@ -83,8 +83,23 @@ key 用引文编号（"12" 表示 [12]）；解析不出的字段留空字符串
 def start(*, kind: str, payload: dict, mock: bool = False) -> str:
     job_id = datetime.now().strftime("%Y%m%d-%H%M%S") + "-v" + uuid.uuid4().hex[:4]
     JOBS[job_id] = {"status": "running", "step": "排队", "report": None, "error": ""}
-    asyncio.create_task(_run(job_id, kind, payload, mock))
+    # 任务引用必须留着：asyncio 只保留弱引用，不存的话任务可能在 await 点被 GC 掉，
+    # 前端就会永远停在 running（官方文档明示的风险）。顺带也就有了取消能力。
+    JOBS[job_id]["task"] = asyncio.create_task(_run(job_id, kind, payload, mock))
     return job_id
+
+
+def cancel(job_id: str) -> bool:
+    """取消一个还在跑的核对任务。已结束/不存在返回 False。"""
+    job = JOBS.get(job_id)
+    if not job or job["status"] != "running":
+        return False
+    task = job.get("task")
+    if task is None or task.done():
+        return False
+    task.cancel()
+    job["status"], job["step"] = "cancelled", "已取消"
+    return True
 
 
 def get(job_id: str) -> dict:
@@ -108,6 +123,9 @@ async def _run(job_id: str, kind: str, payload: dict, mock: bool) -> None:
         )
         (VERIFY_DIR / f"{job_id}.md").write_text(report_md(report), encoding="utf-8")
         job["status"], job["step"] = "done", "完成"
+    except asyncio.CancelledError:
+        job["status"], job["step"] = "cancelled", "已取消"
+        raise
     except Exception as exc:  # noqa: BLE001 - 失败必须给用户一句人话
         job["status"] = "error"
         job["error"] = f"{type(exc).__name__}: {exc}"
@@ -135,15 +153,20 @@ async def _verify(job_id: str, kind: str, payload: dict, mock: bool, job: dict) 
     job["step"] = "解析参考文献"
     refs = await _parse_refs(title, text, mock, log)
 
+    # 逐条核对是互相独立的（同一条声明不看别的声明），所以真正并行：
+    # 以前是 for 里 await，信号量一次都没同时握住过 2 个，纯粹是写给自己看的。
     sem = asyncio.Semaphore(4)
     src_cache: dict[str, str | None] = {}
-    checks: list[ClaimCheck] = []
 
-    for i, (rec, pick) in enumerate(picks, start=1):
-        job["step"] = f"核对第 {i}/{len(picks)} 条"
-        claim, kind, ref = _build_claim(rec, pick)
+    async def one(i: int, rec: dict, pick: dict) -> ClaimCheck:
+        claim, ckind, ref = _build_claim(rec, pick)
         async with sem:
-            checks.append(await _verify_claim(claim, kind, ref, refs, mock, log, src_cache))
+            return await _verify_claim(claim, ckind, ref, refs, mock, log, src_cache)
+
+    job["step"] = f"核对 {len(picks)} 条声明（并发 4）"
+    checks = list(await asyncio.gather(
+        *[one(i, rec, pick) for i, (rec, pick) in enumerate(picks, start=1)]
+    ))
 
     counts = dict(Counter(c.verdict.value for c in checks))
     report = VerifyReport(

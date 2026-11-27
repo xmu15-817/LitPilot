@@ -7,16 +7,17 @@ Served by the running app at ``/download/litpilot.zip``, which is the「安装�
 button on the start screen. The rule is single: *项目要靠它才能起来，它才在包里。*
 
 What goes in:
-    * every module the app imports — root ``*.py`` (``server.py`` excepted)
+    * every module the app imports — root ``*.py``
     * ``tools/``   the six tools; ``tools/papercheck`` is imported by verifier.py
     * ``web/``     the UI that app.py serves
     * ``scripts/`` launcher + diagnostics (``run_dev.py`` is what start.bat runs)
+    * ``tests/``   README tells people to run them, so they have to be in the box
     * the files a user double-clicks: start.bat / check.bat / 打开配置.bat
     * requirements.txt / .env.example / README.md
     * deployment configs: Dockerfile / .dockerignore / fly.toml / render.yaml
 
 What stays out:
-    * ``docs/`` ``evals/`` ``tests/`` — paperwork and evidence, not runtime
+    * ``docs/`` ``evals/`` — paperwork and evidence, not runtime
     * release tooling — publish_github / hf_space_export / push_* / probe_judgement
     * eval runners (``tools/run_eval.py`` ``tools/run_find_eval.py``) — they need
       ``evals/``, which is not shipped
@@ -42,9 +43,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 DIST = ROOT / "dist"
 
-# 只要"跑起来要用"的目录。docs/ 是文档、evals/ 是评测数据、tests/ 是自测——
-# 它们都不参与运行，所以不在名单里。
-INCLUDE_DIRS = ["tools", "web", "scripts"]
+# 只要"跑起来要用"的目录。docs/ 是文档、evals/ 是评测数据——它们不参与运行；
+# tests/ 参与：README 让人收到包后跑一遍自测，包里没有就自相矛盾。
+INCLUDE_DIRS = ["tools", "web", "scripts", "tests"]
 INCLUDE_FILES = [
     "README.md", ".env.example", ".gitignore", "requirements.txt",
     # .bat 必须进包：收到包的人第一步是双击 start.bat，包里没有它，说明文档就等于没写。
