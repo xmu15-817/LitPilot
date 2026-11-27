@@ -65,6 +65,8 @@ const state = {
   findSources: new Set(["arXiv", "OpenAlex", "Crossref", "S2", "DOAJ"]), findCites: {},
 
   gateQueries: [], gateTimer: null,
+  // 每一步的首/末事件时间，用来在步骤名后显示用时
+  stepTimes: {}, stepClock: null,
   // 追问：按 run_id 存问答对，切换会话/轮次不会串
   asks: new Map(), resultRunId: null,
   verifyJobId: null,
@@ -783,11 +785,14 @@ async function startRun(topic, seeds) {
   const btn = $("runBtn");
   btn.disabled = true;
   btn.textContent = seeds && seeds.length ? "精读中…" : "运行中…";
+  state.stepTimes = {};
+  stopStepClock();
   $("cancelBtn").hidden = false;
   $("streamState").hidden = true;
   resetStage();
   showView("steps");
   state.runLive = true;
+  startStepClock();
 
   if (seeds && seeds.length) {
     pushEvent({ node: "planner", status: "info", ts: new Date().toISOString(),
@@ -892,6 +897,7 @@ async function loadResult(runId) {
 
 function finish() {
   state.runLive = false;
+  stopStepClock();
   markStep();
   const btn = $("runBtn");
   btn.disabled = false;
@@ -903,6 +909,8 @@ function finish() {
 
 function resetStage() {
   closeGate();
+  stopStepClock();
+  state.stepTimes = {};
   renderStepGroups();
   $("traceEmpty").hidden = false;
   $("tbody").innerHTML = "";
@@ -929,6 +937,13 @@ function pushEvent(ev) {
   let step = STEP_OF[node] || state.step || 1;
   if (step < state.step) step = state.step;   // Critic 会回跑前几步，别把同一阶段拆成两组
   $("traceEmpty").hidden = true;
+
+  // 记这一步的首/末事件时间：用来在步骤名后面显示"已用 x 秒 / 用时 x 秒"。
+  // 跑的时候用收到的时间（毫秒精度）；回放旧 trace 才退回事件里的 ts（只到秒）。
+  const at = state.runLive ? Date.now() : (Date.parse(ev.ts || "") || Date.now());
+  const rec = state.stepTimes[step] || (state.stepTimes[step] = { first: at, last: at });
+  rec.first = Math.min(rec.first, at);
+  rec.last = Math.max(rec.last, at);
 
   if (ev.ungrouped) { list.appendChild(eventLi(ev, node)); return; }
   if (!list.querySelector(".step-group")) renderStepGroups();
@@ -978,6 +993,7 @@ function renderStepGroups() {
       <button class="sg-head" type="button" aria-expanded="false">
         <span class="n">${n}</span>
         <span class="sg-name">${STEP_NAME[n]}</span>
+        <span class="sg-time"></span>
         <span class="sg-state">未开始</span>
         <span class="sg-chev">▶</span>
       </button>
@@ -994,12 +1010,50 @@ function groupIsOpen(g) {
   return !!state.opened[Number(g.dataset.step)];
 }
 
+function fmtSecs(secs, precise) {
+  const s = Math.max(0, secs);
+  if (s < 60) {
+    // 已完成的短步骤显示一位小数，否则快的一步全是"0 秒"，看着像没计时
+    if (precise && s < 10) return `${s.toFixed(1)} 秒`;
+    return `${Math.round(s)} 秒`;
+  }
+  const m = Math.floor(s / 60);
+  return `${m} 分 ${Math.round(s % 60)} 秒`;
+}
+
+/* 步骤名后面的用时：跑着写"执行中，已用"，跑完写"已完成，用时"。
+   没开始的步骤不写——写「0 秒」会让人以为它瞬间跑完了。 */
+function updateStepTime(g) {
+  const n = Number(g.dataset.step);
+  const rec = state.stepTimes[n];
+  const el = g.querySelector(".sg-time");
+  if (!el) return;
+  if (!rec) { el.textContent = ""; return; }
+  const running = g.classList.contains("active");
+  const done = g.classList.contains("done");
+  if (!running && !done) { el.textContent = ""; return; }
+  let end;
+  if (running) {
+    end = Date.now();                       // 跑着：按墙上时钟走
+  } else {
+    // 跑完：用它之后那一步的第一条事件当边界——否则本步最后一条事件到下一步开始
+    // 之间的消耗（比如等工具返回）会被算丢，看起来像 "0 秒"
+    const next = state.stepTimes[n + 1];
+    end = next ? next.first : rec.last;
+  }
+  const secs = Math.max(0, (end - rec.first) / 1000);
+  el.textContent = running
+    ? `（执行中，已用 ${fmtSecs(secs, false)}）`
+    : `（已完成，用时 ${fmtSecs(secs, true)}）`;
+}
+
 function refreshGroup(g) {
   const evs = g.querySelectorAll(".ev");
   const open = groupIsOpen(g);
   g.classList.toggle("open", open);
   g.querySelector(".sg-head").setAttribute("aria-expanded", String(open));
   g.querySelector(".sg-state").textContent = evs.length ? `${evs.length} 条` : "未开始";
+  updateStepTime(g);
 }
 
 function markStep() {
@@ -1009,7 +1063,21 @@ function markStep() {
     g.classList.toggle("active", reached && state.runLive && n === state.step);
     g.classList.toggle("done", reached && !(state.runLive && n === state.step));
     g.classList.toggle("pending", !reached);
+    refreshGroup(g);
   });
+}
+
+/* 跑着的时候每秒把"已用 x 秒"往上走一格 */
+function startStepClock() {
+  stopStepClock();
+  state.stepClock = setInterval(() => {
+    const g = document.querySelector("#trace .step-group.active");
+    if (g) updateStepTime(g);
+  }, 1000);
+}
+
+function stopStepClock() {
+  if (state.stepClock) { clearInterval(state.stepClock); state.stepClock = null; }
 }
 
 function claimHtml(c) {
