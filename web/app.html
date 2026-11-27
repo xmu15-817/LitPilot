@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>LitPilot · 工作台</title>
-<link rel="stylesheet" href="/web/style.css?v=15" />
+<link rel="stylesheet" href="/web/style.css?v=17" />
 </head>
 <body>
 <div class="workspace">
@@ -270,6 +270,7 @@
     <label class="settings-field">
       <span>API 地址（OpenAI 兼容即可，自建/中转也填这里）</span>
       <input id="setBase" type="url" spellcheck="false" placeholder="https://api.deepseek.com" />
+      <span class="settings-hint">填到版本号那一层即可（如 <code>…/v4</code>）：调用时会<b>自动补上 <code>/chat/completions</code></b>；末尾已经带了的会自动去掉，不会拼成两层。</span>
     </label>
     <label class="settings-field">
       <span>模型</span>
@@ -285,6 +286,6 @@
   </div>
 </dialog>
 
-<script src="/web/app.js?v=15"></script>
+<script src="/web/app.js?v=17"></script>
 </body>
 </html>

@@ -238,46 +238,52 @@ async def list_models() -> list[str]:
     return ids
 
 
-async def probe() -> dict:
-    """用最小代价确认当前配置真的能拿到回复：「测试连接」按钮背后就是它。
+async def probe(*, api_key: str | None = None, base_url: str | None = None,
+                model: str | None = None) -> dict:
+    """用最小代价确认这组配置真的能拿到回复：「测试连接」按钮背后就是它。
+
+    可以传**表单里还没保存的值**——用户刚粘完 key 就点测试是常态，此时进程里的配置
+    还是空的；测"已保存的配置"只会得到一句"还没有可用的 key"，等于白点。
 
     只发 1 个 token 的 ping，不写 JSON 约束——这里要判的是"这个 key 能不能用"，
     模型会不会输出 JSON 是另一回事，混在一起会把 401 误报成格式错误。
     错误按 401/402/429 分开说，因为用户要做的事完全不同（换 key / 充钱 / 等一会）。
     """
-    if not config.llm_ready():
-        raise LLMError("还没有可用的 key")
-    target = targets()[0]
+    key = (api_key or config.DEEPSEEK_API_KEY or "").strip()
+    base = config.normalize_base_url(base_url or config.DEEPSEEK_BASE_URL)
+    name = (model or config.DEEPSEEK_MODEL or "").strip()
+    if not key:
+        raise LLMError("还没有填写 API Key")
+    if not name:
+        raise LLMError("还没有填写模型名")
+
     payload = {
-        "model": target["model"],
+        "model": name,
         "messages": [{"role": "user", "content": "ping"}],
         "max_tokens": 1,
         "temperature": 0,
         "stream": False,
     }
-    headers = {
-        "Authorization": f"Bearer {target['api_key']}",
-        "Content-Type": "application/json",
-    }
+    headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
     started = time.perf_counter()
     try:
         async with httpx.AsyncClient(timeout=config.LLM_TIMEOUT_S) as client:
-            r = await client.post(
-                f"{target['base_url']}/chat/completions", json=payload, headers=headers
-            )
+            r = await client.post(f"{base}/chat/completions", json=payload, headers=headers)
     except Exception as exc:  # noqa: BLE001
-        raise LLMError(f"连不上 {target['base_url']}：{type(exc).__name__}: {exc}") from exc
+        raise LLMError(f"连不上 {base}：{type(exc).__name__}: {exc}") from exc
 
     if r.status_code == 401:
         raise LLMError("key 无效或已过期（HTTP 401）")
     if r.status_code == 402:
         raise LLMError("账户余额不足（HTTP 402）")
+    if r.status_code == 404:
+        raise LLMError(f"地址不对（HTTP 404）：{base}/chat/completions 不存在，检查是不是填到了版本号那一层")
     if r.status_code == 429:
         raise LLMError("被限流了（HTTP 429），过一会儿再试")
     if r.status_code >= 400:
-        raise LLMError(f"HTTP {r.status_code}: {r.text[:160]}")
+        raise LLMError(f"HTTP {r.status_code}: {r.text[:200]}")
     return {
-        "model": target["model"],
-        "base_url": target["base_url"],
+        "model": name,
+        "base_url": base,
         "latency_ms": int((time.perf_counter() - started) * 1000),
     }

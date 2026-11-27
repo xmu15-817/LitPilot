@@ -1522,14 +1522,23 @@ async function saveSettings() {
 }
 
 async function testSettings() {
+  // 测的是**表单里这组值**（没填的项由后端回落到已保存配置）：刚粘完 key 就能测，
+  // 不用先保存。这一步不落盘，所以成功后还要点「保存」。
+  const key = $("setKey").value.trim();
+  const body = { base_url: $("setBase").value.trim(), model: $("setModel").value.trim() };
+  if (key) body.api_key = key;
   $("setTest").disabled = true;
-  settingsStatus("正在测试连接……（用 1 个 token 的 ping）");
+  settingsStatus("正在测试连接……（用 1 个 token 的 ping 测表单里这组配置）");
   try {
-    const r = await fetch("/api/settings/test", { method: "POST" });
+    const r = await fetch("/api/settings/test", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
     const d = await r.json();
     if (!r.ok) settingsStatus(d.detail || `HTTP ${r.status}`, true);
-    else if (d.ok) settingsStatus(`连通正常 · ${d.model} · ${d.latency_ms} ms`, false);
-    else settingsStatus(`连不通：${d.message}`, true);
+    else if (d.ok) {
+      settingsStatus(`连通正常 · ${d.model} · ${d.latency_ms} ms${key ? "（还没保存，点「保存」生效）" : ""}`, false);
+    } else settingsStatus(`连不通：${d.message}`, true);
   } catch (e) {
     settingsStatus(`测试失败：${e.message}`, true);
   } finally {

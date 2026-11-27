@@ -154,6 +154,20 @@ def llm_settings() -> dict:
     }
 
 
+def normalize_base_url(url: str) -> str:
+    """把用户粘进来的 API 地址收敛成"base_url"，不带具体接口路径。
+
+    大家习惯把整条 endpoint 粘进来（`.../v4/chat/completions`），而代码里还会再拼
+    `/chat/completions`，拼两次就是 404。这里把常见后缀去掉，只留到版本号那一层。
+    """
+    u = (url or "").strip().rstrip("/")
+    for suffix in ("/chat/completions", "/completions", "/chat"):
+        if u.endswith(suffix):
+            u = u[: -len(suffix)].rstrip("/")
+            break
+    return u
+
+
 def apply_llm_settings(*, api_key: str | None = None, base_url: str | None = None,
                        model: str | None = None) -> None:
     """热更新模型配置：改完立刻生效，不用重启进程。
@@ -165,7 +179,7 @@ def apply_llm_settings(*, api_key: str | None = None, base_url: str | None = Non
         DEEPSEEK_API_KEY = _clean_key(api_key)
         os.environ["DEEPSEEK_API_KEY"] = DEEPSEEK_API_KEY
     if base_url:
-        DEEPSEEK_BASE_URL = base_url.strip().rstrip("/")
+        DEEPSEEK_BASE_URL = normalize_base_url(base_url)
         os.environ["DEEPSEEK_BASE_URL"] = DEEPSEEK_BASE_URL
     if model:
         DEEPSEEK_MODEL = model.strip()

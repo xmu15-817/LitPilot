@@ -232,6 +232,14 @@ class SettingsRequest(BaseModel):
     clear_key: bool = False
 
 
+class TestRequest(BaseModel):
+    """「测试连接」可以直接带上表单里还没保存的值。字段空着就用已保存的。"""
+
+    api_key: str | None = None
+    base_url: str | None = None
+    model: str | None = None
+
+
 def _is_local(request: Request) -> bool:
     host = (request.client.host if request.client else "") or ""
     return host in ("127.0.0.1", "::1")
@@ -281,7 +289,9 @@ async def save_settings(req: SettingsRequest, request: Request) -> dict:
         updates["DEEPSEEK_API_KEY"] = key
         clean["api_key"] = key
     if req.base_url is not None:
-        base = req.base_url.strip().rstrip("/")
+        # 用户常把整条 endpoint 粘进来；这里收敛成 base_url，否则调用时会拼成
+        # .../chat/completions/chat/completions
+        base = config.normalize_base_url(req.base_url)
         if base:
             if not base.startswith(("http://", "https://")):
                 raise HTTPException(status_code=400, detail="API 地址必须以 http:// 或 https:// 开头")
@@ -330,12 +340,20 @@ async def models() -> dict:
 
 
 @app.post("/api/settings/test")
-async def test_settings(request: Request) -> dict:
-    """「测试连接」：用 1 个 token 的 ping 验证 key / 地址 / 模型能不能用。"""
+async def test_settings(request: Request, req: TestRequest | None = None) -> dict:
+    """「测试连接」：用 1 个 token 的 ping 验证 key / 地址 / 模型能不能用。
+
+    拿表单里的值测（没填的项回落到已保存配置），所以"刚粘完 key 就点测试"也能用；
+    这一步不落盘——想生效还得点「保存」。
+    """
     if not _settings_writable(request):
         raise HTTPException(status_code=403, detail="公网部署下只允许在本机测试连接。")
     try:
-        return {"ok": True, **await llm.probe()}
+        return {"ok": True, **await llm.probe(
+            api_key=(req.api_key if req else None),
+            base_url=(req.base_url if req else None),
+            model=(req.model if req else None),
+        )}
     except llm.LLMError as exc:
         return {"ok": False, "message": str(exc)}
 

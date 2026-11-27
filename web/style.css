@@ -627,6 +627,12 @@ dialog.settings::backdrop { background: rgba(24, 28, 34, .38); }
   padding: 9px 11px; outline: none;
 }
 .settings-field input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(26,95,208,.1); }
+.settings-hint { display: block; margin-top: 5px; font-size: 11px; line-height: 1.7; color: var(--faint); }
+.settings-hint b { color: var(--muted); font-weight: 600; }
+.settings-hint code {
+  font-family: var(--mono); font-size: 10.5px;
+  background: var(--line-soft); border-radius: 3px; padding: 0 3px;
+}
 .key-row { display: flex; gap: 8px; }
 .key-row input { flex: 1; min-width: 0; }
 .key-row .mini { margin: 0; flex: none; }

@@ -457,6 +457,20 @@ class Settings(unittest.TestCase):
         self.assertEqual(config._clean_key("sk-在这里填你的key"), "")
         self.assertEqual(config._clean_key("  sk-real-key  "), "sk-real-key")
 
+    def test_base_url_normalized_to_version_level(self):
+        """用户粘整条 endpoint 是常态：不收敛就会拼成 .../chat/completions/chat/completions。"""
+        import config
+
+        for raw in (
+            "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+            "https://open.bigmodel.cn/api/paas/v4/chat/completions/",
+            "https://open.bigmodel.cn/api/paas/v4/",
+            " https://open.bigmodel.cn/api/paas/v4 ",
+        ):
+            self.assertEqual(config.normalize_base_url(raw), "https://open.bigmodel.cn/api/paas/v4")
+        # 已经是 base_url 的不该被改动
+        self.assertEqual(config.normalize_base_url("https://api.deepseek.com"), "https://api.deepseek.com")
+
     def test_public_deployment_only_lets_loopback_write(self):
         from starlette.requests import Request
 
