@@ -45,19 +45,25 @@ body {
 .workspace {
   height: 100vh;
   display: grid;
-  grid-template-columns: 252px minmax(0, 1fr) 328px;
+  grid-template-columns: 264px minmax(0, 1fr) 328px;
   gap: 14px;
   padding: 12px 12px 12px 10px;
 }
 
 .sidebar {
   min-height: 0;
-  display: flex; flex-direction: column; gap: 14px;
-  overflow-y: auto;             /* 内容超出时左栏自己滚，不带动右边 */
+  display: flex; flex-direction: column;
+  overflow: hidden;             /* 只有中间那段滚，底部工具条钉死 */
   padding-right: 4px;
 }
-.sidebar::-webkit-scrollbar { width: 8px; }
-.sidebar::-webkit-scrollbar-thumb { background: #ddd8cf; border-radius: 4px; }
+/* 品牌 + 模块列表一起滚（会话多了不该把「模型设置」挤走） */
+.side-scroll {
+  flex: 1; min-height: 0;
+  display: flex; flex-direction: column; gap: 14px;
+  overflow-y: auto; padding-right: 2px; padding-bottom: 4px;
+}
+.side-scroll::-webkit-scrollbar { width: 8px; }
+.side-scroll::-webkit-scrollbar-thumb { background: #ddd8cf; border-radius: 4px; }
 
 .center { min-height: 0; display: flex; flex-direction: column; gap: 12px; }
 .right { min-height: 0; display: flex; }
@@ -126,12 +132,23 @@ body {
 .session-new:hover { background: var(--accent-soft); border-color: #c9d8f2; }
 .sessions-empty { margin: 3px 8px; font-size: 11.5px; color: var(--faint); }
 
-/* ---------- 侧栏底部：模型设置 + 状态 ---------- */
+/* ---------- 侧栏底部：模型设置 + 状态（钉在左栏底栏，不随会话列表滚动） ---------- */
+/* 两者必须并排一行：nowrap 禁掉换行，状态标用省略号兜住过长的模型名 */
 .side-bottom {
-  margin-top: auto; padding-top: 10px;
+  flex: none;
+  margin-top: 8px; padding-top: 10px;
   border-top: 1px solid var(--line);
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  display: flex; align-items: center; gap: 6px; flex-wrap: nowrap;
+  background: var(--bg);        /* 盖住滚动内容的边缘，视觉上是独立一条 */
 }
+.settings-btn { flex: none; }
+.side-bottom .pill {
+  flex: 1; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  text-align: center;
+}
+.pill[role="button"] { cursor: pointer; }
+.pill[role="button"]:hover { border-color: #cfcac1; color: var(--text); }
 .settings-btn {
   display: inline-flex; align-items: center; gap: 6px; flex: none;
   padding: 5px 9px; border: 1px solid var(--line); border-radius: 8px;
@@ -569,6 +586,17 @@ dialog.settings {
 dialog.settings::backdrop { background: rgba(24, 28, 34, .38); }
 .settings-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 6px; }
 .settings-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
+/* 提醒条与设置同页：未配置时黄色、配好后绿色，按钮只在需要动作时出现 */
+.settings-banner {
+  display: flex; align-items: center; gap: 8px;
+  margin: 4px 16px 10px; padding: 9px 11px;
+  border: 1px solid #eeddbf; border-radius: 8px;
+  background: var(--c-bg); color: var(--c);
+  font-size: 12px; line-height: 1.6;
+}
+.settings-banner.ok { border-color: #cfe6da; background: var(--a-bg); color: var(--a); }
+.settings-banner-text { flex: 1; min-width: 0; }
+.settings-banner .mini { margin: 0; flex: none; color: inherit; border-color: currentColor; }
 .settings-tabs { display: flex; gap: 2px; padding: 0 16px; margin-bottom: 10px; border-bottom: 1px solid var(--line-soft); }
 .settings-tab {
   border: 0; background: transparent; padding: 7px 10px; margin-bottom: -1px;

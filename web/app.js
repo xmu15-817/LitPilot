@@ -238,12 +238,12 @@ async function refreshHealth() {
     if (h.llm_ready) {
       pill.textContent = `已配置模型 · ${h.model}`;
       pill.className = "pill ok";
-      pill.title = "模型已就绪，可以在「模型设置 → 模型列表」里切换";
     } else {
       pill.textContent = "未配置 API key · 仅离线语料";
       pill.className = "pill warn";
-      pill.title = "点左边的「模型设置」填一个 key";
     }
+    // 状态标和「模型设置」在同一行，放不下时靠省略号收尾，完整信息留在 title 里
+    pill.title = `${pill.textContent} · 点这里打开模型设置`;
     return h;
   } catch {
     $("healthPill").textContent = "服务未连接";
@@ -316,6 +316,12 @@ async function boot() {
   $("settingsClose").onclick = () => $("settingsDialog").close();
   $("tabModels").onclick = () => switchSettingsTab("models");
   $("tabApi").onclick = () => switchSettingsTab("api");
+  $("settingsBannerGo").onclick = () => switchSettingsTab("api");
+  // 底栏那个状态标也能点开设置：未配置时直接落到 API 配置，已配置时看模型列表
+  $("healthPill").onclick = () => openSettings($("healthPill").classList.contains("ok") ? "models" : "api");
+  $("healthPill").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("healthPill").click(); }
+  });
   $("setSave").onclick = saveSettings;
   $("setTest").onclick = testSettings;
   $("setClear").onclick = clearSettings;
@@ -1370,12 +1376,31 @@ function switchSettingsTab(tab) {
   if (tab === "models") loadModels();
 }
 
+/* 提醒条与设置同页：未配置时黄色并给一个「去配置」，配好后变绿显示当前模型 */
+function updateSettingsBanner(s) {
+  const box = $("settingsBanner");
+  const text = $("settingsBannerText");
+  const go = $("settingsBannerGo");
+  if (!s || !s.has_key) {
+    box.hidden = false;
+    box.classList.remove("ok");
+    text.textContent = "还没有配置 API Key，现在只能跑离线语料。填一个 key 并保存后，模型名会自动出现在「模型列表」里。";
+    go.hidden = false;
+    return;
+  }
+  box.hidden = false;
+  box.classList.add("ok");
+  text.textContent = `已配置模型 · ${s.model}${s.key_hint ? `（${s.key_hint}）` : ""}`;
+  go.hidden = true;
+}
+
 async function openSettings(tab) {
   $("setStatus").hidden = true;
   const dlg = $("settingsDialog");
   let s = {};
   try { s = await (await fetch("/api/settings")).json(); } catch { }
   fillSettingsForm(s);
+  updateSettingsBanner(s);
   $("settingsHint").textContent = s.mock_forced
     ? "当前被 LITPILOT_MOCK=1 强制为离线语料模式，填了 key 也不会联网。"
     : "保存后立即生效，不用重启程序。Key 只写进本机 .env，页面上只显示头尾。";
@@ -1442,6 +1467,7 @@ async function pickModel(model) {
     const d = await r.json();
     if (!r.ok) return settingsStatus(d.detail || `HTTP ${r.status}`, true);
     settingsStatus(`已切换到 ${d.model}`, false);
+    updateSettingsBanner(d);
     await refreshHealth();
     loadModels();
   } catch (e) {
@@ -1487,6 +1513,7 @@ async function saveSettings() {
   if (data.llm_ready) $("mockToggle").checked = false;
   await refreshHealth();
   fillSettingsForm(data);
+  updateSettingsBanner(data);
   const msg = data.llm_ready
     ? `已保存，模型就绪 · ${data.model}${data.persisted === false ? "（写不进 .env，重启后会丢）" : ""}`
     : `已保存，但仍然没有可用的 key${data.note ? "：" + data.note : ""}`;
@@ -1522,6 +1549,7 @@ async function clearSettings() {
     $("mockToggle").checked = true;
     await refreshHealth();
     fillSettingsForm(d);
+    updateSettingsBanner(d);
     settingsStatus("已清除 Key，现在只能用离线语料。", false);
     switchSettingsTab("models");
   } catch (e) {

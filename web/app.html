@@ -4,30 +4,33 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>LitPilot · 工作台</title>
-<link rel="stylesheet" href="/web/style.css?v=14" />
+<link rel="stylesheet" href="/web/style.css?v=15" />
 </head>
 <body>
 <div class="workspace">
 
   <!-- ============================ 左栏：品牌 + 三个模块（可展开会话）+ 模型设置 ============================ -->
   <aside class="sidebar">
-    <a class="brand" href="/" title="回到首页">
-      <span class="mark">LP</span>
-      <span class="brand-name">LitPilot</span>
-      <span class="brand-sub">文献综述智能体 · 每条结论都能翻回原文</span>
-    </a>
+    <!-- 只有这一段滚动：会话再多，底部的「模型设置」也钉在原地 -->
+    <div class="side-scroll">
+      <a class="brand" href="/" title="回到首页">
+        <span class="mark">LP</span>
+        <span class="brand-name">LitPilot</span>
+        <span class="brand-sub">文献综述智能体 · 每条结论都能翻回原文</span>
+      </a>
 
-    <!-- 写综述 / 找论文 / 核对论文 各占一行，点开展开该模块的会话列表。
-         会话存在浏览器里，论文与主题互不干扰。 -->
-    <nav class="modules" id="modules" role="tablist" aria-label="功能"></nav>
+      <!-- 写综述 / 找论文 / 核对论文 各占一行，点开展开该模块的会话列表。
+           会话存在浏览器里，论文与主题互不干扰。 -->
+      <nav class="modules" id="modules" role="tablist" aria-label="功能"></nav>
+    </div>
 
     <div class="side-bottom">
       <button class="settings-btn" id="settingsBtn" type="button" title="模型设置（模型列表 / API 配置）">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6h.09A1.7 1.7 0 0 0 10.11 3V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15.14 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.09a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.03z"/></svg>
         <span>模型设置</span>
       </button>
-      <!-- 未配置时是黄色警告；配置好之后变绿并显示当前模型名 -->
-      <span class="pill" id="healthPill">连接中…</span>
+      <!-- 未配置时是黄色警告；配置好之后变绿并显示当前模型名。点它也能打开设置 -->
+      <span class="pill" id="healthPill" role="button" tabindex="0" title="点这里打开模型设置">连接中…</span>
     </div>
   </aside>
 
@@ -235,6 +238,13 @@
     <h2 id="settingsTitle">模型设置</h2>
     <button class="icon-btn" id="settingsClose" type="button" aria-label="关闭">✕</button>
   </div>
+
+  <!-- 未配置 API Key 的提醒就放在这一页里：进设置第一眼看到，点「去配置」直接跳到 API 配置 -->
+  <div class="settings-banner" id="settingsBanner" hidden>
+    <span class="settings-banner-text" id="settingsBannerText"></span>
+    <button class="mini" id="settingsBannerGo" type="button">去配置</button>
+  </div>
+
   <div class="settings-tabs" role="tablist">
     <button class="settings-tab active" id="tabModels" data-tab="models" role="tab" aria-selected="true">模型列表</button>
     <button class="settings-tab" id="tabApi" data-tab="api" role="tab" aria-selected="false">API 配置</button>
@@ -275,6 +285,6 @@
   </div>
 </dialog>
 
-<script src="/web/app.js?v=14"></script>
+<script src="/web/app.js?v=15"></script>
 </body>
 </html>
