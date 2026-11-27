@@ -28,6 +28,7 @@ from pydantic import BaseModel
 from starlette.responses import HTMLResponse, JSONResponse, Response
 
 import config
+import chat
 import executor
 import finder
 import hitl
@@ -847,6 +848,51 @@ async def workbench() -> FileResponse:
 
 
 # ---------------------------------------------------------------- 论文核对
+
+class ChatMessage(BaseModel):
+    role: str
+    content: str
+
+
+class ChatRequest(BaseModel):
+    """在线问 AI 的一次发送：messages 是这段对话，contexts 是勾选的会话。"""
+
+    messages: list[ChatMessage] = []
+    contexts: list[dict] = []
+    model: str = ""
+    effort: str = "medium"
+
+
+@app.post("/api/chat")
+async def chat_ask(req: ChatRequest) -> dict:
+    """在线问 AI：产品说明 + 用户勾选的会话上下文 → 一段中文回答。
+
+    上下文由服务端按 run_id 读真实结果（不是让浏览器把整份 JSON 传上来），
+    所以回答里引用的表格/指标一定和磁盘上那一轮一致。
+    """
+    if not req.messages:
+        raise HTTPException(status_code=400, detail="说点什么再发送")
+    if not config.llm_ready():
+        raise HTTPException(
+            status_code=400,
+            detail="在线问 AI 需要模型：先在「模型设置」里填 API Key；离线语料模式不调用模型。",
+        )
+    context_text, used = chat.build_context(req.contexts)
+    messages = [
+        {"role": (m.role if m.role in ("user", "assistant") else "user"), "content": m.content[:4000]}
+        for m in req.messages[-12:]
+    ]
+    temperature = {"low": 0.2, "medium": 0.5, "high": 0.8}.get(req.effort, 0.5)
+    try:
+        answer = await llm.chat_text(
+            chat.system_prompt(context_text), messages,
+            temperature=temperature, max_tokens=1200 if req.effort == "high" else 900,
+            model=(req.model or None),
+        )
+    except llm.LLMError as exc:
+        raise HTTPException(status_code=502, detail=f"模型没回答上来：{exc}") from exc
+    return {"answer": answer, "used": used}
+
 
 class VerifyRequest(BaseModel):
     arxiv: str | None = None

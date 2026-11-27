@@ -21,13 +21,18 @@ const MODULE_UI = {
   review: { name: "写综述", hint: "一个主题换一张可核对的对比表" },
   find: { name: "找论文", hint: "题名 / 关键词 / 编号，先定下读哪几篇" },
   verify: { name: "核对论文", hint: "论文里的数字能不能翻回来源" },
+  chat: { name: "在线问AI", hint: "问用法、问指标，或让它读你选中的会话" },
 };
 
 const MODULE_ICON = {
   review: '<svg class="module-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10M3 15h6"/></svg>',
   find: '<svg class="module-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>',
   verify: '<svg class="module-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5.5c0 4.4-3 7.6-7 9.5-4-1.9-7-5.1-7-9.5V6l7-3z"/><path d="M9 12l2.2 2.2L15.5 10"/></svg>',
+  chat: '<svg class="module-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-8 8H7l-4 3v-5.2A8 8 0 0 1 3 12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/><path d="M8.5 11h7M8.5 14.5h4"/></svg>',
 };
+
+// 左栏的四种模块，顺序固定（在线问AI 放最后，和市面上的 agent 一致）
+const MODULE_ORDER = ["review", "find", "verify", "chat"];
 
 const STEP_OF = {
   planner: 1, search: 2, memory: 2,
@@ -65,6 +70,8 @@ const state = {
   findSources: new Set(["arXiv", "OpenAlex", "Crossref", "S2", "DOAJ"]), findCites: {},
 
   gateQueries: [], gateTimer: null,
+  // 左栏的临时界面状态（不落盘）：搜索词、批量模式、选中集合、是否展开已归档
+  ui: { q: {}, searching: {}, batch: {}, sel: {}, arch: {} },
   // 每一步的首/末事件时间，用来在步骤名后显示用时
   stepTimes: {}, stepClock: null,
   paused: false,
@@ -79,10 +86,13 @@ function loadSessions() {
     const raw = localStorage.getItem(STORE_KEY);
     if (raw) {
       const data = JSON.parse(raw);
-      return { review: data.review || [], find: data.find || [], verify: data.verify || [] };
+      return {
+        review: data.review || [], find: data.find || [],
+        verify: data.verify || [], chat: data.chat || [],
+      };
     }
   } catch { /* 坏数据就当没有 */ }
-  return { review: [], find: [], verify: [] };
+  return { review: [], find: [], verify: [], chat: [] };
 }
 
 function saveSessions() {
@@ -114,38 +124,221 @@ function createSession(module) {
   if (module === "review") { s.topic = ""; s.runs = []; }
   if (module === "find") { s.query = ""; s.items = []; s.rerank = ""; s.notes = []; }
   if (module === "verify") { s.arxiv = ""; s.text = ""; s.report = null; }
+  if (module === "chat") {
+    s.title = "新对话";
+    s.messages = [];
+    s.attach = [];        // 勾选的其他会话 id，最多 5 个
+    s.chatModel = "";     // 空 = 跟随全局默认模型
+    s.effort = "medium";
+  }
   sessionsOf(module).unshift(s);
   saveSessions();
   return s;
 }
 
 /* ---------- 左栏渲染 ---------- */
+function sessionMatches(s, q) {
+  if (!q) return true;
+  const blob = [s.title, s.topic, s.query, s.arxiv].filter(Boolean).join(" ").toLowerCase();
+  return blob.includes(q.toLowerCase());
+}
+
+function sessionRow(key, s, checked) {
+  const active = state.module === key && s.id === state.sessionId;
+  if (state.ui.batch[key]) {
+    return `<label class="session pick${checked ? " sel" : ""}">
+      <input type="checkbox" data-pick="${s.id}" data-mod="${key}" ${checked ? "checked" : ""} />
+      <span class="session-title">${esc(s.title)}</span>
+    </label>`;
+  }
+  return `<div class="session${active ? " active" : ""}" data-session="${s.id}" data-mod="${key}"
+       role="button" tabindex="0" title="${esc(s.title)}">
+    <span class="session-title">${esc(s.title)}</span>
+    <button class="session-act" type="button" data-rename="${s.id}" data-mod="${key}" title="重命名">✎</button>
+    <button class="session-act" type="button" data-del="${s.id}" data-mod="${key}" title="删除">×</button>
+  </div>`;
+}
+
+function moduleHtml(key) {
+  const meta = MODULE_UI[key];
+  const all = sessionsOf(key);
+  const archived = all.filter((s) => s.archived);
+  const alive = all.filter((s) => !s.archived);
+  const q = (state.ui.q[key] || "").trim();
+  const rows = alive.filter((s) => sessionMatches(s, q));
+  const active = state.module === key;
+  const open = !!state.openModules[key];
+  const batch = !!state.ui.batch[key];
+  const sel = state.ui.sel[key] || new Set();
+  const showArch = !!state.ui.arch[key];
+  return `<section class="module${active ? " active" : ""}${open ? " open" : ""}${batch ? " batch" : ""}" data-module="${key}">
+    <button class="module-head" data-module="${key}" role="tab" aria-selected="${active}">
+      ${MODULE_ICON[key]}
+      <span class="module-name">${meta.name}</span>
+      <span class="module-count">${alive.length ? alive.length + " 个会话" : ""}</span>
+      <span class="chev">▶</span>
+    </button>
+    <div class="sessions" ${open ? "" : "hidden"}>
+      <div class="module-tools">
+        <button class="mtool${state.ui.searching[key] ? " on" : ""}" type="button" data-search="${key}" title="搜索会话名">🔍</button>
+        <button class="mtool${batch ? " on" : ""}" type="button" data-batch="${key}" title="批量操作（归档 / 删除）">☑</button>
+        ${q ? `<span class="mtool-q">“${esc(q)}”</span>` : ""}
+      </div>
+      ${state.ui.searching[key] ? `<input class="session-search" data-q="${key}" value="${esc(q)}" placeholder="按会话名搜索…" />` : ""}
+      ${batch ? `<div class="batch-bar">
+          <span>已选 <b>${sel.size}</b> 个</span>
+          <button class="mini" type="button" data-archive-sel="${key}">归档</button>
+          <button class="mini danger" type="button" data-del-sel="${key}">删除</button>
+          <button class="mini" type="button" data-cancel-batch="${key}">取消</button>
+        </div>` : ""}
+      ${rows.map((s) => sessionRow(key, s, sel.has(s.id))).join("")
+        || `<p class="sessions-empty">${q ? "没有匹配的会话" : "还没有会话，点下面新建。"}</p>`}
+      <button class="session-new" type="button" data-new="${key}">＋ 新建${key === "chat" ? "对话" : "会话"}</button>
+      ${archived.length ? `<button class="archive-toggle" type="button" data-arch="${key}">已归档（${archived.length}）${showArch ? " ▲" : " ▼"}</button>` : ""}
+      ${showArch ? archived.map((s) => `<div class="session archived" data-session="${s.id}" data-mod="${key}">
+          <span class="session-title">${esc(s.title)}</span>
+          <button class="session-act" type="button" data-restore="${s.id}" data-mod="${key}" title="恢复到列表">↩</button>
+          <button class="session-act" type="button" data-del="${s.id}" data-mod="${key}" title="彻底删除">×</button>
+        </div>`).join("") : ""}
+    </div>
+  </section>`;
+}
+
 function renderModules() {
-  const box = $("modules");
-  box.innerHTML = Object.keys(MODULE_UI).map((key) => {
-    const meta = MODULE_UI[key];
-    const list = sessionsOf(key);
-    const active = state.module === key;
-    const open = !!state.openModules[key];
-    const rows = list.map((s) => `
-      <button class="session${active && s.id === state.sessionId ? " active" : ""}" data-session="${s.id}" data-module="${key}" title="${esc(s.title)}">
-        <span class="session-title">${esc(s.title)}</span>
-        <span class="session-del" data-del="${s.id}" data-module="${key}" title="删除这个会话">×</span>
-      </button>`).join("");
-    return `
-      <section class="module${active ? " active" : ""}${open ? " open" : ""}" data-module="${key}">
-        <button class="module-head" data-module="${key}" role="tab" aria-selected="${active}">
-          ${MODULE_ICON[key]}
-          <span class="module-name">${meta.name}</span>
-          <span class="module-count">${list.length ? list.length + " 个会话" : ""}</span>
-          <span class="chev">▶</span>
-        </button>
-        <div class="sessions" ${open ? "" : "hidden"}>
-          ${rows || '<p class="sessions-empty">还没有会话，点下面新建。</p>'}
-          <button class="session-new" data-new="${key}">＋ 新建会话</button>
-        </div>
-      </section>`;
-  }).join("");
+  $("modules").innerHTML = MODULE_ORDER.map((key) => (MODULE_UI[key] ? moduleHtml(key) : "")).join("");
+}
+
+/* 左栏的点击全部走委托：重渲染后不用重新绑定，逻辑也只有一处 */
+async function onModulesClick(e) {
+  const act = e.target.closest("[data-rename],[data-del],[data-restore],[data-search],[data-batch],[data-arch],[data-archive-sel],[data-del-sel],[data-cancel-batch],[data-new]");
+  if (act) {
+    const d = act.dataset;
+    if (d.rename) return renameSession(d.mod, d.rename);
+    if (d.del) return deleteSession(d.mod, d.del);
+    if (d.restore) return restoreSession(d.mod, d.restore);
+    if (d.search) { state.ui.searching[d.search] = !state.ui.searching[d.search]; return renderModules(); }
+    if (d.batch) { toggleBatch(d.batch); return; }
+    if (d.arch) { state.ui.arch[d.arch] = !state.ui.arch[d.arch]; return renderModules(); }
+    if (d.archiveSel) return archiveSelected(d.archiveSel);
+    if (d.delSel) return deleteSelected(d.delSel);
+    if (d.cancelBatch) { toggleBatch(d.cancelBatch); return; }
+    if (d.new) return newSessionFor(d.new);
+  }
+  const row = e.target.closest(".session[data-session]");
+  if (row) openSession(row.dataset.mod, row.dataset.session);
+  const head = e.target.closest(".module-head");
+  if (head) {
+    const key = head.dataset.module;
+    state.openModules[key] = !state.openModules[key];
+    if (state.openModules[key]) setModule(key);
+    renderModules();
+  }
+}
+
+function onModulesChange(e) {
+  const id = e.target.dataset.pick;
+  if (!id) return;
+  const mod = e.target.dataset.mod;
+  const set = state.ui.sel[mod] || (state.ui.sel[mod] = new Set());
+  if (e.target.checked) set.add(id); else set.delete(id);
+  renderModules();
+}
+
+function onModulesInput(e) {
+  const key = e.target.dataset.q;
+  if (!key) return;
+  state.ui.q[key] = e.target.value;
+  renderModules();
+  const el = document.querySelector(`[data-q="${key}"]`);
+  if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+}
+
+function toggleBatch(module) {
+  state.ui.batch[module] = !state.ui.batch[module];
+  state.ui.sel[module] = new Set();
+  renderModules();
+}
+
+function newSessionFor(module) {
+  const s = createSession(module);
+  state.openModules[module] = true;
+  setModule(module);
+  state.sessionId = s.id;
+  applySession();
+  renderModules();
+}
+
+function openSession(module, id) {
+  state.module = module;
+  state.sessionId = id;
+  state.openModules[module] = true;
+  renderModules();
+  applySession();
+}
+
+function renameSession(module, id) {
+  const s = sessionsOf(module).find((x) => x.id === id);
+  if (!s) return;
+  const next = prompt("重命名这个会话：", s.title || "");
+  if (next === null) return;
+  const title = next.trim().slice(0, 60);
+  if (!title) return;
+  s.title = title;
+  if (module === "review" && !s.runs?.length) s.topic = title;
+  saveSessions();
+  renderModules();
+  if (state.module === module && state.sessionId === id) applySession();
+}
+
+function deleteSession(module, id) {
+  const s = sessionsOf(module).find((x) => x.id === id);
+  if (!s) return;
+  if (!confirm(`删除「${s.title || "未命名"}」？记录不会保留。`)) return;
+  state.sessions[module] = sessionsOf(module).filter((x) => x.id !== id);
+  if (state.module === module && state.sessionId === id) {
+    const next = sessionsOf(module)[0];
+    state.sessionId = next ? next.id : "";
+    if (!next) {
+      const fresh = createSession(module);
+      state.sessionId = fresh.id;
+    }
+  }
+  saveSessions();
+  renderModules();
+  if (state.module === module) applySession();
+}
+
+function restoreSession(module, id) {
+  const s = sessionsOf(module).find((x) => x.id === id);
+  if (!s) return;
+  s.archived = false;
+  delete s.archivedAt;
+  saveSessions();
+  renderModules();
+}
+
+function archiveSelected(module) {
+  const sel = state.ui.sel[module] || new Set();
+  if (!sel.size) return;
+  sessionsOf(module).forEach((s) => {
+    if (sel.has(s.id)) { s.archived = true; s.archivedAt = Date.now(); }
+  });
+  saveSessions();
+  toggleBatch(module);
+}
+
+function deleteSelected(module) {
+  const sel = state.ui.sel[module] || new Set();
+  if (!sel.size) return;
+  if (!confirm(`删除选中的 ${sel.size} 个会话？记录不会保留。`)) return;
+  state.sessions[module] = sessionsOf(module).filter((s) => !sel.has(s.id));
+  if (state.module === module && !sessionsOf(module).some((s) => s.id === state.sessionId)) {
+    const next = sessionsOf(module)[0];
+    state.sessionId = next ? next.id : createSession(module).id;
+  }
+  saveSessions();
+  toggleBatch(module);
+  if (state.module === module) applySession();
 }
 
 /* ---------- 阶段区（中栏） ---------- */
@@ -174,7 +367,7 @@ function showView(view) {
 function setModule(module) {
   if (!MODULE_UI[module]) return;
   state.module = module;
-  state.openModules = { review: false, find: false, verify: false };
+  state.openModules = { review: false, find: false, verify: false, chat: false };
   state.openModules[module] = true;
   const list = sessionsOf(module);
   if (!list.length) {
@@ -201,11 +394,18 @@ function selectSession(module, id) {
 function applySession() {
   const s = activeSession();
   const module = state.module;
-  $("askCard").hidden = module === "verify";
-  $("verifyBlock").hidden = module !== "verify";
-  $("rightPane").hidden = module !== "review";
+  const chatting = module === "chat";
+  $("chatPane").hidden = !chatting;
+  $("askCard").hidden = module === "verify" || chatting;
+  $("stage").hidden = chatting;
+  $("verifyBlock").hidden = module !== "verify" || chatting;
+  $("rightPane").hidden = module !== "review" || chatting;
   $("modeHint").hidden = true;
 
+  if (chatting) {
+    renderChat();
+    return;
+  }
   if (module === "review") {
     $("askLabel").textContent = MODE_UI.review.label;
     $("runBtn").textContent = MODE_UI.review.button;
@@ -260,12 +460,183 @@ async function refreshHealth() {
   }
 }
 
+/* ---------- 在线问AI ---------- */
+let chatModelsLoaded = false;
+
+async function loadChatModels() {
+  if (chatModelsLoaded) return;
+  chatModelsLoaded = true;
+  let data = {};
+  try { data = await (await fetch("/api/models")).json(); } catch { return; }
+  const opts = ['<option value="">跟随全局默认</option>'];
+  for (const g of data.groups || []) {
+    for (const m of g.models || []) {
+      opts.push(`<option value="${esc(m)}">${esc(g.label)} · ${esc(m)}</option>`);
+    }
+  }
+  $("chatModel").innerHTML = opts.join("");
+}
+
+function renderChat() {
+  const s = activeSession();
+  if (!s) return;
+  loadChatModels();
+  const log = $("chatLog");
+  const msgs = s.messages || [];
+  log.innerHTML = msgs.length
+    ? msgs.map((m) => `
+      <div class="msg ${m.role}${m.error ? " error" : ""}">
+        <div class="msg-role">${m.role === "user" ? "你" : "LitPilot AI"}</div>
+        <div class="msg-body">${esc(m.content).replace(/\n/g, "<br />")}</div>
+      </div>`).join("")
+    : `<div class="chat-empty">
+        <b>可以这样问：</b><br />
+        · 这个工具怎么用？三个功能区分别做什么？<br />
+        · 引用可核对率（CCR）是怎么算的？<br />
+        · 选中左侧「写综述」的会话后，让它总结那一轮跑出了什么。
+      </div>`;
+  log.scrollTop = log.scrollHeight;
+  $("chatAttach").textContent = `附加上下文（${(s.attach || []).length}/5）`;
+  $("chatModel").value = s.chatModel || "";
+  $("chatEffort").value = s.effort || "medium";
+}
+
+/* 把一个会话压成"服务端能看懂的小卡片"：只传 id 和必要信息，
+   真正的表格/结论由服务端按 run_id 从 data/runs 读，保证和磁盘一致。 */
+function sessionContext(id) {
+  for (const m of ["review", "find", "verify"]) {
+    const s = sessionsOf(m).find((x) => x.id === id);
+    if (!s) continue;
+    if (m === "review") {
+      return {
+        module: "写综述", title: s.title, topic: s.topic,
+        runIds: (s.runs || []).map((r) => r.runId).slice(0, 3),
+      };
+    }
+    if (m === "find") {
+      return {
+        module: "找论文", title: s.title, topic: s.query,
+        note: (s.items || []).slice(0, 6).map((i) => i.title).join("；") || "还没有检索结果",
+      };
+    }
+    const rep = s.report;
+    return {
+      module: "核对论文", title: s.title, topic: s.arxiv || "粘贴正文",
+      note: s.arxiv ? `arXiv:${s.arxiv}` : "",
+      report: rep ? {
+        verdicts: rep.counts || {},
+        claims: (rep.claims || []).slice(0, 6).map((c) => ({
+          verdict: c.verdict, quote: String(c.quote || "").slice(0, 80),
+        })),
+      } : null,
+    };
+  }
+  return null;
+}
+
+async function sendChat() {
+  const s = activeSession();
+  if (!s) return;
+  const text = $("chatInput").value.trim();
+  if (!text) { $("chatInput").focus(); return; }
+  s.messages = s.messages || [];
+  s.messages.push({ role: "user", content: text, at: Date.now() });
+  if ((s.messages.length === 1 || !s.title || s.title === "新对话") && text.length <= 30) {
+    s.title = text;
+  }
+  $("chatInput").value = "";
+  saveSessions();
+  renderModules();
+  renderChat();
+
+  const btn = $("chatSend");
+  btn.disabled = true;
+  btn.textContent = "思考中…";
+  const contexts = (s.attach || []).map(sessionContext).filter(Boolean);
+  try {
+    const r = await fetch("/api/chat", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messages: s.messages.map((m) => ({ role: m.role, content: m.content })),
+        contexts, model: s.chatModel || "", effort: s.effort || "medium",
+      }),
+    });
+    const d = await r.json().catch(() => ({}));
+    s.messages.push({
+      role: "assistant",
+      content: r.ok ? d.answer : (d.detail || `HTTP ${r.status}`),
+      at: Date.now(),
+      error: !r.ok,
+    });
+  } catch (e) {
+    s.messages.push({ role: "assistant", content: `发送失败：${e.message}`, error: true });
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "发送";
+    saveSessions();
+    renderChat();
+  }
+}
+
+function openAttach() {
+  const s = activeSession();
+  if (!s) return;
+  const chosen = new Set(s.attach || []);
+  const rows = [];
+  for (const m of ["review", "find", "verify"]) {
+    for (const x of sessionsOf(m)) {
+      if (x.archived) continue;
+      const done = m === "review" ? (x.runs || []).length : (m === "find" ? (x.items || []).length : !!x.report);
+      rows.push(`<label class="attach-row${done ? "" : " empty"}">
+        <input type="checkbox" data-att="${x.id}" ${chosen.has(x.id) ? "checked" : ""} ${done ? "" : "disabled"} />
+        <span class="attach-mod">${MODULE_UI[m].name}</span>
+        <span class="attach-title">${esc(x.title || "未命名")}${done ? "" : "（还没有结果）"}</span>
+      </label>`);
+    }
+  }
+  $("attachList").innerHTML = rows.join("") || '<p class="hint">还没有可附加的会话。</p>';
+  $("attachDialog").showModal();
+}
+
+function saveAttach() {
+  const s = activeSession();
+  if (!s) return;
+  const picked = [...$("attachList").querySelectorAll("input[data-att]:checked")].map((i) => i.dataset.att);
+  if (picked.length > 5) { alert("最多选 5 个会话。"); return; }
+  s.attach = picked;
+  saveSessions();
+  $("attachDialog").close();
+  renderChat();
+}
+
 async function boot() {
   state.sessions = loadSessions();
   state.openModules = { review: true };
 
   const h = await refreshHealth();
   if (h) $("mockToggle").checked = h.llm_ready ? h.default_mock : true;
+
+  // 左栏：搜索 / 批量 / 重命名 / 归档，全部走事件委托
+  $("modules").addEventListener("click", onModulesClick);
+  $("modules").addEventListener("change", onModulesChange);
+  $("modules").addEventListener("input", onModulesInput);
+
+  // 在线问AI
+  $("chatSend").onclick = sendChat;
+  $("chatInput").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChat(); }
+  });
+  $("chatAttach").onclick = openAttach;
+  $("attachClose").onclick = () => $("attachDialog").close();
+  $("attachSave").onclick = saveAttach;
+  $("chatModel").onchange = () => {
+    const s = activeSession();
+    if (s) { s.chatModel = $("chatModel").value; saveSessions(); }
+  };
+  $("chatEffort").onchange = () => {
+    const s = activeSession();
+    if (s) { s.effort = $("chatEffort").value; saveSessions(); }
+  };
 
   $("runBtn").onclick = () => {
     // 没跑：点它开跑；跑着：点它暂停/继续（结束任务在旁边的「结束任务」按钮上）

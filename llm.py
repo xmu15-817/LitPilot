@@ -290,6 +290,54 @@ def _web_hits(msg: dict, limit: int) -> list[dict]:
     return out[:limit]
 
 
+async def chat_text(system: str, messages: list[dict], *, temperature: float = 0.5,
+                    max_tokens: int = 900, model: str | None = None) -> str:
+    """普通对话（要文本，不要 JSON）。「在线问 AI」用的就是它。
+
+    和 chat_json 共用同一套主/备端点与用量记账，区别只有两点：不要求 JSON、
+    允许指定模型名（聊天面板里选的那个）。
+    """
+    if not config.llm_ready():
+        raise LLMError("还没有可用的 API Key")
+    last_err: Exception | None = None
+    for target in targets() or []:
+        payload = {
+            "model": (model or target["model"]),
+            "messages": [{"role": "system", "content": system}, *messages],
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "stream": False,
+        }
+        headers = {"Authorization": f"Bearer {target['api_key']}", "Content-Type": "application/json"}
+        for attempt in range(2):
+            try:
+                async with httpx.AsyncClient(timeout=config.LLM_TIMEOUT_S) as client:
+                    r = await client.post(
+                        f"{target['base_url']}/chat/completions", json=payload, headers=headers
+                    )
+                if r.status_code == 429:
+                    raise LLMError("rate limited (429)")
+                if r.status_code >= 500:
+                    raise LLMError(f"upstream {r.status_code}")
+                if r.status_code != 200:
+                    raise LLMError(f"http {r.status_code}: {r.text[:200]}")
+                body = r.json()
+                _record_usage(body)
+                if target["name"] == "backup":
+                    USAGE["backup_calls"] += 1
+                content = ((body.get("choices") or [{}])[0].get("message") or {}).get("content")
+                if not isinstance(content, str) or not content.strip():
+                    raise LLMError("模型返回了空回答")
+                return content.strip()
+            except Exception as exc:  # noqa: BLE001
+                last_err = exc
+                if attempt < 1:
+                    await asyncio.sleep(1.2)
+                    continue
+                break
+    raise LLMError(str(last_err) if last_err else "没有可用端点")
+
+
 async def list_models(*, api_key: str | None = None, base_url: str | None = None) -> list[str]:
     """向供应商要模型清单（OpenAI 兼容的 GET /models）。
 
