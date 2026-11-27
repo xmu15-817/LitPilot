@@ -639,6 +639,7 @@ dialog.settings::backdrop { background: rgba(24, 28, 34, .38); }
 .settings-status { margin: 0 16px 10px; font-size: 12px; line-height: 1.6; color: var(--muted); }
 .settings-status.ok { color: var(--a); }
 .settings-status.error { color: var(--d); }
+.settings-flow { margin: 0 16px 9px; font-size: 11px; line-height: 1.6; color: var(--faint); }
 .settings-foot { display: flex; gap: 8px; padding: 2px 16px 14px; }
 .settings-foot .mini { margin: 0; }
 .settings-foot .mini.primary { background: #1f2328; border-color: #1f2328; color: #fff; font-weight: 500; }

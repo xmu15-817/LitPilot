@@ -1537,7 +1537,12 @@ async function testSettings() {
     const d = await r.json();
     if (!r.ok) settingsStatus(d.detail || `HTTP ${r.status}`, true);
     else if (d.ok) {
-      settingsStatus(`连通正常 · ${d.model} · ${d.latency_ms} ms${key ? "（还没保存，点「保存」生效）" : ""}`, false);
+      // 测试只验证、不落盘；说清楚"下一步点保存"，用户就不会以为已经在用了
+      settingsStatus(
+        `连通正常 · ${d.model} · ${d.latency_ms} ms${key ? " —— 现在点「保存并启用」即可生效" : ""}`,
+        false,
+      );
+      $("setSave").focus();
     } else settingsStatus(`连不通：${d.message}`, true);
   } catch (e) {
     settingsStatus(`测试失败：${e.message}`, true);

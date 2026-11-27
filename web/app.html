@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>LitPilot · 工作台</title>
-<link rel="stylesheet" href="/web/style.css?v=19" />
+<link rel="stylesheet" href="/web/style.css?v=20" />
 </head>
 <body>
 <div class="workspace">
@@ -277,15 +277,16 @@
       <input id="setModel" type="text" spellcheck="false" placeholder="deepseek-chat" />
     </label>
     <p class="settings-status" id="setStatus" hidden></p>
+    <p class="settings-flow">推荐顺序：先点「测试连接」确认这组配置能用，再点「保存」启用。测试本身不保存任何东西。</p>
     <div class="settings-foot">
-      <button class="primary mini" id="setSave" type="button">保存</button>
       <button class="mini" id="setTest" type="button">测试连接</button>
+      <button class="primary mini" id="setSave" type="button">保存并启用</button>
       <button class="mini danger" id="setClear" type="button" hidden>清除 Key</button>
     </div>
     <p class="settings-fine">Key 只写进本机 <code>.env</code>，页面上只显示头尾；除这个 API 地址外不会发往任何地方。</p>
   </div>
 </dialog>
 
-<script src="/web/app.js?v=19"></script>
+<script src="/web/app.js?v=20"></script>
 </body>
 </html>
