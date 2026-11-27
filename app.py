@@ -28,6 +28,7 @@ from pydantic import BaseModel
 from starlette.responses import HTMLResponse, JSONResponse, Response
 
 import config
+import executor
 import finder
 import hitl
 import llm
@@ -579,10 +580,41 @@ async def create_run(req: RunRequest) -> dict:
                     detail={"error": repr(exc)}, decision="异常已记录，可复现")
             tr.close()
         finally:
+            executor.drop_hold(run_id)
             entry["done"] = True
 
     RUNS[run_id]["task"] = asyncio.create_task(runner())
     return {"run_id": run_id, "mock": mock, "inject_fault": inject, "topic": topic}
+
+
+@app.post("/api/runs/{run_id}/pause")
+async def pause_run(run_id: str) -> dict:
+    """暂停：当前这一小段跑完后停在下一个检查点（不打断工具调用，免得留下半截缓存）。"""
+    run_id = _safe_run_id(run_id)
+    entry = RUNS.get(run_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="run 不存在")
+    if entry.get("done"):
+        raise HTTPException(status_code=409, detail="这一轮已经结束了")
+    if not executor.pause(run_id):
+        raise HTTPException(status_code=409, detail="这一轮已经在暂停中")
+    entry["paused"] = True
+    return {"ok": True, "paused": True}
+
+
+@app.post("/api/runs/{run_id}/resume")
+async def resume_run(run_id: str) -> dict:
+    """继续：放行闸门，从暂停的那个检查点接着跑。"""
+    run_id = _safe_run_id(run_id)
+    entry = RUNS.get(run_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="run 不存在")
+    if entry.get("done"):
+        raise HTTPException(status_code=409, detail="这一轮已经结束了")
+    if not executor.resume(run_id):
+        raise HTTPException(status_code=409, detail="这一轮没有在暂停")
+    entry["paused"] = False
+    return {"ok": True, "paused": False}
 
 
 @app.post("/api/runs/{run_id}/cancel")
@@ -598,6 +630,8 @@ async def cancel_run(run_id: str) -> dict:
         raise HTTPException(status_code=404, detail="run 不存在")
     if entry.get("done"):
         raise HTTPException(status_code=409, detail="这一轮已经结束了")
+    # 暂停中的 run 也要能结束：先把闸门放行，否则协程停在 wait 上，取消信号进不去
+    executor.resume(run_id)
     hitl.cancel(run_id)
     task = entry.get("task")
     if task is None or task.done():

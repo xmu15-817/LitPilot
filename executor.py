@@ -12,6 +12,7 @@ you state the failure rate in the report.
 
 from __future__ import annotations
 
+import asyncio
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -49,9 +50,60 @@ class State:
     rows: list[TableRow] = field(default_factory=list)
     failures: int = 0
     retries: int = 0
+    # 暂停闸门：set=正常跑，clear=用户点了「暂停任务」，执行流会在下一个检查点停住
+    hold: asyncio.Event | None = None
 
     def all_claims(self) -> list[Claim]:
         return [c for cs in self.claims.values() for c in cs]
+
+
+# 每轮一个闸门。放在模块级是为了让 /api/runs/{id}/pause|resume 能按 run_id 找到它。
+HOLDS: dict[str, asyncio.Event] = {}
+
+
+def hold_for(run_id: str) -> asyncio.Event:
+    ev = HOLDS.get(run_id)
+    if ev is None:
+        ev = asyncio.Event()
+        ev.set()
+        HOLDS[run_id] = ev
+    return ev
+
+
+def pause(run_id: str) -> bool:
+    """暂停：清掉闸门。已经在跑的步骤会跑完这一段，然后在检查点停住。"""
+    ev = HOLDS.get(run_id)
+    if ev is None or not ev.is_set():
+        return False
+    ev.clear()
+    return True
+
+
+def resume(run_id: str) -> bool:
+    ev = HOLDS.get(run_id)
+    if ev is None or ev.is_set():
+        return False
+    ev.set()
+    return True
+
+
+def drop_hold(run_id: str) -> None:
+    HOLDS.pop(run_id, None)
+
+
+async def _hold_point(st: State, tr: Trace) -> None:
+    """检查点：暂停时在这里停住，并让 trace 说明"是用户停的"。
+
+    只在阶段边界上等，不在一次工具调用中间打断——半途中断会留下写了一半的 PDF/缓存，
+    比多跑一步更糟。
+    """
+    hold = st.hold
+    if hold is None or hold.is_set():
+        return
+    tr.emit("planner", "已暂停：等你点「继续任务」", status="wait",
+            decision="暂停不消耗额度，已完成的中间结果都还在；点「结束任务」则保留 trace 直接收尾")
+    await hold.wait()
+    tr.emit("planner", "继续运行", status="info", decision="从暂停的那个检查点接着跑")
 
 
 def _short(title: str, n: int = 46) -> str:
@@ -421,7 +473,7 @@ async def execute(
     t0 = time.perf_counter()
     llm.reset_usage()  # 成本按"这一轮"统计，别把进程里更早那几轮算进来
     tr = trace or Trace(run_id)
-    st = State(topic=topic, mock=mock, inject_fault=inject_fault)
+    st = State(topic=topic, mock=mock, inject_fault=inject_fault, hold=hold_for(run_id))
 
     tr.emit("planner", f"开始：「{_short(topic, 40)}」", status="info",
             detail={"mode": "mock（离线演示语料）" if mock else "live（arXiv + DeepSeek）",
@@ -512,6 +564,7 @@ async def execute(
         papers, source = list(seeds)[: config.PAPER_LIMIT], "seed（来自「找论文」的勾选）"
     else:
         try:
+            await _hold_point(st, tr)
             papers, source = await search_papers(plan["queries"], mock=mock)
         except ToolError as exc:
             st.failures += 1
@@ -539,6 +592,7 @@ async def execute(
     await tr.pause(0.3)
 
     for i, paper in enumerate(st.papers):
+        await _hold_point(st, tr)
         tr.emit("planner", f"处理第 {i + 1}/{len(st.papers)} 篇：《{_short(paper.title, 40)}》",
                 status="info", detail={"paper_id": paper.paper_id})
         await _first_pass_paper(st, tr, paper, i)
@@ -562,6 +616,7 @@ async def execute(
 
     # 聚类：5 篇论文往往在谈三四件不同的事。分组只是阅读导航，不参与结论与指标——
     # 说"这 5 篇是同一类工作"会掩盖分歧，说"分成三组"才诚实。
+    await _hold_point(st, tr)
     groups = _topic_groups(st.rows)
     if len(groups) >= 2:
         parts = "、".join(f"{g['label']} {len(g['papers'])} 篇" for g in groups)
@@ -575,6 +630,7 @@ async def execute(
         await tr.pause(0.2)
 
     # Synth：把表归纳成共识 / 分歧 / 空白。这一步只归纳，不外推。
+    await _hold_point(st, tr)
     tr.emit("synth", "归纳共识与空白：只基于对比表与已核对结论",
             status="info", decision="表里没写的不写，C/D 级论文只能进空白")
     await tr.pause(0.2)

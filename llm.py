@@ -208,6 +208,88 @@ async def chat_json(
     raise LLMError(f"{' → '.join(tried) or 'no endpoint'} 都失败：{last_err}")
 
 
+async def web_search(query: str, *, limit: int = 6) -> list[dict]:
+    """让模型自己上网搜一轮，返回 [{title, url, snippet}]。
+
+    不同供应商的"联网"参数长得不一样，这里按常见的三种发：
+      * 智谱 / BigModel —— tools=[{"type":"web_search","web_search":{"enable":true,"search_result":true}}]
+      * OpenAI 托管检索 —— tools=[{"type":"web_search_preview"}]
+      * 其他兼容端点 —— 先按 {"type":"web_search"} 试
+    供应商不支持时抛 LLMError（写明"不支持模型内联网检索"），由调用方降级，
+    绝不假装"搜到了 0 条"。
+    """
+    if not config.llm_ready():
+        raise LLMError("还没有可用的 API Key，无法联网检索")
+    target = (targets() or [None])[0]
+    if target is None:
+        raise LLMError("没有可用的模型端点")
+
+    base = target["base_url"].lower()
+    if "bigmodel" in base:
+        tool = {"type": "web_search", "web_search": {"enable": True, "search_result": True}}
+    elif "openai" in base:
+        tool = {"type": "web_search_preview"}
+    else:
+        tool = {"type": "web_search"}
+
+    prompt = (
+        f"检索这个主题的最新网页来源：{query}\n"
+        f"只要和学术论文/期刊/预印本相关的页面，最多 {limit} 条。"
+    )
+    payload = {
+        "model": target["model"],
+        "messages": [{"role": "user", "content": prompt}],
+        "tools": [tool],
+        "temperature": 0,
+        "stream": False,
+    }
+    headers = {"Authorization": f"Bearer {target['api_key']}", "Content-Type": "application/json"}
+    try:
+        async with httpx.AsyncClient(timeout=config.LLM_TIMEOUT_S) as client:
+            r = await client.post(
+                f"{target['base_url']}/chat/completions", json=payload, headers=headers
+            )
+    except Exception as exc:  # noqa: BLE001
+        raise LLMError(f"联网检索连不上：{type(exc).__name__}") from exc
+    if r.status_code in (400, 404, 422):
+        raise LLMError(
+            f"这个供应商不支持模型内联网检索（HTTP {r.status_code}）；"
+            "换带 web search 的模型，或把检索交给 arXiv/OpenAlex 等来源"
+        )
+    if r.status_code != 200:
+        raise LLMError(f"联网检索失败：HTTP {r.status_code} {r.text[:160]}")
+
+    body = r.json()
+    _record_usage(body)
+    msg = ((body.get("choices") or [{}])[0].get("message")) or {}
+    return _web_hits(msg, limit)
+
+
+def _web_hits(msg: dict, limit: int) -> list[dict]:
+    """从回复里抽网页来源：OpenAI 放 annotations，智谱放 message.web_search。"""
+    hits: list[dict] = []
+    for ann in msg.get("annotations") or []:
+        cite = (ann or {}).get("url_citation") or {}
+        url, title = (cite.get("url") or "").strip(), (cite.get("title") or "").strip()
+        if url:
+            hits.append({"title": title or url, "url": url, "snippet": (cite.get("content") or "")[:300]})
+    for w in msg.get("web_search") or []:
+        url = (w.get("link") or w.get("url") or "").strip()
+        if url:
+            hits.append({
+                "title": (w.get("title") or url).strip(),
+                "url": url,
+                "snippet": (w.get("content") or w.get("refer") or "")[:300],
+            })
+    seen, out = set(), []
+    for h in hits:
+        if h["url"] in seen:
+            continue
+        seen.add(h["url"])
+        out.append(h)
+    return out[:limit]
+
+
 async def list_models(*, api_key: str | None = None, base_url: str | None = None) -> list[str]:
     """向供应商要模型清单（OpenAI 兼容的 GET /models）。
 

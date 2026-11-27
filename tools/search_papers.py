@@ -18,6 +18,7 @@ from pathlib import Path
 import httpx
 
 import config
+import llm
 import mockdata
 from schema import Paper, PaperStatus
 from tools.base import ToolError
@@ -124,6 +125,49 @@ async def _query_arxiv(query: str, limit: int, *, phrase: bool = True) -> list[P
     return _parse_atom(r.text)
 
 
+async def _arxiv_by_ids(ids: list[str]) -> list[Paper]:
+    """按编号取元数据。联网检索常常只给一个 arXiv 链接，编号就在这里被"捞"回来。"""
+    if not ids:
+        return []
+    params = {"id_list": ",".join(ids), "max_results": str(len(ids))}
+    async with httpx.AsyncClient(timeout=config.HTTP_TIMEOUT_S) as client:
+        r = await client.get(ARXIV_URL, params=params)
+    if r.status_code != 200:
+        raise ToolError("search_papers", f"arXiv id_list HTTP {r.status_code}")
+    return _parse_atom(r.text)
+
+
+_ARXIV_ID_RE = re.compile(r"\b(\d{4}\.\d{4,5})(?:v\d+)?\b")
+
+
+def _ids_from_web(hits: list[dict]) -> list[str]:
+    """从网页结果里捞 arXiv 编号（URL / 标题 / 摘要里都可能出现）。"""
+    found: list[str] = []
+    for h in hits:
+        blob = " ".join(str(h.get(k) or "") for k in ("url", "title", "snippet"))
+        for m in _ARXIV_ID_RE.finditer(blob):
+            if m.group(1) not in found:
+                found.append(m.group(1))
+    return found[:8]
+
+
+async def _web_discovered(queries: list[str], limit: int) -> tuple[list[Paper], str]:
+    """让模型联网搜一轮，把搜到的 arXiv 编号换成真实论文元数据。
+
+    为什么不直接把网页当论文：后续 fetch_pdf 要的是 PDF，博客页面喂进去只会多一次失败。
+    所以联网检索在这里的角色是"补充候选编号"，最终仍然从 arXiv 拿权威元数据。
+    """
+    if not config.llm_ready():
+        return [], ""
+    hits = await llm.web_search(" ".join(queries)[:200], limit=6)
+    ids = _ids_from_web(hits)
+    if not ids:
+        return [], f"联网检索给了 {len(hits)} 条网页，但里面没有可直接取用的 arXiv 编号"
+    papers = await _arxiv_by_ids(ids)
+    note = f"联网检索补到 {len(papers)} 篇候选（来自 {len(hits)} 条网页）"
+    return papers[:limit], note
+
+
 async def search_papers(
     queries: list[str],
     *,
@@ -192,6 +236,20 @@ async def search_papers(
             for p in res:
                 collected.setdefault(p.paper_id, p)
 
+    # 模型联网检索：和关键词检索并行没用——它要先知道搜什么，所以放在 arXiv 之后，
+    # 只用来"补漏"（arXiv 关键词没命中、但网页上提到的论文）。失败不影响主流程。
+    web_note = ""
+    web_added = 0
+    if config.llm_ready():
+        try:
+            extra, web_note = await _web_discovered(queries, limit)
+            for p in extra:
+                if p.paper_id not in collected:
+                    collected[p.paper_id] = p
+                    web_added += 1
+        except Exception as exc:  # noqa: BLE001 - 联网检索是增强，不是必需
+            web_note = f"联网检索没用上（{_why(exc)}）"
+
     if not collected:
         raise ToolError("search_papers", "; ".join(errors) or "no results", retryable=True)
 
@@ -207,4 +265,6 @@ async def search_papers(
         )
     papers = fresh[:limit]
     source = "cache" if papers and all(p.fetched_from_cache for p in papers) else "arxiv"
+    if web_added:
+        source = f"{source}+web（联网补 {web_added} 篇）"
     return papers, source

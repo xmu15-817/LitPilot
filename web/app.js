@@ -67,6 +67,7 @@ const state = {
   gateQueries: [], gateTimer: null,
   // 每一步的首/末事件时间，用来在步骤名后显示用时
   stepTimes: {}, stepClock: null,
+  paused: false,
   // 追问：按 run_id 存问答对，切换会话/轮次不会串
   asks: new Map(), resultRunId: null,
   verifyJobId: null,
@@ -266,8 +267,12 @@ async function boot() {
   const h = await refreshHealth();
   if (h) $("mockToggle").checked = h.llm_ready ? h.default_mock : true;
 
-  $("runBtn").onclick = () => submit();
-  $("cancelBtn").onclick = () => cancelRun();
+  $("runBtn").onclick = () => {
+    // 没跑：点它开跑；跑着：点它暂停/继续（结束任务在旁边的「结束任务」按钮上）
+    if (!state.runLive) return submit();
+    return state.paused ? resumeRun() : pauseRun();
+  };
+  $("endBtn").onclick = () => endRun();
   $("verifyCancel").onclick = () => cancelVerify();
   $("topic").addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); });
   $("topic").addEventListener("input", () => { scheduleIntentHint(); markSessionDirty(); });
@@ -782,17 +787,15 @@ async function startRun(topic, seeds) {
   if (s) { s.topic = topic; s.title = topic; saveSessions(); renderModules(); }
   $("topic").value = topic;
 
-  const btn = $("runBtn");
-  btn.disabled = true;
-  btn.textContent = seeds && seeds.length ? "精读中…" : "运行中…";
   state.stepTimes = {};
   stopStepClock();
-  $("cancelBtn").hidden = false;
+  state.paused = false;
   $("streamState").hidden = true;
   resetStage();
   showView("steps");
   state.runLive = true;
   startStepClock();
+  syncRunButtons();
 
   if (seeds && seeds.length) {
     pushEvent({ node: "planner", status: "info", ts: new Date().toISOString(),
@@ -862,19 +865,74 @@ function listen(runId) {
   };
 }
 
-async function cancelRun() {
+/* 跑着的时候：主按钮在「暂停任务 / 继续任务」之间切换，旁边多一个「结束任务」。
+   跑完：主按钮回到「运行」，结束按钮收起。 */
+function syncRunButtons() {
+  const btn = $("runBtn");
+  const end = $("endBtn");
+  if (!state.runLive) {
+    btn.disabled = false;
+    btn.textContent = MODE_UI[state.module] ? MODE_UI[state.module].button : "运行";
+    end.hidden = true;
+    return;
+  }
+  btn.disabled = false;
+  btn.textContent = state.paused ? "继续任务" : "暂停任务";
+  end.hidden = false;
+}
+
+async function pauseRun() {
   if (!state.runId) return;
-  if (!confirm("停掉这一轮？已经跑出来的事件会留在 trace 里，可以回放。")) return;
+  try {
+    const r = await fetch(`/api/runs/${state.runId}/pause`, { method: "POST" });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      pushEvent({ node: "planner", status: "warn", ts: new Date().toISOString(),
+        title: `暂停失败：${d.detail || r.status}` });
+      return;
+    }
+    state.paused = true;
+    syncRunButtons();
+  } catch (e) {
+    pushEvent({ node: "planner", status: "warn", ts: new Date().toISOString(),
+      title: `暂停失败：${e.message}` });
+  }
+}
+
+async function resumeRun() {
+  if (!state.runId) return;
+  try {
+    const r = await fetch(`/api/runs/${state.runId}/resume`, { method: "POST" });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      pushEvent({ node: "planner", status: "warn", ts: new Date().toISOString(),
+        title: `继续失败：${d.detail || r.status}` });
+      return;
+    }
+    state.paused = false;
+    syncRunButtons();
+  } catch (e) {
+    pushEvent({ node: "planner", status: "warn", ts: new Date().toISOString(),
+      title: `继续失败：${e.message}` });
+  }
+}
+
+async function endRun() {
+  if (!state.runId) return;
+  if (!confirm("结束这一轮？已经跑出来的事件会留在 trace 里，可以回放。")) return;
   try {
     const r = await fetch(`/api/runs/${state.runId}/cancel`, { method: "POST" });
     if (!r.ok) {
       const err = await r.json().catch(() => ({ detail: r.statusText }));
       pushEvent({ node: "done", status: "warn", ts: new Date().toISOString(),
-        title: `取消失败：${err.detail || r.status}`, ungrouped: true });
+        title: `结束失败：${err.detail || r.status}`, ungrouped: true });
+      return;
     }
+    state.paused = false;
+    syncRunButtons();
   } catch (e) {
     pushEvent({ node: "done", status: "warn", ts: new Date().toISOString(),
-      title: `取消失败：${e.message}`, ungrouped: true });
+      title: `结束失败：${e.message}`, ungrouped: true });
   }
 }
 
@@ -897,12 +955,10 @@ async function loadResult(runId) {
 
 function finish() {
   state.runLive = false;
+  state.paused = false;
   stopStepClock();
   markStep();
-  const btn = $("runBtn");
-  btn.disabled = false;
-  btn.textContent = MODE_UI[state.module] ? MODE_UI[state.module].button : "运行";
-  $("cancelBtn").hidden = true;
+  syncRunButtons();
   $("streamState").hidden = true;
   closeGate();
 }

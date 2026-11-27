@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>LitPilot · 工作台</title>
-<link rel="stylesheet" href="/web/style.css?v=26" />
+<link rel="stylesheet" href="/web/style.css?v=27" />
 </head>
 <body>
 <div class="workspace">
@@ -42,7 +42,7 @@
         <input id="topic" type="text" spellcheck="false"
                placeholder="例如：检索增强生成中的片段切分策略对比" />
         <button id="runBtn" class="primary">运行</button>
-        <button id="cancelBtn" class="mini danger" type="button" hidden title="停掉这一轮（已产生的事件保留可回放）">取消</button>
+        <button id="endBtn" class="mini danger" type="button" hidden title="结束这一轮（trace 保留，可回放）">结束任务</button>
       </div>
       <p class="stream-state" id="streamState" hidden>连接中断，正在重连…（重连后会自动补齐事件）</p>
       <p class="ask-note" id="traceEmpty">
@@ -298,6 +298,6 @@
   </div>
 </dialog>
 
-<script src="/web/app.js?v=26"></script>
+<script src="/web/app.js?v=27"></script>
 </body>
 </html>
