@@ -49,6 +49,8 @@ body {
   gap: 14px;
   padding: 12px 12px 12px 10px;
 }
+/* 在线问AI 不需要右栏：直接收成两列，让对话区吃掉整块剩余宽度 */
+.workspace.chat-mode { grid-template-columns: 264px minmax(0, 1fr); }
 
 .sidebar {
   min-height: 0;
@@ -648,23 +650,21 @@ tbody tr.detail-row td { background: #faf8f4; padding: 10px 12px 12px; }
 .qa-a::before { content: "答："; color: var(--faint); }
 
 /* ---------- 在线问AI ---------- */
+/* 对话区铺满整栏；输入区不铺满——居中、两侧留白，操作项都在发送键左边。 */
 .chat-card { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0; }
 .chat-head {
-  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-  padding: 12px 16px; border-bottom: 1px solid var(--line-soft);
+  display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
+  padding: 12px 18px 11px; border-bottom: 1px solid var(--line-soft);
 }
-.chat-title { font-size: 13.5px; font-weight: 600; margin-right: auto; }
-.chat-opts { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.chat-select {
-  font: inherit; font-size: 12px; padding: 4px 8px; border: 1px solid var(--line);
-  border-radius: 6px; background: #fff; color: var(--text); max-width: 220px;
-}
+.chat-title { font-size: 13.5px; font-weight: 600; }
+.chat-head-note { font-size: 11.5px; color: var(--faint); }
 .chat-log {
-  flex: 1; min-height: 0; overflow: auto; padding: 16px;
+  flex: 1; min-height: 0; overflow: auto;
+  padding: 22px clamp(20px, 5%, 64px) 12px;
   display: flex; flex-direction: column; gap: 14px;
 }
 .chat-empty { color: var(--faint); font-size: 12.5px; line-height: 2; }
-.msg { display: flex; flex-direction: column; gap: 4px; max-width: 88%; }
+.msg { display: flex; flex-direction: column; gap: 4px; max-width: min(760px, 88%); }
 .msg.user { align-self: flex-end; align-items: flex-end; }
 .msg-role { font-size: 11px; color: var(--faint); }
 .msg-body {
@@ -674,15 +674,31 @@ tbody tr.detail-row td { background: #faf8f4; padding: 10px 12px 12px; }
 }
 .msg.user .msg-body { background: var(--accent-soft); border-color: #c9d8f2; }
 .msg.error .msg-body { background: var(--d-bg); border-color: #e6cfc9; color: var(--d); }
-.chat-compose { border-top: 1px solid var(--line-soft); padding: 10px 14px 12px; }
+
+.chat-compose {
+  flex: none; display: flex; flex-direction: column; align-items: center; gap: 7px;
+  padding: 12px 0 14px; border-top: 1px solid var(--line-soft);
+}
+/* 输入框宽度上限 820px：宽屏下两侧自然留白，窄屏下自动贴到 56px 边距 */
+.chat-box { width: min(820px, calc(100% - 56px)); }
 #chatInput {
   width: 100%; resize: vertical; min-height: 64px; padding: 10px 12px;
   border: 1px solid var(--line); border-radius: 10px; background: #fcfbf9;
   font: inherit; font-size: 13px; line-height: 1.6; color: var(--text); outline: none;
 }
 #chatInput:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(26,95,208,.1); }
-.chat-actions { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
-.chat-note { font-size: 11.5px; color: var(--faint); margin-right: auto; line-height: 1.5; }
+.chat-bar { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.chat-tools { display: flex; align-items: center; gap: 4px; margin-right: auto; min-width: 0; }
+/* 无边框的下拉：看上去就是一行文字，点开才是一张列表 */
+.chat-pick, .chat-pill {
+  border: 0; background: transparent; border-radius: 6px;
+  font: inherit; font-size: 12.5px; color: var(--muted);
+  padding: 5px 8px; cursor: pointer; max-width: 260px;
+  appearance: none; -webkit-appearance: none;
+}
+.chat-pick:hover, .chat-pill:hover { background: #f4f1ea; color: var(--text); }
+.chat-pick:focus, .chat-pill:focus { outline: none; box-shadow: 0 0 0 3px rgba(26,95,208,.08); }
+.chat-note { font-size: 11.5px; color: var(--faint); text-align: center; }
 .attach-list { display: flex; flex-direction: column; gap: 2px; max-height: 46vh; overflow: auto; }
 .attach-row {
   display: flex; align-items: center; gap: 8px;

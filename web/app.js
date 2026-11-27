@@ -75,6 +75,7 @@ const state = {
   // 每一步的首/末事件时间，用来在步骤名后显示用时
   stepTimes: {}, stepClock: null,
   paused: false,
+  chatDefaultModel: "",
   // 追问：按 run_id 存问答对，切换会话/轮次不会串
   asks: new Map(), resultRunId: null,
   verifyJobId: null,
@@ -395,6 +396,8 @@ function applySession() {
   const s = activeSession();
   const module = state.module;
   const chatting = module === "chat";
+  // 聊天时把工作区收成两列（左栏 + 对话），右栏直接让出空间
+  document.querySelector(".workspace").classList.toggle("chat-mode", chatting);
   $("chatPane").hidden = !chatting;
   $("askCard").hidden = module === "verify" || chatting;
   $("stage").hidden = chatting;
@@ -468,13 +471,25 @@ async function loadChatModels() {
   chatModelsLoaded = true;
   let data = {};
   try { data = await (await fetch("/api/models")).json(); } catch { return; }
-  const opts = ['<option value="">跟随全局默认</option>'];
-  for (const g of data.groups || []) {
-    for (const m of g.models || []) {
-      opts.push(`<option value="${esc(m)}">${esc(g.label)} · ${esc(m)}</option>`);
-    }
+  const def = data.current || "";
+  state.chatDefaultModel = def;
+  const groups = [];
+  // 「跟随全局默认」只作为下拉里的一个分组出现；不点开时，闭合的控件显示的是
+  // 那个具体的模型名——否则用户永远看不出来自己实际在用哪个模型。
+  if (def) {
+    groups.push(`<optgroup label="跟随全局默认"><option value="">${esc(def)}</option></optgroup>`);
   }
-  $("chatModel").innerHTML = opts.join("");
+  for (const g of data.groups || []) {
+    const models = g.models || [];
+    if (!models.length) continue;
+    groups.push(`<optgroup label="${esc(g.label)}">`
+      + models.map((m) => `<option value="${esc(m)}">${esc(m)}</option>`).join("")
+      + `</optgroup>`);
+  }
+  $("chatModel").innerHTML = groups.join("") || '<option value="">（还没有可用模型）</option>';
+  // 选项是异步拿到的：填好之后再回填一次当前值，闭合时显示的才是模型名
+  const cur = activeSession();
+  if (cur) $("chatModel").value = cur.chatModel || "";
 }
 
 function renderChat() {

@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>LitPilot · 工作台</title>
-<link rel="stylesheet" href="/web/style.css?v=30" />
+<link rel="stylesheet" href="/web/style.css?v=32" />
 </head>
 <body>
 <div class="workspace">
@@ -237,26 +237,28 @@
     <section class="card chat-card" id="chatPane" hidden>
       <div class="chat-head">
         <div class="chat-title">在线问 AI</div>
-        <div class="chat-opts">
-          <select id="chatModel" class="chat-select" title="用哪个模型回答">
-            <option value="">跟随全局默认</option>
-          </select>
-          <select id="chatEffort" class="chat-select" title="推理强度：越高越慢、越贵，但更愿意展开">
-            <option value="low">推理强度：低</option>
-            <option value="medium" selected>推理强度：中</option>
-            <option value="high">推理强度：高</option>
-          </select>
-          <button id="chatAttach" class="mini" type="button" title="把其他会话的真实结果一起交给模型">附加上下文（0/5）</button>
-        </div>
+        <div class="chat-head-note">回答只依据内置产品说明和你勾选的会话</div>
       </div>
       <div class="chat-log" id="chatLog"></div>
+      <!-- 输入区不铺满：居中、两侧留白；模型 / 推理强度 / 附加上下文都在发送键左边 -->
       <div class="chat-compose">
-        <textarea id="chatInput" rows="3" spellcheck="false"
-          placeholder="问点什么：这个工具怎么用？三个功能区分别做什么？CCR 怎么算？（Enter 发送，Shift+Enter 换行）"></textarea>
-        <div class="chat-actions">
-          <span class="chat-note">AI 生成内容可能有误，请核对；回答只依据内置说明和你勾选的会话。</span>
-          <button id="chatSend" class="primary" type="button">发送</button>
+        <div class="chat-box">
+          <textarea id="chatInput" rows="3" spellcheck="false"
+            placeholder="问点什么：这个工具怎么用？三个功能区分别做什么？CCR 怎么算？（Enter 发送，Shift+Enter 换行）"></textarea>
+          <div class="chat-bar">
+            <div class="chat-tools">
+              <select id="chatModel" class="chat-pick" title="用哪个模型回答"></select>
+              <select id="chatEffort" class="chat-pick" title="推理强度：越高越慢、越贵，但更愿意展开">
+                <option value="low">推理强度 低</option>
+                <option value="medium" selected>推理强度 中</option>
+                <option value="high">推理强度 高</option>
+              </select>
+              <button id="chatAttach" class="chat-pill" type="button" title="把其他会话的真实结果一起交给模型">附加上下文（0/5）</button>
+            </div>
+            <button id="chatSend" class="primary" type="button">发送</button>
+          </div>
         </div>
+        <p class="chat-note">AI 生成内容可能有误，请核对。</p>
       </div>
     </section>
   </main>
@@ -342,6 +344,6 @@
   </footer>
 </dialog>
 
-<script src="/web/app.js?v=30"></script>
+<script src="/web/app.js?v=32"></script>
 </body>
 </html>
