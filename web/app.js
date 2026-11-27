@@ -47,6 +47,9 @@ const NODE_LABEL = {
 };
 
 const STORE_KEY = "litpilot.sessions.v1";
+// 第一次打开（一个会话都没有）时给一个能直接点运行的示例主题；
+// 之后新建的会话一律留空——那是用户自己要写的。
+const DEMO_TOPIC = "面向长文档的检索增强生成中片段切分与重排序的对比研究";
 
 const state = {
   module: "review",
@@ -62,6 +65,8 @@ const state = {
   findSources: new Set(["arXiv", "OpenAlex", "Crossref", "S2", "DOAJ"]), findCites: {},
 
   gateQueries: [], gateTimer: null,
+  // 追问：按 run_id 存问答对，切换会话/轮次不会串
+  asks: new Map(), resultRunId: null,
 
   settingsTab: "models",
 };
@@ -172,6 +177,7 @@ function setModule(module) {
   const list = sessionsOf(module);
   if (!list.length) {
     const s = createSession(module);
+    if (module === "review") { s.topic = DEMO_TOPIC; s.title = DEMO_TOPIC; saveSessions(); }
     state.sessionId = s.id;
   } else if (!list.some((s) => s.id === state.sessionId)) {
     state.sessionId = list[0].id;
@@ -295,6 +301,8 @@ async function boot() {
   document.querySelectorAll("#findFilters input[data-src]").forEach((el) => { el.onchange = applyFindFilter; });
   $("followBtn").onclick = runFollow;
   $("followInput").addEventListener("keydown", (e) => { if (e.key === "Enter") runFollow(); });
+  $("askBtn").onclick = askQuestion;
+  $("askInput").addEventListener("keydown", (e) => { if (e.key === "Enter") askQuestion(); });
   $("verifyBtn").onclick = () => startVerify();
   $("verifyArxiv").addEventListener("keydown", (e) => { if (e.key === "Enter") startVerify(); });
   $("gateGo").onclick = () => answerGate();
@@ -695,7 +703,7 @@ function seedIntoReview() {
   })));
 }
 
-/* ---------- 人机协同：检索词确认 ---------- */
+/* ---------- 人机协同：先选方向，或改检索词 ---------- */
 function openGate(detail) {
   const rows = $("gateRows");
   rows.innerHTML = "";
@@ -710,6 +718,21 @@ function openGate(detail) {
     row.appendChild(input);
     rows.appendChild(row);
   });
+
+  // 三个可选方向：点一下就直接按它重排检索词（不用再按「继续」）
+  const dirs = $("gateDirs");
+  dirs.innerHTML = "";
+  const options = detail.directions || [];
+  dirs.hidden = !options.length;
+  options.forEach((text) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "gate-dir";
+    btn.textContent = text;
+    btn.onclick = () => answerGate([], text);
+    dirs.appendChild(btn);
+  });
+
   $("gatePanel").hidden = false;
   let left = Number(detail.timeout_s || 90);
   const tick = () => { $("gateCount").textContent = left > 0 ? `${left} 秒后自动继续` : "已超时，按原计划继续"; };
@@ -723,26 +746,29 @@ function openGate(detail) {
 
 function closeGate() {
   $("gatePanel").hidden = true;
+  $("gateDirs").hidden = true;
+  $("gateDirs").innerHTML = "";
   if (state.gateHome) state.gateHome.appendChild($("gatePanel"));
   if (state.gateTimer) { clearInterval(state.gateTimer); state.gateTimer = null; }
 }
 
-async function answerGate(queries) {
-  const list = (queries && queries.length ? queries : [...$("gateRows").querySelectorAll("input")]
+async function answerGate(queries, direction) {
+  const dir = (direction || "").trim();
+  const list = (!dir && queries && queries.length ? queries : dir ? [] : [...$("gateRows").querySelectorAll("input")]
     .map((i) => i.value.trim()).filter(Boolean)).slice(0, 6);
-  if (!list.length) { $("gateCount").textContent = "至少留一条检索词"; return; }
+  if (!list.length && !dir) { $("gateCount").textContent = "至少选一个方向，或留一条检索词"; return; }
   closeGate();
   try {
     const r = await fetch(`/api/runs/${state.runId}/answer`, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ queries: list }),
+      body: JSON.stringify({ queries: list, direction: dir }),
     });
     if (!r.ok) {
       const err = await r.json().catch(() => ({ detail: r.statusText }));
-      pushEvent({ node: "planner", status: "warn", ts: new Date().toISOString(), title: `提交检索词失败：${err.detail || r.status}` });
+      pushEvent({ node: "planner", status: "warn", ts: new Date().toISOString(), title: `提交失败：${err.detail || r.status}` });
     }
   } catch (e) {
-    pushEvent({ node: "planner", status: "warn", ts: new Date().toISOString(), title: `提交检索词失败：${e.message}` });
+    pushEvent({ node: "planner", status: "warn", ts: new Date().toISOString(), title: `提交失败：${e.message}` });
   }
 }
 
@@ -857,6 +883,11 @@ function resetStage() {
   $("judgeBlock").hidden = true;
   $("followup").hidden = true;
   $("inspireBlock").hidden = true;
+  $("askBox").hidden = true;
+  $("qaList").innerHTML = "";
+  $("askInput").value = "";
+  askStatus("");
+  state.resultRunId = null;
   $("foot").innerHTML = "";
   state.events = 0;
   state.step = 0;
@@ -1162,6 +1193,9 @@ function renderResults(data) {
     `论文 ${m.papers_total || papers.length} 篇 · 记录 ${state.events} 条事件 · ` +
     `trace 已存 <span class="trace-path">data/runs/${esc(data.run_id)}.jsonl</span><br />` +
     `数据来自 arXiv 开放接口；取不到全文时依次回退到本地缓存、摘要。`;
+
+  // 这一轮的追问框（只针对这份结果）
+  showAsk(data.run_id);
 }
 
 function fillList(id, items) {
@@ -1199,6 +1233,58 @@ function renderFollowups() {
 function runFollow() {
   const v = $("followInput").value.trim();
   if (v) startRun(v);
+}
+
+/* ---------- 追问（原来在旧链路 /api/ask） ---------- */
+function askStatus(msg, isError) {
+  const el = $("askStatus");
+  el.hidden = !msg;
+  el.textContent = msg || "";
+  el.className = "ask-status" + (isError ? " error" : "");
+}
+
+function renderAsk() {
+  const list = state.asks.get(state.resultRunId) || [];
+  $("qaList").innerHTML = list.map((x) => `
+    <div class="qa-item">
+      <div class="qa-q">${esc(x.q)}</div>
+      <div class="qa-a">${esc(x.a)}</div>
+    </div>`).join("");
+}
+
+function showAsk(runId) {
+  state.resultRunId = runId;
+  $("askBox").hidden = false;
+  $("askInput").value = "";
+  askStatus("");
+  renderAsk();
+}
+
+async function askQuestion() {
+  const q = $("askInput").value.trim();
+  if (!q) { $("askInput").focus(); return; }
+  if (!state.resultRunId) { askStatus("这一轮还没有结果，跑完再问。", true); return; }
+  const btn = $("askBtn");
+  btn.disabled = true;
+  askStatus("正在根据本轮材料回答……");
+  try {
+    const r = await fetch("/api/ask", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ run_id: state.resultRunId, question: q }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { askStatus(d.detail || `HTTP ${r.status}`, true); return; }
+    const list = state.asks.get(state.resultRunId) || [];
+    list.push({ q, a: d.answer });
+    state.asks.set(state.resultRunId, list);
+    $("askInput").value = "";
+    askStatus("");
+    renderAsk();
+  } catch (e) {
+    askStatus(`提问失败：${e.message}`, true);
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 /* ---------- 深链接回放 ---------- */

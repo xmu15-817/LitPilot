@@ -34,7 +34,7 @@ import llm
 import sources
 import verifier
 from executor import execute
-from schema import Paper, RunResult
+from schema import EvidenceLevel, Paper, RunResult
 from tools.base import TOOL_SPECS, ToolError
 from trace import Trace, list_runs
 
@@ -129,9 +129,17 @@ class RunRequest(BaseModel):
 
 
 class AnswerRequest(BaseModel):
-    """人机协同闸门的答复：检索词列表（可以增删改，最多 6 条）。"""
+    """人机协同闸门的答复：三条检索词（可增删改，最多 6 条），或选一个方向。"""
 
     queries: list[str] = []
+    direction: str = ""
+
+
+class AskRequest(BaseModel):
+    """就某一轮的结果追问。"""
+
+    run_id: str
+    question: str
 
 
 class FindRequest(BaseModel):
@@ -556,7 +564,7 @@ async def create_run(req: RunRequest) -> dict:
 
 @app.post("/api/runs/{run_id}/answer")
 async def answer_run(run_id: str, req: AnswerRequest) -> dict:
-    """人机协同闸门的答复：把用户改过的检索词交回等待中的那一轮。"""
+    """人机协同闸门的答复：改过的检索词，或选中的一个方向。"""
     run_id = _safe_run_id(run_id)
     entry = RUNS.get(run_id)
     if entry is None:
@@ -564,17 +572,18 @@ async def answer_run(run_id: str, req: AnswerRequest) -> dict:
     if entry.get("done"):
         raise HTTPException(status_code=409, detail="这一轮已经跑完了")
     queries = [q.strip()[:120] for q in req.queries if q.strip()][:6]
-    if not queries:
+    direction = req.direction.strip()[:60]
+    if not queries and not direction:
         raise HTTPException(
             status_code=400,
-            detail="至少给一条检索词；想用原来的就直接点「跳过，用原计划」",
+            detail="至少选一个方向或留一条检索词；想用原来的就直接点「跳过，用原计划」",
         )
-    if not hitl.answer(run_id, {"queries": queries}):
+    if not hitl.answer(run_id, {"queries": queries, "direction": direction}):
         raise HTTPException(
             status_code=409,
             detail="这一步不在等待确认（可能已超时，已按原计划继续）",
         )
-    return {"ok": True, "queries": queries}
+    return {"ok": True, "queries": queries, "direction": direction}
 
 
 @app.get("/api/runs/{run_id}/stream")
@@ -657,6 +666,74 @@ async def result(run_id: str) -> dict:
 @app.get("/api/runs")
 async def runs() -> dict:
     return {"runs": list_runs()}
+
+
+def ask_context(result: RunResult, claim_limit: int = 12) -> str:
+    """把这一轮的对比表与已核对结论压成给模型的材料。
+
+    只放本轮看过的东西：桌子上的表格 + A/B 级结论 + 被排除的弱证据。
+    追问的答案如果越出这份材料，就是编造，所以材料边界要写死。
+    """
+    lines = [f"研究主题：{result.topic}", "", "## 对比表（本轮读过的论文）"]
+    for i, row in enumerate(result.table, 1):
+        metrics = "、".join(f"{m.name}={m.value}" for m in row.metrics) or "未报告"
+        tail = "" if row.used_in_conclusion else "（因证据不足未进入结论）"
+        lines.append(
+            f"{i}. {row.title}（{row.year or '年份未知'}）"
+            f"｜方法：{row.method or '未报告'}"
+            f"｜数据集：{row.dataset or '未报告'}"
+            f"｜指标：{metrics}"
+            f"｜最弱证据：{row.worst_level.value}{tail}"
+        )
+    usable = [c for c in result.claims if c.level in (EvidenceLevel.A, EvidenceLevel.B)]
+    if usable:
+        lines.append("\n## 已核对结论（每条都能在原文找到）")
+        for c in usable[:claim_limit]:
+            lines.append(f"- {c.text[:100]}")
+    weak = [c for c in result.claims if c.level not in (EvidenceLevel.A, EvidenceLevel.B)]
+    if weak:
+        lines.append("\n## 未核对的结论（只能当线索，不能当证据）")
+        for c in weak[:6]:
+            lines.append(f"- {c.text[:80]}")
+    return "\n".join(lines)
+
+
+@app.post("/api/ask")
+async def ask(req: AskRequest) -> dict:
+    """就某一轮的结果追问。
+
+    只把这一轮的表和结论交给模型，并明令"材料里没有就说没有"——追问最容易变成
+    自由发挥，所以边界写在提示词里，而不是靠模型自觉。
+    """
+    run_id = _safe_run_id(req.run_id)
+    question = req.question.strip()
+    if not question:
+        raise HTTPException(status_code=400, detail="问题不能为空")
+    if len(question) > 200:
+        raise HTTPException(status_code=400, detail="问题太长了（>200 字）")
+    path = config.RUNS_DIR / f"{run_id}.json"
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="这一轮的结果还没落盘")
+    data = RunResult.model_validate_json(path.read_text(encoding="utf-8"))
+    if not data.table:
+        raise HTTPException(status_code=400, detail="这一轮没有对比表，没什么可追问的")
+    if not config.llm_ready():
+        raise HTTPException(status_code=400, detail="追问需要模型：当前是离线语料模式，配上 API Key 后再问。")
+
+    system = (
+        "你只能依据给出的对比表与结论回答，不得引入任何外部论文、外部知识或常识推断。"
+        "材料里没有的，直接说「这轮材料里没有」。"
+        "中文回答，尽量短（不超过 120 字），提到依据时用论文简称。"
+        '只输出 JSON：{"answer": "..."}'
+    )
+    try:
+        out = await llm.chat_json(system, f"{ask_context(data)}\n\n## 问题\n{question}", retries=1)
+    except llm.LLMError as exc:
+        raise HTTPException(status_code=502, detail=f"模型没回答上来：{exc}") from exc
+    answer = str(out.get("answer") or "").strip()
+    if not answer:
+        raise HTTPException(status_code=502, detail="模型返回了空答案，换个问法再试")
+    return {"answer": answer, "papers": len(data.table)}
 
 
 @app.get("/api/runs/{run_id}/trace")

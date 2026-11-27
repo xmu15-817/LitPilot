@@ -434,19 +434,48 @@ async def execute(
             detail=plan, decision="串行执行；任一工具失败即降级，不中断整轮")
     await tr.pause(0.3)
 
-    # 人机协同：检索方向错了，后面读得再仔细也是白读。所以在这里停一下，
-    # 让用户改检索词；不点也会在超时后按原计划继续，不阻塞演示。
+    # 人机协同：先给三个可选方向，再让用户改检索词。
+    # 方向错了，后面读得再仔细也是白读——这是整条链里唯一一处"用户比模型更清楚"的地方。
     if confirm_queries and not seeds:
+        options = await planner.directions(topic, mock=mock)
         tr.emit(
             "planner",
-            "暂停：检索词先给你看一眼",
+            "暂停：先选方向，或直接改检索词",
             status="wait",
-            detail={"gate": "queries", "queries": plan["queries"], "timeout_s": int(hitl.TIMEOUT_S)},
-            decision="改的是检索方向，不是结论；不确认就走默认",
+            detail={
+                "gate": "queries",
+                "queries": plan["queries"],
+                "directions": options,
+                "timeout_s": int(hitl.TIMEOUT_S),
+            },
+            decision="方向决定检索什么，不决定怎么评价；不选不改就在超时后按原计划继续",
         )
-        ans = await hitl.wait(run_id, {"queries": plan["queries"]}, timeout_s=hitl.TIMEOUT_S)
-        picked = [q.strip() for q in (ans or {}).get("queries", []) if str(q).strip()][:6]
-        if picked:
+        ans = await hitl.wait(run_id, {"queries": plan["queries"]}, timeout_s=hitl.TIMEOUT_S) or {}
+        direction = str(ans.get("direction") or "").strip()
+        picked = [q.strip() for q in (ans.get("queries") or []) if str(q).strip()][:6]
+        if direction:
+            # 选了方向：拿"主题 + 聚焦点"重排检索词。
+            # 只有模型改写成功（英文检索式）才替换；规则模式会把中文方向原样拼进去，
+            # arXiv 那边基本 0 命中，所以这时保留原检索词，只把方向记在这一轮里。
+            focused_plan = await planner.make_plan(f"{topic}（聚焦：{direction}）", mock=mock)
+            used_llm = focused_plan["query_source"].startswith("模型扩展")
+            if used_llm:
+                plan["queries"] = focused_plan["queries"]
+            plan["query_source"] = f"{focused_plan['query_source']}（按你选的方向）"
+            plan["direction"] = direction
+            tr.emit(
+                "planner",
+                f"按你选的方向重排检索词：{direction}",
+                status="ok",
+                detail={"direction": direction, "queries": plan["queries"]},
+                decision=(
+                    "只换检索方向，评价标准不变"
+                    if used_llm
+                    else "当前走规则扩展，拼不出英文检索式，保留原检索词；方向已记在这一轮里"
+                ),
+            )
+            await tr.pause(0.2)
+        elif picked:
             changed = picked != plan["queries"]
             plan["queries"] = picked
             tr.emit(

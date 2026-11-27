@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>LitPilot · 工作台</title>
-<link rel="stylesheet" href="/web/style.css?v=23" />
+<link rel="stylesheet" href="/web/style.css?v=24" />
 </head>
 <body>
 <div class="workspace">
@@ -40,7 +40,6 @@
       <label class="ask-label" for="topic" id="askLabel">输入你想综述的主题，看看别人都做到了什么程度。</label>
       <div class="ask-row">
         <input id="topic" type="text" spellcheck="false"
-               value="面向长文档的检索增强生成中片段切分与重排序的对比研究"
                placeholder="例如：检索增强生成中的片段切分策略对比" />
         <button id="runBtn" class="primary">运行</button>
       </div>
@@ -63,9 +62,10 @@
       </div>
       <div class="gate" id="gatePanel" hidden>
         <div class="gate-head">
-          <span class="gate-title"><strong>检索词先给你看一眼</strong><span class="gate-note">（改的是检索方向，不是结论；最多 6 条，不改就点「跳过」用原计划）</span></span>
+          <span class="gate-title"><strong>先选方向，或直接改检索词</strong><span class="gate-note">（方向决定检索什么，不改就超时按原计划走；最多 6 条检索词）</span></span>
           <span class="gate-count" id="gateCount"></span>
         </div>
+        <div class="gate-dirs" id="gateDirs" hidden></div>
         <div class="gate-rows" id="gateRows"></div>
         <div class="gate-foot">
           <button id="gateGo" class="primary mini">用这些检索词继续</button>
@@ -165,6 +165,17 @@
               <h4>开题灵感 <span class="muted">都落在上面这些论文的空缺上，不是泛泛而谈</span></h4>
               <ul id="jInspiration"></ul>
             </div>
+          </section>
+
+          <!-- 追问：只用手上这一轮的材料回答（原来在旧链路 /api/ask 里） -->
+          <section class="ask-box" id="askBox" hidden>
+            <h3>追问这几篇 <span class="muted">只根据本轮的表与结论回答</span></h3>
+            <div class="ask-row2">
+              <input id="askInput" type="text" spellcheck="false" placeholder="例如：这几篇里谁的评测最不可复现？" />
+              <button id="askBtn" class="mini" type="button">提问</button>
+            </div>
+            <p class="ask-status" id="askStatus" hidden></p>
+            <div class="qa" id="qaList"></div>
           </section>
 
           <!-- 页脚放在卡内：这样中栏与右栏的卡片底边才对得上 -->
@@ -284,6 +295,6 @@
   </div>
 </dialog>
 
-<script src="/web/app.js?v=23"></script>
+<script src="/web/app.js?v=24"></script>
 </body>
 </html>

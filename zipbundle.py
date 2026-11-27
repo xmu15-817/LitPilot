@@ -17,7 +17,6 @@ What goes in:
 
 What stays out:
     * ``docs/`` ``evals/`` ``tests/`` — paperwork and evidence, not runtime
-    * the legacy chain — ``agent/`` ``static/`` ``server.py`` ``start_legacy.bat``
     * release tooling — publish_github / hf_space_export / push_* / probe_judgement
     * eval runners (``tools/run_eval.py`` ``tools/run_find_eval.py``) — they need
       ``evals/``, which is not shipped
@@ -43,8 +42,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 DIST = ROOT / "dist"
 
-# 只要"跑起来要用"的目录。agent/ 与 static/ 是旧链路（server.py:8848）的依赖，
-# docs/ 是文档、evals/ 是评测数据、tests/ 是自测——它们都不参与运行。
+# 只要"跑起来要用"的目录。docs/ 是文档、evals/ 是评测数据、tests/ 是自测——
+# 它们都不参与运行，所以不在名单里。
 INCLUDE_DIRS = ["tools", "web", "scripts"]
 INCLUDE_FILES = [
     "README.md", ".env.example", ".gitignore", "requirements.txt",
@@ -52,9 +51,8 @@ INCLUDE_FILES = [
     "start.bat", "check.bat", "打开配置.bat",
     "Dockerfile", ".dockerignore", "fly.toml", "render.yaml",
 ]
-# 按相对路径排除：旧链路入口、发布脚本、以及必须配合 evals/ 才能跑的评测脚本。
+# 按相对路径排除：发布脚本、以及必须配合 evals/ 才能跑的评测脚本。
 EXCLUDE_FILES = {
-    "server.py", "start_legacy.bat",
     "tools/run_eval.py", "tools/run_find_eval.py",
     "scripts/publish_github.py", "scripts/hf_space_export.py",
     "scripts/push_github.cmd", "scripts/push_space.cmd", "scripts/push_space.ps1",

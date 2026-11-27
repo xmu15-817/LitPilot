@@ -102,6 +102,34 @@ async def make_plan(topic: str, *, mock: bool = False) -> dict:
     }
 
 
+# 从旧链路（agent/core.py）搬过来的「先让用户选方向」：拆完题先给三个可选聚焦点。
+# 规则版不依赖模型，保证离线/无 key 时也有东西可点。
+_RULE_DIRECTIONS = (
+    "方法路线：只看各家做法有什么不同",
+    "评测口径：只看数据集与指标是否可比",
+    "时间切片：只看最近两年的工作",
+)
+
+
+async def directions(topic: str, *, mock: bool = False) -> list[str]:
+    """返回 3 个可选的研究方向（供 HITL 闸门展示）。"""
+    if mock or not config.llm_ready():
+        return list(_RULE_DIRECTIONS)
+    system = (
+        "你是文献检索助手。针对用户的研究题目，给出 3 个可以聚焦的方向，"
+        "每个方向≤14 字、要具体（指向做法/评测/时间范围之一），不要空话。"
+        '只输出 JSON：{"directions": ["...", "...", "..."]}'
+    )
+    try:
+        data = await llm.chat_json(system, f"研究题目：{topic}", temperature=0.3, retries=1)
+        picked = [str(d).strip() for d in (data.get("directions") or []) if str(d).strip()]
+        if picked:
+            return picked[:3]
+    except Exception:  # noqa: BLE001 - 方向只是建议，失败就用规则版
+        pass
+    return list(_RULE_DIRECTIONS)
+
+
 def _recent_window() -> str:
     from datetime import date
 

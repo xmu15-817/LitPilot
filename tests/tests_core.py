@@ -534,5 +534,47 @@ class Settings(unittest.TestCase):
             self.assertTrue(app._settings_writable(req("203.0.113.9")))
 
 
+class MergedFlows(unittest.TestCase):
+    """从旧链路合并进主链路的两个能力：先选方向、跑完追问。"""
+
+    def test_directions_fallback_returns_three(self):
+        import planner
+
+        dirs = asyncio.run(planner.directions("rag 切分策略", mock=True))
+        self.assertEqual(len(dirs), 3)
+        self.assertTrue(all(isinstance(d, str) and d for d in dirs))
+
+    def test_ask_context_only_uses_this_run(self):
+        """追问材料必须只含本轮的表与结论：越界的答案就是编造。"""
+        import app
+        from schema import Claim, Evidence, EvidenceLevel, Metric, RunResult, TableRow
+
+        def claim(cid: str, text: str, level: EvidenceLevel) -> Claim:
+            return Claim(claim_id=cid, paper_id="p1", text=text, section="Results",
+                         evidence=Evidence(evid_id=cid + "-e", paper_id="p1", claim_id=cid,
+                                           quote="q", level=level))
+
+        result = RunResult(
+            run_id="r1", topic="测试主题", mock=True,
+            table=[
+                TableRow(paper_id="p1", title="Paper One", year=2024, method="AS-Cut",
+                         dataset="NQ", metrics=[Metric(name="EM", value="46.2")],
+                         worst_level=EvidenceLevel.A, used_in_conclusion=True),
+                TableRow(paper_id="p2", title="Paper Two", year=2023, method="",
+                         worst_level=EvidenceLevel.C, used_in_conclusion=False),
+            ],
+            claims=[claim("c1", "可核对的结论", EvidenceLevel.A),
+                    claim("c2", "没核到的结论", EvidenceLevel.C)],
+        )
+        ctx = app.ask_context(result)
+        self.assertIn("Paper One", ctx)
+        self.assertIn("EM=46.2", ctx)
+        self.assertIn("可核对的结论", ctx)
+        # 弱证据要单独归到"不能当证据"那一节，而不是混在已核对结论里
+        self.assertIn("未核对的结论", ctx)
+        self.assertLess(ctx.index("已核对结论"), ctx.index("未核对的结论"))
+        self.assertIn("因证据不足未进入结论", ctx)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

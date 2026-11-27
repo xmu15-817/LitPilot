@@ -4,8 +4,7 @@ set PYTHONIOENCODING=utf-8
 setlocal
 cd /d "%~dp0"
 
-rem LitPilot 主入口：新版链路（planner/executor/memory/synth + 六工具 + A/B/C/D 核对）。
-rem 旧版本地演示仍在 start_legacy.bat（server.py + static/index.html，端口 8848）。
+rem LitPilot 唯一入口：planner/executor/memory/synth + 六工具 + A/B/C/D 核对。
 
 set "PY=.venv\Scripts\python.exe"
 
