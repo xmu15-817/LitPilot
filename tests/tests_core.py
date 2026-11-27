@@ -518,6 +518,32 @@ class Settings(unittest.TestCase):
             self.assertIsNone(config.adopt_active_connection())
             self.assertEqual(len(config.CONNECTIONS), 1)
 
+    def test_resaving_same_provider_keeps_the_chosen_model(self):
+        """只换 key 再保存，不该把你选过的模型重置成列表第一个。"""
+        import os
+
+        from fastapi.testclient import TestClient
+        from unittest.mock import AsyncMock
+
+        import app
+        import config
+        import llm
+
+        with (
+            mock.patch.dict(os.environ),
+            mock.patch.object(config, "write_env", lambda *a, **k: None),
+            mock.patch.object(config, "CONNECTIONS", []),
+            mock.patch.object(config, "DEEPSEEK_API_KEY", "sk-old-123456789"),
+            mock.patch.object(config, "DEEPSEEK_BASE_URL", "https://open.bigmodel.cn/api/paas/v4"),
+            mock.patch.object(config, "DEEPSEEK_MODEL", "glm-5.3-flashx"),
+            mock.patch.object(config, "_MOCK_ENV", ""),
+            mock.patch.object(llm, "list_models", AsyncMock(return_value=["glm-4.5", "glm-5.3-flashx"])),
+        ):
+            client = TestClient(app.app)
+            r = client.post("/api/settings", json={"api_key": "sk-new-987654321"})
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertEqual(config.DEEPSEEK_MODEL, "glm-5.3-flashx", "同供应商重存不该改模型")
+
     def test_public_deployment_only_lets_loopback_write(self):
         from starlette.requests import Request
 

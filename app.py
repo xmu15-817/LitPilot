@@ -321,10 +321,32 @@ async def save_settings(req: SettingsRequest, request: Request) -> dict:
         # 不如当面说清楚。
         raise HTTPException(status_code=400, detail="换了 URL 地址就要同时填这家的 API Key（不同供应商的 key 不通用）")
 
-    if not clean.get("model") and (clean.get("api_key") or changing_provider):
-        # 没填模型名就自动挑一个：问供应商 /models，取第一个。界面上因此不需要"手动填模型"。
-        # 换了供应商却一个模型都拉不到，说明 key 大概率不对——这时候不该悄悄沿用旧模型名，
-        # 否则会存下一条"bigmodel 下面挂着 deepseek-chat"的错配置。
+    # 模型名的确定顺序：显式指定 > 这家以前选过的 > 向供应商要列表取第一个。
+    # 关键点：**同一家供应商重新保存（比如只换 key）不能重置你选过的模型**——
+    # 以前这里无条件取 ids[0]，于是"再保存一次"会把你选的 glm-5.3-flashx 悄悄换回 glm-4.5。
+    if not clean.get("model") and changing_provider:
+        remembered = (config.find_connection(new_base) or {}).get("model") or ""
+        if remembered:
+            clean["model"] = remembered
+            updates["DEEPSEEK_MODEL"] = remembered
+        else:
+            try:
+                ids = await llm.list_models(
+                    api_key=clean.get("api_key") or config.DEEPSEEK_API_KEY,
+                    base_url=new_base,
+                )
+            except llm.LLMError:
+                ids = []
+            if ids:
+                updates["DEEPSEEK_MODEL"] = ids[0]
+                clean["model"] = ids[0]
+            else:
+                raise HTTPException(
+                    status_code=400,
+                    detail="没能从这家拉到模型列表（key 可能无效，或该地址不支持 /models）。先点「测试连接」确认，再保存。",
+                )
+    elif not clean.get("model") and not config.DEEPSEEK_MODEL:
+        # 极端情况：这家一条记录都没有，当前也没有模型名
         try:
             ids = await llm.list_models(
                 api_key=clean.get("api_key") or config.DEEPSEEK_API_KEY,
@@ -335,11 +357,6 @@ async def save_settings(req: SettingsRequest, request: Request) -> dict:
         if ids:
             updates["DEEPSEEK_MODEL"] = ids[0]
             clean["model"] = ids[0]
-        elif changing_provider:
-            raise HTTPException(
-                status_code=400,
-                detail="没能从这家拉到模型列表（key 可能无效，或该地址不支持 /models）。先点「测试连接」确认，再保存。",
-            )
     if not updates:
         raise HTTPException(status_code=400, detail="没有要保存的内容")
 
