@@ -35,6 +35,15 @@ problems: list[str] = []
 if missing:
     problems.append("JS 引用了但两页里都没有的 id: " + ", ".join(missing))
 
+# 这些 class 故意不写独立样式：它们要么复用父级排版，要么只是给 JS 定位用的钩子。
+# 列在这里是为了让"没定义的 class"这条检查只剩真问题，而不是每次都被噪声淹没。
+ALLOW_UNSTYLED = {
+    "brand-text",   # 品牌名，跟随 .brand 的排版
+    "gate-title",   # 闸门标题，靠内部 <strong>/<span> 排版
+    "find-cite", "find-code", "find-src",  # 复用 .mini / 默认行高的次要信息
+    "j-block",      # 研究判断的分块，间距由父级控制
+}
+
 # 开场页右上角必须有「安装客户端」；正式页不该出现它（它属于开场页，不是常驻工具）
 if 'class="install"' not in html_home:
     problems.append("开场页缺少「安装客户端」按钮")
@@ -76,7 +85,7 @@ print(f"home ids={len(re.findall(r'id=', html_home))} "
       f"app ids={len(re.findall(r'id=', html_app))} js refs={len(used)}")
 print("JS 引用了但两页里都没有的 id:", missing or "无")
 print("两页有但 JS 没用到的 id:", unused or "无")
-print("HTML/JS 用了但 CSS 没定义的 class:", sorted(classes_html - classes_css) or "无")
+print("HTML/JS 用了但 CSS 没定义的 class:", sorted(classes_html - classes_css - ALLOW_UNSTYLED) or "无")
 print("页面归属检查:", "通过" if not problems else "失败")
 
 for p in problems:

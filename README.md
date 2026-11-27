@@ -56,8 +56,10 @@ API（设置面板用的就是这几个）：
 ```
 GET  /api/settings        当前状态：llm_ready / 掩码后的 key / base_url / model / editable
 POST /api/settings        {api_key?, base_url?, model?, clear_key?} → 当场生效并写回 .env
-POST /api/settings/test   1 个 token 的 ping → {ok, model, latency_ms} 或 {ok:false, message}
-GET  /api/models          模型列表：本地已配置的（填过 key 保存过的）＋ 供应商 /models
+POST /api/settings/test   1 个 token 的 ping（测表单里的值，不落盘）→ {ok, model, latency_ms}
+GET  /api/models          按 API Key 分组的模型：{groups:[{label, models[], active}]}
+POST /api/settings/use    {id, model?} → 切到某一组（可指定组内模型）
+POST /api/settings/delete {id} → 删掉这一组（连同它的 key）
 ```
 
 **备用方式：改 `.env`**。`打开配置.bat` 保留下来就是走这条路——设置面板依赖服务活着，
@@ -175,6 +177,7 @@ API（和页面用的是同一套）：
 ```
 POST /api/verify            {arxiv|text|run_id+paper_index, mock?} → {job_id}
 GET  /api/verify/{job_id}   轮询：step / report
+POST /api/verify/{job_id}/cancel   取消还在跑的核对（逐条核对是并发 4 条在跑）
 GET  /api/verify/{job_id}/report.md   下载 Markdown 报告
 ```
 
@@ -252,6 +255,10 @@ POST /api/intent    {query} → {intent, arxiv_id, doi, hint}          # 输入�
 POST /api/cite      {doi|openalex, direction: refs|cites, limit?} → {items[], error}
 POST /api/code      {title, limit?} → {items[], error}               # GitHub 仓库线索，按题名缓存 7 天
 POST /api/runs      {topic, seed?: [{paper_id,title,year,authors,abstract,url,pdf_url,doi}], ...}
+GET  /api/runs/{id}/stream    SSE：先回放 JSONL，再接实时队列
+POST /api/runs/{id}/answer    {queries?: [...], direction?} → 闸门答复（方向或改过的检索词）
+POST /api/runs/{id}/cancel    取消这一轮（trace 里留痕，已产生的事件仍可回放）
+POST /api/ask       {run_id, question} → {answer, papers}            # 追问，只喂本轮的表与结论
 ```
 
 实测与限制：arXiv 对共享出口限流很紧（连续点会 429），所以查找结果按 query 缓存 6 小时；
@@ -317,17 +324,23 @@ Crossref 记录多半没有开放 PDF，Unpaywall 也找不到时会退化为只
   本轮的数字，凑不出两条时退回"沿这条线做年度切片，看口径是否收敛"。
 - **模型失败不消失**：模型给的 inspiration 为空就填规则版，和 followups 的处理一致。
 
-## 人机协同：先确认检索词，再开跑
+## 人机协同：先选方向 / 改检索词，再开跑
 
 勾上「先让我确认检索词」（默认勾着），这一轮会在拆完题之后**停一下**：时间线里出现一条橙色的
-`暂停：检索词先给你看一眼`，输入区下方展开三行可编辑的检索词，和一句倒计时。
+`暂停：先选方向，或直接改检索词`，下面先给**三个可选方向**，再是三行可编辑的检索词，和一句倒计时。
 
-- 改完点「用这些检索词继续」→ `POST /api/runs/{run_id}/answer {queries: [...]}`，检索按你改的词走，
+- 点一个方向 → `POST /api/runs/{run_id}/answer {direction: "…"}`，按「主题 + 聚焦点」重排检索词；
+  trace 里留一条 `按你选的方向重排检索词：…`。（只有模型改写成功才换检索词——规则模式拼不出
+  英文检索式，这时保留原词并在 decision 里写明原因。）
+- 改完点「用这些检索词继续」→ `{queries: [...]}`，检索按你改的词走，
   trace 里留一条 `检索词已按你的修改更新（3 条）`。
 - 点「跳过，用原计划」→ 原词原样交回，留一条 `检索词已确认（3 条）`。
 - 什么都不点 → **90 秒后自动继续**，trace 写 `没等到确认，按原检索词继续`。
 
-为什么是"检索词"而不是别的环节：方向错了，后面读得再仔细也是白读——这是整条链里唯一一处
+跑起来之后想停就点输入框旁的「取消」→ `POST /api/runs/{run_id}/cancel`：先放掉正在等待的闸门，
+再取消任务，trace 末尾留一条 `已取消（你点的，不是出错）`，已产生的事件仍可回放。
+
+为什么是"方向 + 检索词"而不是别的环节：方向错了，后面读得再仔细也是白读——这是整条链里唯一一处
 "用户比模型更清楚"的地方。为什么要有超时：演示现场没人点按钮，程序不能陪着一起卡死；到点继续，
 但把"本来可以干预"这件事写进 trace，而不是悄悄按默认值走。
 

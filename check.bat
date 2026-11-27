@@ -23,8 +23,8 @@ echo.
 echo [4] key files:
 dir /b app.py executor.py planner.py memory.py synth.py schema.py tools\base.py web\index.html .env 2>&1
 echo.
-echo [5] ports 8000 (new) / 8848 (legacy) usage:
-netstat -ano | findstr ":8000 :8848"
+echo [5] port 8000 usage:
+netstat -ano | findstr ":8000"
 echo.
 echo Done. Press any key to close.
 pause >nul
