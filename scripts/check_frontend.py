@@ -22,6 +22,16 @@ used = set(re.findall(r'\$\("([A-Za-z0-9_-]+)"\)', js))
 missing = sorted(used - ids)
 unused = sorted(ids - used)
 
+problems: list[str] = []
+
+# 编码自检：一次 PowerShell 的 GBK 往返就能把整页中文写成乱码，而页面照样"能打开"，
+# 只有肉眼看截图才会发现。这里提前拦住：出现 U+FFFD 或私用区字符就报错。
+for name, text in (("web/index.html", html_home), ("web/app.html", html_app),
+                   ("web/app.js", js), ("web/style.css", css)):
+    bad = [c for c in text if ord(c) == 0xFFFD or 0xE000 <= ord(c) <= 0xF8FF]
+    if bad:
+        problems.append(f"{name} 里有 {len(bad)} 个乱码字符（编码被破坏，中文会显示成方块/怪字）")
+
 classes_css = set(re.findall(r"\.([a-zA-Z][a-zA-Z0-9_-]*)\s*[,{:]", css))
 classes_html = set()
 for text in (html_home, html_app):
@@ -31,10 +41,8 @@ for attr in re.findall(r'class="([^"]+)"', js):
     # 模板字符串里的 ${...} 不是 class 名，过滤掉，否则输出里全是噪声
     classes_html.update(w for w in attr.split() if re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", w))
 
-problems: list[str] = []
 if missing:
     problems.append("JS 引用了但两页里都没有的 id: " + ", ".join(missing))
-
 # 这些 class 故意不写独立样式：它们要么复用父级排版，要么只是给 JS 定位用的钩子。
 # 列在这里是为了让"没定义的 class"这条检查只剩真问题，而不是每次都被噪声淹没。
 ALLOW_UNSTYLED = {
