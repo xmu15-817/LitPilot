@@ -1444,7 +1444,24 @@ async function loadModels() {
   $("modelEmpty").hidden = true;
   let data = { groups: [], provider_error: "" };
   try { data = await (await fetch("/api/models")).json(); } catch { }
-  const groups = data.groups || [];
+  let legacy = false;
+  let groups = data.groups;
+  if (!Array.isArray(groups)) {
+    // 旧后端只返回平铺的 items。前端新、后端旧（没重启）时会出现这种组合，
+    // 直接当空列表会让人以为"没配置成功"，所以折成一组照样显示，并提示重启。
+    legacy = true;
+    const items = data.items || [];
+    groups = items.length ? [{
+      id: data.current || "current",
+      label: "当前配置",
+      base_url: "",
+      models: items.map((x) => x.id),
+      model: data.current || "",
+      key_hint: "",
+      active: true,
+      legacy: true,
+    }] : [];
+  }
   if (!groups.length) {
     list.innerHTML = "";
     $("modelEmpty").hidden = false;
@@ -1459,6 +1476,8 @@ async function loadModels() {
         <span class="mid">${esc(m)}</span>
         ${m === data.current && g.active ? '<span class="tag">当前</span>' : ""}
       </button>`).join("") || '<p class="model-empty-hint">这组还没有记录到模型。</p>';
+    const delBtn = g.legacy ? "" :
+      `<button class="mini danger" type="button" data-del-conn="${esc(g.id)}" title="删除这组配置（连同 key）">删除</button>`;
     return `
       <div class="conn${g.active ? " active" : ""}" data-conn="${esc(g.id)}">
         <div class="conn-head">
@@ -1467,7 +1486,7 @@ async function loadModels() {
             <span class="conn-name">${esc(g.label)}</span>
             <span class="conn-meta">${models.length} 个模型${g.active ? " · 当前" : ""}${g.key_hint ? ` · ${esc(g.key_hint)}` : ""}</span>
           </button>
-          <button class="mini danger" type="button" data-del-conn="${esc(g.id)}" title="删除这组配置（连同 key）">删除</button>
+          ${delBtn}
         </div>
         <div class="conn-models"${g.active ? "" : " hidden"}>${rows}</div>
       </div>`;
@@ -1487,6 +1506,12 @@ async function loadModels() {
   [...list.querySelectorAll("[data-del-conn]")].forEach((btn) => {
     btn.onclick = () => deleteConnection(btn.dataset.delConn);
   });
+  if (legacy) {
+    const p = document.createElement("p");
+    p.className = "model-empty-hint";
+    p.textContent = "注意：后台还是旧版本（返回的是平铺列表，没有按 key 分组）。重启一次 LitPilot 后这里会按接入方分组，删除按钮也会生效。";
+    list.appendChild(p);
+  }
   if (data.provider_error) {
     const p = document.createElement("p");
     p.className = "model-empty-hint";
