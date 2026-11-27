@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>LitPilot · 工作台</title>
-<link rel="stylesheet" href="/web/style.css?v=20" />
+<link rel="stylesheet" href="/web/style.css?v=21" />
 </head>
 <body>
 <div class="workspace">
@@ -29,8 +29,8 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6h.09A1.7 1.7 0 0 0 10.11 3V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15.14 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.09a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.03z"/></svg>
         <span>模型设置</span>
       </button>
-      <!-- 未配置时是黄色警告；配置好之后变绿并显示当前模型名。点它也能打开设置 -->
-      <span class="pill" id="healthPill" role="button" tabindex="0" title="点这里打开模型设置">连接中…</span>
+      <!-- 只显示状态，不可点击：它是一枚指示灯，不是入口（入口是左边的「模型设置」） -->
+      <span class="pill" id="healthPill" title="当前模型状态">连接中…</span>
     </div>
   </aside>
 
@@ -251,10 +251,10 @@
   </div>
 
   <div class="settings-pane" id="paneModels">
-    <p class="settings-note">点一下直接切换，不用重新填 key。</p>
-    <ul class="model-list" id="modelList"></ul>
+    <p class="settings-note">按接入方（一个 API Key 一组）收起；点开是这组下面的模型，点模型即切换。</p>
+    <div class="model-list" id="modelList"></div>
     <p class="settings-empty" id="modelEmpty" hidden>
-      模型列表为空。请先到「API 配置」接入一个模型——填好 key 并保存后，这个模型名会自动出现在这里，下次直接选。
+      还没有接入任何模型。请到「API 配置」填一个 key 并保存——保存后这里会出现一组以接入方命名的模型。
     </p>
   </div>
 
@@ -287,6 +287,6 @@
   </div>
 </dialog>
 
-<script src="/web/app.js?v=20"></script>
+<script src="/web/app.js?v=21"></script>
 </body>
 </html>

@@ -6,6 +6,7 @@ Values come from environment (.env) with safe defaults so the app always boots.
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
@@ -140,6 +141,126 @@ def masked_key() -> str:
     return key[:6] + "…" + key[-4:] if len(key) > 12 else key[:2] + "…"
 
 
+# ---------------------------------------------------------------- 连接（一个 key 一组）
+# 模型列表按"接入方"分组显示：一个 key/base_url 是一组（bigmodel / deepseek / …）。
+# 组里存 key 本身——它和 DEEPSEEK_API_KEY 一样落在 .env（已 gitignore），这样切换
+# 模型不用重新填 key，删除整组时也能把 key 一起删掉。
+
+def label_from_base_url(url: str) -> str:
+    """把 API 地址折成一个短名字：open.bigmodel.cn -> bigmodel。"""
+    host = (url or "").split("//")[-1].split("/")[0].lower()
+    if not host:
+        return "API"
+    if "bigmodel" in host:
+        return "bigmodel"
+    parts = [p for p in host.split(".") if p and p not in ("www",)]
+    return parts[-2] if len(parts) >= 2 else parts[0]
+
+
+def _load_connections() -> list[dict]:
+    raw = os.getenv("LITPILOT_CONNECTIONS", "").strip()
+    if not raw:
+        return []
+    try:
+        data = json.loads(raw)
+    except Exception:
+        return []
+    out: list[dict] = []
+    for c in data if isinstance(data, list) else []:
+        if not isinstance(c, dict) or not c.get("base_url"):
+            continue
+        # 这里只做最基本的收拾；正规化在文件末尾统一做（normalize_base_url 定义在后面）
+        base = str(c["base_url"]).strip().rstrip("/")
+        out.append({
+            "id": base,
+            "label": str(c.get("label") or label_from_base_url(base)),
+            "base_url": base,
+            "key": _clean_key(str(c.get("key") or "")),
+            "model": str(c.get("model") or ""),
+            "models": [str(m) for m in (c.get("models") or []) if m],
+        })
+    return out
+
+
+CONNECTIONS: list[dict] = _load_connections()
+
+
+def connections() -> list[dict]:
+    return CONNECTIONS
+
+
+def _persist_connections() -> None:
+    try:
+        write_env({"LITPILOT_CONNECTIONS": json.dumps(CONNECTIONS, ensure_ascii=False, separators=(",", ":"))})
+    except OSError:
+        pass  # 只读卷：本次进程内仍然可用
+
+
+def find_connection(conn_id: str) -> dict | None:
+    return next((c for c in CONNECTIONS if c["id"] == conn_id), None)
+
+
+def upsert_connection(*, base_url: str, api_key: str, model: str) -> dict:
+    """保存一次配置 = 新增或更新一组连接（同一 base_url 视为同一组）。"""
+    base = normalize_base_url(base_url)
+    key = _clean_key(api_key)
+    conn = find_connection(base)
+    if conn is None:
+        conn = {"id": base, "label": label_from_base_url(base), "base_url": base,
+                "key": key, "model": model, "models": []}
+        CONNECTIONS.append(conn)
+    if key:
+        conn["key"] = key
+    if model:
+        conn["model"] = model
+        if model not in conn["models"]:
+            conn["models"].insert(0, model)
+    _persist_connections()
+    return conn
+
+
+def remember_models(base_url: str, models: list[str]) -> None:
+    """把供应商 /models 返回的那些名字记进对应连接，下次不用再问一遍。"""
+    conn = find_connection(normalize_base_url(base_url))
+    if conn is None:
+        return
+    added = False
+    for m in models:
+        if m and m not in conn["models"]:
+            conn["models"].append(m)
+            added = True
+    if added:
+        _persist_connections()
+
+
+def delete_connection(conn_id: str) -> bool:
+    """删掉一组；如果删的正是当前生效那组，api key 一起清掉（回到离线语料）。"""
+    global CONNECTIONS
+    conn = find_connection(conn_id)
+    if conn is None:
+        return False
+    CONNECTIONS = [c for c in CONNECTIONS if c["id"] != conn_id]
+    _persist_connections()
+    if DEEPSEEK_BASE_URL == conn["base_url"] and (not conn["key"] or conn["key"] == DEEPSEEK_API_KEY):
+        apply_llm_settings(api_key="")
+    return True
+
+
+def activate_connection(conn_id: str, model: str | None = None) -> dict | None:
+    """切到某一组（可同时指定组内模型），立刻生效，不改 .env 里的主 key 行以外的内容。"""
+    conn = find_connection(conn_id)
+    if conn is None:
+        return None
+    apply_llm_settings(api_key=conn["key"], base_url=conn["base_url"],
+                       model=model or conn["model"] or DEEPSEEK_MODEL)
+    if model and model != conn["model"]:
+        conn["model"] = model
+        if model not in conn["models"]:
+            conn["models"].insert(0, model)
+        _persist_connections()
+    return conn
+
+
 def llm_settings() -> dict:
     """「模型设置」要显示的全部状态（永远不含完整 key）。"""
     return {
@@ -212,3 +333,7 @@ def write_env(updates: dict[str, str], path: Path | None = None) -> Path:
     tmp.write_text("\n".join(out).rstrip() + "\n", encoding="utf-8")
     os.replace(tmp, target)
     return target
+# 连接表收尾：把 base_url 统一成 base 形态，并让 id 跟着它（normalize_base_url 在上面才定义）
+for _conn in CONNECTIONS:
+    _conn["base_url"] = normalize_base_url(_conn["base_url"])
+    _conn["id"] = _conn["base_url"]

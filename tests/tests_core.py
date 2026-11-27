@@ -471,6 +471,33 @@ class Settings(unittest.TestCase):
         # 已经是 base_url 的不该被改动
         self.assertEqual(config.normalize_base_url("https://api.deepseek.com"), "https://api.deepseek.com")
 
+    def test_connections_group_by_base_url(self):
+        """一个 key/base_url 一组：同一地址再保存只更新那组，不新增；删除整组连 key 一起删。"""
+        import config
+
+        with (
+            mock.patch.object(config, "write_env", lambda *a, **k: None),
+            mock.patch.object(config, "CONNECTIONS", []),
+        ):
+            c = config.upsert_connection(
+                base_url="https://open.bigmodel.cn/api/paas/v4/chat/completions",
+                api_key="sk-abc123456789",
+                model="glm-4-flash",
+            )
+            # 粘整条 endpoint 也会被收敛成 base_url，并据此取组名
+            self.assertEqual(c["id"], "https://open.bigmodel.cn/api/paas/v4")
+            self.assertEqual(c["label"], "bigmodel")
+            self.assertEqual(config.label_from_base_url("https://api.deepseek.com"), "deepseek")
+
+            config.upsert_connection(base_url=c["id"], api_key="", model="glm-4.5-flash")
+            self.assertEqual(len(config.CONNECTIONS), 1, "同一 base_url 不该新增一组")
+            self.assertIn("glm-4.5-flash", config.CONNECTIONS[0]["models"])
+            self.assertIn("glm-4-flash", config.CONNECTIONS[0]["models"])
+
+            self.assertTrue(config.delete_connection(c["id"]))
+            self.assertEqual(config.CONNECTIONS, [])
+            self.assertFalse(config.delete_connection(c["id"]))
+
     def test_public_deployment_only_lets_loopback_write(self):
         from starlette.requests import Request
 

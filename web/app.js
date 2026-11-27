@@ -317,11 +317,7 @@ async function boot() {
   $("tabModels").onclick = () => switchSettingsTab("models");
   $("tabApi").onclick = () => switchSettingsTab("api");
   $("settingsBannerGo").onclick = () => switchSettingsTab("api");
-  // 底栏那个状态标也能点开设置：未配置时直接落到 API 配置，已配置时看模型列表
-  $("healthPill").onclick = () => openSettings($("healthPill").classList.contains("ok") ? "models" : "api");
-  $("healthPill").addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("healthPill").click(); }
-  });
+  // 底栏那个状态标只是指示灯：不可点击，也不抢键盘焦点
   $("setSave").onclick = saveSettings;
   $("setTest").onclick = testSettings;
   $("setClear").onclick = clearSettings;
@@ -1426,52 +1422,112 @@ function fillSettingsForm(s) {
   $("setClear").hidden = !s.has_key;
 }
 
+/* 模型列表：按接入方（一个 API Key / base_url 一组）收起，点开看这组下的模型。
+   分隔只用横线，不做卡片——一屏里动辄几十个模型，边框会显得很吵。 */
+/* 保存后清空表单：这三个框清掉，只把已保存的值放进占位符里当提示。
+   避免下一次打开时以为"这些是还没保存的编辑内容"。 */
+function clearSettingsForm(s) {
+  $("setKey").value = "";
+  $("setKey").type = "password";
+  $("setKeyToggle").textContent = "显示";
+  $("setKey").placeholder = s && s.has_key ? `已配置 ${s.key_hint}（留空不修改）` : "sk-…";
+  $("setBase").value = "";
+  $("setBase").placeholder = s && s.base_url ? s.base_url : "https://api.deepseek.com";
+  $("setModel").value = "";
+  $("setModel").placeholder = s && s.model ? s.model : "deepseek-chat";
+  $("setClear").hidden = !(s && s.has_key);
+}
+
 async function loadModels() {
   const list = $("modelList");
-  list.innerHTML = '<li class="model-empty-hint">正在读取模型列表……</li>';
+  list.innerHTML = '<p class="model-empty-hint">正在读取模型列表……</p>';
   $("modelEmpty").hidden = true;
-  let data = { items: [], provider_error: "" };
+  let data = { groups: [], provider_error: "" };
   try { data = await (await fetch("/api/models")).json(); } catch { }
-  const items = data.items || [];
-  if (!items.length) {
+  const groups = data.groups || [];
+  if (!groups.length) {
     list.innerHTML = "";
     $("modelEmpty").hidden = false;
     return;
   }
   $("modelEmpty").hidden = true;
-  list.innerHTML = items.map((m) => `
-    <li>
-      <button class="model-item${m.id === data.current ? " current" : ""}" data-model="${esc(m.id)}">
-        <span class="id">${esc(m.id)}</span>
-        <span class="tag">${m.source === "configured" ? "已配置" : "供应商"}</span>
-        ${m.id === data.current ? '<span class="tag">当前</span>' : ""}
-      </button>
-    </li>`).join("");
-  [...list.querySelectorAll(".model-item")].forEach((btn) => {
-    btn.onclick = () => pickModel(btn.dataset.model);
+  list.innerHTML = groups.map((g) => {
+    const models = (g.models || []).length ? g.models : [g.model].filter(Boolean);
+    const rows = models.map((m) => `
+      <button class="model-row${m === data.current && g.active ? " current" : ""}" type="button"
+              data-conn="${esc(g.id)}" data-model="${esc(m)}">
+        <span class="mid">${esc(m)}</span>
+        ${m === data.current && g.active ? '<span class="tag">当前</span>' : ""}
+      </button>`).join("") || '<p class="model-empty-hint">这组还没有记录到模型。</p>';
+    return `
+      <div class="conn${g.active ? " active" : ""}" data-conn="${esc(g.id)}">
+        <div class="conn-head">
+          <button class="conn-toggle" type="button" data-toggle="${esc(g.id)}">
+            <span class="chev">▶</span>
+            <span class="conn-name">${esc(g.label)}</span>
+            <span class="conn-meta">${models.length} 个模型${g.active ? " · 当前" : ""}${g.key_hint ? ` · ${esc(g.key_hint)}` : ""}</span>
+          </button>
+          <button class="mini danger" type="button" data-del-conn="${esc(g.id)}" title="删除这组配置（连同 key）">删除</button>
+        </div>
+        <div class="conn-models"${g.active ? "" : " hidden"}>${rows}</div>
+      </div>`;
+  }).join("");
+
+  [...list.querySelectorAll("[data-toggle]")].forEach((btn) => {
+    btn.onclick = () => {
+      const box = btn.closest(".conn");
+      const body = box.querySelector(".conn-models");
+      body.hidden = !body.hidden;
+      box.classList.toggle("open", !body.hidden);
+    };
+  });
+  [...list.querySelectorAll(".model-row")].forEach((btn) => {
+    btn.onclick = () => useModel(btn.dataset.conn, btn.dataset.model);
+  });
+  [...list.querySelectorAll("[data-del-conn]")].forEach((btn) => {
+    btn.onclick = () => deleteConnection(btn.dataset.delConn);
   });
   if (data.provider_error) {
-    const p = document.createElement("li");
+    const p = document.createElement("p");
     p.className = "model-empty-hint";
-    p.textContent = `供应商模型列表没取到：${data.provider_error}（不影响已配置的模型）`;
+    p.textContent = `供应商模型列表没取到：${data.provider_error}（不影响已有记录）`;
     list.appendChild(p);
   }
 }
 
-async function pickModel(model) {
+async function useModel(connId, model) {
   try {
-    const r = await fetch("/api/settings", {
+    const r = await fetch("/api/settings/use", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model }),
+      body: JSON.stringify({ id: connId, model }),
     });
     const d = await r.json();
     if (!r.ok) return settingsStatus(d.detail || `HTTP ${r.status}`, true);
-    settingsStatus(`已切换到 ${d.model}`, false);
+    settingsStatus(`已切换到 ${model}`, false);
     updateSettingsBanner(d);
     await refreshHealth();
     loadModels();
   } catch (e) {
     settingsStatus(`切换失败：${e.message}`, true);
+  }
+}
+
+async function deleteConnection(connId) {
+  const label = (document.querySelector(`.conn[data-conn="${CSS.escape(connId)}"] .conn-name`) || {}).textContent || connId;
+  if (!confirm(`删除「${label}」这组配置？它会连同这组的 API Key 一起删掉。`)) return;
+  try {
+    const r = await fetch("/api/settings/delete", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: connId }),
+    });
+    const d = await r.json();
+    if (!r.ok) return settingsStatus(d.detail || `HTTP ${r.status}`, true);
+    settingsStatus(`已删除「${label}」`, false);
+    await refreshHealth();
+    updateSettingsBanner(d);
+    loadModels();
+  } catch (e) {
+    settingsStatus(`删除失败：${e.message}`, true);
   }
 }
 
@@ -1512,7 +1568,7 @@ async function saveSettings() {
 
   if (data.llm_ready) $("mockToggle").checked = false;
   await refreshHealth();
-  fillSettingsForm(data);
+  clearSettingsForm(data);   // 保存后表单默认清空，已保存的值只在占位符里提示
   updateSettingsBanner(data);
   const msg = data.llm_ready
     ? `已保存，模型就绪 · ${data.model}${data.persisted === false ? "（写不进 .env，重启后会丢）" : ""}`

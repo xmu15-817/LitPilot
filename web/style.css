@@ -147,8 +147,6 @@ body {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   text-align: center;
 }
-.pill[role="button"] { cursor: pointer; }
-.pill[role="button"]:hover { border-color: #cfcac1; color: var(--text); }
 .settings-btn {
   display: inline-flex; align-items: center; gap: 6px; flex: none;
   padding: 5px 9px; border: 1px solid var(--line); border-radius: 8px;
@@ -608,16 +606,38 @@ dialog.settings::backdrop { background: rgba(24, 28, 34, .38); }
 .settings-pane { padding: 0 0 4px; }
 .settings-note { margin: 0 16px 10px; font-size: 12px; line-height: 1.7; color: var(--muted); }
 .settings-empty { margin: 0 16px 16px; padding: 10px 12px; border-radius: 8px; background: var(--c-bg); color: var(--c); font-size: 12px; line-height: 1.7; }
-.model-list { list-style: none; margin: 0 16px 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.model-item {
-  display: flex; align-items: center; gap: 8px; width: 100%;
-  border: 1px solid var(--line); border-radius: 8px; background: #fcfbf9;
-  padding: 8px 10px; font: inherit; font-size: 13px; color: var(--text); text-align: left; cursor: pointer;
+/* 模型列表：按接入方（一个 API Key 一组）收起；组内模型只用横线分隔 */
+.model-list { margin: 0 16px 12px; }
+.conn + .conn { border-top: 1px solid var(--line); }
+.conn-head { display: flex; align-items: center; gap: 8px; }
+.conn-toggle {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px;
+  border: 0; background: transparent; padding: 9px 2px; cursor: pointer;
+  font: inherit; text-align: left; color: var(--text);
 }
-.model-item:hover { border-color: #c9d8f2; background: var(--accent-soft); }
-.model-item.current { border-color: #c9d8f2; background: var(--accent-soft); color: var(--accent); font-weight: 500; }
-.model-item .id { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 12.5px; }
-.model-item .tag { font-size: 10.5px; color: var(--faint); border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; }
+.conn-toggle:hover .conn-name { color: var(--accent); }
+.conn .chev { color: var(--faint); font-size: 10px; transition: transform .15s; }
+.conn.open .chev { transform: rotate(90deg); }
+.conn-name { font-size: 13px; font-weight: 600; }
+.conn-meta {
+  margin-left: auto; font: 10.5px var(--mono); color: var(--faint);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.conn-head .mini { flex: none; }
+.conn-models { padding: 0 0 6px 18px; }
+.model-row {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  border: 0; border-top: 1px solid var(--line-soft); background: transparent;
+  padding: 7px 2px; cursor: pointer; font: inherit; font-size: 12.5px; color: var(--text); text-align: left;
+}
+.model-row:first-child { border-top: 0; }
+.model-row:hover { color: var(--accent); }
+.model-row .mid {
+  flex: 1; min-width: 0; font-family: var(--mono); font-size: 12.5px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.model-row.current { color: var(--accent); font-weight: 600; }
+.model-row .tag { font-size: 10.5px; color: var(--faint); border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; }
 .model-empty-hint { margin: 0 16px 12px; font-size: 12px; color: var(--faint); }
 .settings-field { display: block; margin: 0 16px 12px; }
 .settings-field > span:first-child { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }

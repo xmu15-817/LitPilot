@@ -313,30 +313,95 @@ async def save_settings(req: SettingsRequest, request: Request) -> dict:
     config.apply_llm_settings(**clean)
     # 存进「模型列表」：下次直接选，不用重新填 key（这是"配置一次，反复切换"的关键）
     config.remember_model(config.DEEPSEEK_MODEL)
+    if "base_url" in clean or "api_key" in clean or "model" in clean:
+        config.upsert_connection(
+            base_url=config.DEEPSEEK_BASE_URL,
+            api_key=config.DEEPSEEK_API_KEY,
+            model=config.DEEPSEEK_MODEL,
+        )
     state = config.llm_settings()
     state["editable"] = True
     return {"ok": True, "persisted": persisted, "note": note, **state}
 
 
+class ConnectionRequest(BaseModel):
+    """对某一组连接（一个 key/base_url）的操作。id 就是它的 base_url。"""
+
+    id: str
+    model: str | None = None
+
+
+@app.post("/api/settings/use")
+async def use_connection(req: ConnectionRequest, request: Request) -> dict:
+    """切到某一组连接（可指定组内模型）。"""
+    if not _settings_writable(request):
+        raise HTTPException(status_code=403, detail="公网部署下只允许在本机切换模型。")
+    conn = config.activate_connection(req.id, (req.model or "").strip() or None)
+    if conn is None:
+        raise HTTPException(status_code=404, detail="这组配置不存在（可能已被删除）")
+    config.remember_model(config.DEEPSEEK_MODEL)
+    state = config.llm_settings()
+    state["editable"] = True
+    return {"ok": True, **state}
+
+
+@app.post("/api/settings/delete")
+async def delete_connection(req: ConnectionRequest, request: Request) -> dict:
+    """删掉一组连接（连同它的 key）。删的是当前生效那组时，会退回离线语料。"""
+    if not _settings_writable(request):
+        raise HTTPException(status_code=403, detail="公网部署下只允许在本机删除模型配置。")
+    if not config.delete_connection(req.id):
+        raise HTTPException(status_code=404, detail="这组配置不存在")
+    state = config.llm_settings()
+    state["editable"] = True
+    return {"ok": True, **state}
+
+
 @app.get("/api/models")
 async def models() -> dict:
-    """「模型列表」：本地记住的（填过 key 保存过的）＋ 供应商 /models 返回的。
+    """「模型列表」：按 API Key（也就是 base_url）分组返回。
 
-    顺序有意义：本地已配置的排前面（那些是验证过能用的），供应商列表排在后面。
-    供应商接口挂了不影响本地列表，但会把原因带回去，界面照实显示。
+    一组 = 一个接入方（bigmodel / deepseek / …），组里是它下面可用的模型。
+    组内模型来自两处：本地记下的（保存过的、上次从供应商拉到的）＋ 当前这组实时拉到的
+    `/models`。非当前组不联网，直接用本地记录——它们的 key 可能已经不可用了。
     """
-    items = [{"id": m, "source": "configured"} for m in config.known_models()]
-    known = {i["id"] for i in items}
+    groups: list[dict] = []
+    active_base = config.DEEPSEEK_BASE_URL
+    active = bool(config.DEEPSEEK_API_KEY)
+    for c in config.connections():
+        groups.append({
+            "id": c["id"],
+            "label": c["label"],
+            "base_url": c["base_url"],
+            "models": list(c["models"]),
+            "model": c["model"],
+            "key_hint": c["key"][:6] + "…" + c["key"][-4:] if len(c["key"]) > 12 else "",
+            "active": active and c["base_url"] == active_base,
+        })
+    # .env 里手填过 key、但还没落进连接表：也作为一组显示
+    if active and not any(g["active"] for g in groups):
+        groups.insert(0, {
+            "id": active_base,
+            "label": config.label_from_base_url(active_base),
+            "base_url": active_base,
+            "models": [config.DEEPSEEK_MODEL],
+            "model": config.DEEPSEEK_MODEL,
+            "key_hint": config.masked_key(),
+            "active": True,
+        })
+
     provider_error = ""
-    if config.llm_ready():
+    for g in groups:
+        if not g["active"]:
+            continue
         try:
-            for mid in await llm.list_models():
-                if mid not in known:
-                    items.append({"id": mid, "source": "provider"})
-                    known.add(mid)
+            live = await llm.list_models(api_key=config.DEEPSEEK_API_KEY, base_url=active_base)
+            merged = list(dict.fromkeys([config.DEEPSEEK_MODEL] + g["models"] + live))
+            g["models"] = merged
+            config.remember_models(active_base, live)
         except llm.LLMError as exc:
             provider_error = str(exc)
-    return {"items": items, "current": config.DEEPSEEK_MODEL, "provider_error": provider_error}
+    return {"groups": groups, "current": config.DEEPSEEK_MODEL, "provider_error": provider_error}
 
 
 @app.post("/api/settings/test")

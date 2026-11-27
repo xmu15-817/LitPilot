@@ -208,24 +208,25 @@ async def chat_json(
     raise LLMError(f"{' → '.join(tried) or 'no endpoint'} 都失败：{last_err}")
 
 
-async def list_models() -> list[str]:
+async def list_models(*, api_key: str | None = None, base_url: str | None = None) -> list[str]:
     """向供应商要模型清单（OpenAI 兼容的 GET /models）。
 
     这是「模型列表」里"供应商侧"的那一半——DeepSeek / OpenAI / OpenRouter / ollama
     都实现了这个端点，所以换个中转也不用改代码。拿不到就抛 LLMError，由调用方决定
     是显示"只有本地已配置的模型"还是把错误亮出来，而不是假装列表是空的。
     """
-    if not config.llm_ready():
+    key = (api_key or config.DEEPSEEK_API_KEY or "").strip()
+    base = config.normalize_base_url(base_url or config.DEEPSEEK_BASE_URL)
+    if not key:
         raise LLMError("还没有可用的 key")
-    target = targets()[0]
     try:
         async with httpx.AsyncClient(timeout=6) as client:
             r = await client.get(
-                f"{target['base_url']}/models",
-                headers={"Authorization": f"Bearer {target['api_key']}"},
+                f"{base}/models",
+                headers={"Authorization": f"Bearer {key}"},
             )
     except Exception as exc:  # noqa: BLE001
-        raise LLMError(f"连不上 {target['base_url']}：{type(exc).__name__}") from exc
+        raise LLMError(f"连不上 {base}：{type(exc).__name__}") from exc
     if r.status_code == 401:
         raise LLMError("key 无效（HTTP 401）")
     if r.status_code != 200:
