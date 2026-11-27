@@ -648,23 +648,8 @@ async function boot() {
   $("topic").addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); });
   $("topic").addEventListener("input", () => { scheduleIntentHint(); markSessionDirty(); });
 
-  // 左栏：模块 / 会话 / 新建 / 删除，全部用事件委托
-  $("modules").addEventListener("click", (e) => {
-    const del = e.target.closest("[data-del]");
-    if (del) { e.stopPropagation(); removeSession(del.dataset.module, del.dataset.del); return; }
-    const neu = e.target.closest("[data-new]");
-    if (neu) { e.stopPropagation(); newSession(neu.dataset.new); return; }
-    const ses = e.target.closest("[data-session]");
-    if (ses) { selectSession(ses.dataset.module, ses.dataset.session); return; }
-    const head = e.target.closest(".module-head");
-    if (head) {
-      const key = head.dataset.module;
-      if (state.module === key) {
-        state.openModules[key] = !state.openModules[key];
-        renderModules();
-      } else setModule(key);
-    }
-  });
+  // 左栏的点击/勾选/输入都在 boot 顶部统一绑到 onModulesClick / onModulesChange / onModulesInput，
+  // 这里不要再绑第二套——两套委托同时挂在 #modules 上，会把模块展开状态toggle 两次（等于没反应）。
 
   $("toSteps").onclick = () => showView("steps");
   $("toResults").onclick = () => showView("results");
