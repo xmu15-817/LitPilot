@@ -69,23 +69,28 @@ body {
 .right { min-height: 0; display: flex; }
 
 /* ---------- 品牌 ---------- */
-/* 图标与 LitPilot 齐平（同一行、垂直居中），副标题落到图标下方并左对齐。 */
+/* 图标与 LitPilot 同一行、垂直居中；整块放大到左栏宽度的 2/3 左右（264px 栏 → 约 170px）。
+   副标题落到这行下方，仍按整栏宽排版，这样长句子不会被挤成好几行。 */
 .brand {
   display: block; text-decoration: none; color: inherit;
-  padding: 2px 2px 0;
+  padding: 4px 2px 0;
+}
+.brand-row {
+  display: flex; align-items: center; gap: 12px;
+  width: 64%; min-width: 168px;
 }
 .brand .mark {
-  width: 34px; height: 34px; border-radius: 9px;
-  display: inline-grid; place-items: center; vertical-align: middle;
+  width: 52px; height: 52px; border-radius: 14px;
+  display: grid; place-items: center; flex: none;
   background: #1f2328; color: #fff;
-  font: 600 13px/1 var(--mono); letter-spacing: .5px;
+  font: 600 20px/1 var(--mono); letter-spacing: .5px;
 }
 .brand-name {
-  font-size: 18px; font-weight: 600; letter-spacing: .2px;
-  margin-left: 9px; vertical-align: middle;
+  font-size: 26px; font-weight: 700; letter-spacing: .2px;
+  white-space: nowrap;
 }
 .brand-sub {
-  display: block; margin-top: 7px;
+  display: block; margin-top: 9px;
   font-size: 11.5px; line-height: 1.55; color: var(--muted);
 }
 
