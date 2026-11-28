@@ -63,7 +63,7 @@ const state = {
 
   view: "steps",          // 中栏（写综述）：steps | results
   runId: null, es: null, events: 0, step: 0, conclusion: "", followups: [],
-  runLive: false, opened: {}, runCache: new Map(),
+  runLive: false, opened: {}, runCache: new Map(), esRunId: null,
 
   findItems: [], findPicked: new Set(), findSeq: 0, findData: null,
   findYear: 0, findSort: "rel", findHasPdf: false, findTop: false,
@@ -1492,11 +1492,14 @@ function listen(runId) {
   if (state.es) state.es.close();
   const es = new EventSource(`/api/runs/${runId}/stream`);
   state.es = es;
+  state.esRunId = runId;
   es.onopen = () => { $("streamState").hidden = true; };
   es.onmessage = (m) => {
     $("streamState").hidden = true;
     let ev;
     try { ev = JSON.parse(m.data); } catch { return; }
+    // 已经切到别的会话/别的轮次：这条流的事件不该再画进当前界面
+    if (state.runId !== runId) return;
     pushEvent(ev);
     if (ev.detail && ev.detail.gate === "queries") openGate(ev.detail);
     if (ev.node === "done") {
@@ -1833,6 +1836,17 @@ function relTime(ts) {
   return `${Math.floor(h / 24)} 天前`;
 }
 
+async function fetchTrace(runId) {
+  try {
+    const r = await fetch(`/api/runs/${runId}/trace`);
+    if (!r.ok) return [];
+    const d = await r.json();
+    return d.events || [];
+  } catch {
+    return [];
+  }
+}
+
 async function fetchRun(runId) {
   if (state.runCache.has(runId)) return state.runCache.get(runId);
   try {
@@ -2106,12 +2120,29 @@ async function openReviewSession() {
   const s = activeSession();
   renderRuns();
   if (!s || !s.runs || !s.runs.length) {
+    // 断开可能正在跑的实时流：它的进度属于另一个会话，不能漏到这个空界面里
+    if (state.es) { state.es.close(); state.es = null; }
+    state.esRunId = null;
+    state.runLive = false;
     resetStage();
+    state.runId = null;          // 看的是空会话：和"哪一轮"解绑，切回来才会重建
     showStage("steps");
     $("toSteps").hidden = false;
     return;
   }
-  const data = await fetchRun(s.runs[0].runId);
+  const runId = s.runs[0].runId;
+  // 换会话/换轮次（或者刚才被空会话清过）才重建；同一轮正在跑的不要动，否则会丢实时事件
+  if (state.runId !== runId || !document.querySelector("#trace .step-group")) {
+    resetStage();
+    state.runId = runId;
+    const events = await fetchTrace(runId);
+    events.forEach((ev) => pushEvent(ev));
+    const finished = events.some((e) => e.node === "done");
+    state.runLive = !finished;
+    markStep();
+    if (!finished && (!state.es || state.esRunId !== runId)) listen(runId);
+  }
+  const data = await fetchRun(runId);
   if (data) renderResults(data);
   showView(s.view === "results" ? "results" : "steps");
   $("toResults").hidden = !data;
