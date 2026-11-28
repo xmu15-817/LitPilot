@@ -66,7 +66,7 @@
       </p>
       <p class="mode-hint" id="modeHint" hidden></p>
       <div class="ask-opts">
-        <label class="switch" title="离线语料：不联网、不调用模型，断网也能演示">
+        <label class="switch" title="离线语料：不联网、不调用模型，仅演示">
           <input type="checkbox" id="mockToggle" checked />
           <span class="track"><span class="knob"></span></span>
           <span class="switch-text">离线语料</span>
@@ -352,10 +352,10 @@
   </div>
 </dialog>
 
-<!-- 在线问AI：附加上下文（最多 5 个会话） -->
+<!-- 在线问AI：附加会话（最多 5 个会话） -->
 <dialog id="attachDialog" class="settings attach-dialog" aria-labelledby="attachTitle">
   <header class="settings-head">
-    <h2 id="attachTitle">附加上下文</h2>
+    <h2 id="attachTitle">附加会话</h2>
     <button id="attachClose" class="icon-btn" type="button" aria-label="关闭">✕</button>
   </header>
   <div class="settings-body">
