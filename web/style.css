@@ -51,6 +51,8 @@ body {
 }
 /* 在线问AI 不需要右栏：直接收成两列，让对话区吃掉整块剩余宽度 */
 .workspace.chat-mode { grid-template-columns: 264px minmax(0, 1fr); }
+/* 找论文 / 核对论文 也没有右栏（本轮详情只属于写综述）：同样收成两列，别留一条空列 */
+.workspace.no-right { grid-template-columns: 264px minmax(0, 1fr); }
 
 .sidebar {
   min-height: 0;

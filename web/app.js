@@ -425,6 +425,8 @@ function applySession() {
   $("stage").hidden = chatting;
   $("verifyBlock").hidden = module !== "verify" || chatting;
   $("rightPane").hidden = module !== "review" || chatting;
+  // 右栏只在写综述时存在：其余模块把那一列也收掉，否则右侧会留一条 328px 的空带
+  document.querySelector(".workspace").classList.toggle("no-right", module !== "review");
   $("modeHint").hidden = true;
 
   if (chatting) {
