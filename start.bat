@@ -32,23 +32,31 @@ if not exist "%PY%" (
 
 set "PY=.venv\Scripts\python.exe"
 
-rem --- Step 2: dependencies (only once). 按 requirements.txt 装：只装 fastapi/uvicorn
-rem     会让 llm.py 在 import httpx 时炸掉，而这一步恰恰是别人第一次双击时最可能踩的。
-rem     三级回退：官方源 -> 清华镜像 -> 不锁版本。前两个都可能被网络挡住，但总要能装上一个。
+rem --- Step 2: dependencies (only once).
+rem     Tsinghua mirror first (works on most CN networks), official index as fallback.
+rem     pip output goes to logs\install.log: a first-time user should not see a traceback.
 "%PY%" -c "import fastapi, uvicorn, pypdf, httpx, dotenv" >nul 2>nul
 if errorlevel 1 (
+    if not exist logs mkdir logs >nul 2>nul
     echo [2/3] Installing dependencies, only once... this can take 1-3 minutes.
-    "%PY%" -m pip install -q --disable-pip-version-check -r requirements.txt
+    "%PY%" -m pip install -q --disable-pip-version-check --retries 2 --timeout 20 -i https://pypi.tuna.tsinghua.edu.cn/simple -r requirements.txt >>logs\install.log 2>&1
     if errorlevel 1 (
-        echo     Official index failed, trying Tsinghua mirror...
-        "%PY%" -m pip install -q --disable-pip-version-check -i https://pypi.tuna.tsinghua.edu.cn/simple -r requirements.txt
+        echo     Mirror blocked, trying official index...
+        "%PY%" -m pip install -q --disable-pip-version-check --retries 1 --timeout 20 -r requirements.txt >>logs\install.log 2>&1
     )
     if errorlevel 1 (
-        echo     Pinned versions failed, installing unpinned...
-        "%PY%" -m pip install -q --disable-pip-version-check fastapi uvicorn httpx pypdf python-dotenv
+        echo     Pinned versions unavailable, installing unpinned...
+        "%PY%" -m pip install -q --disable-pip-version-check --retries 2 --timeout 20 -i https://pypi.tuna.tsinghua.edu.cn/simple fastapi uvicorn httpx pypdf python-dotenv >>logs\install.log 2>&1
     )
     "%PY%" -c "import fastapi, uvicorn, pypdf, httpx, dotenv" >nul 2>nul
-    if errorlevel 1 goto fail
+    if errorlevel 1 (
+        echo.
+        echo Dependency install FAILED. Details are in logs\install.log
+        echo Try running this once, then start.bat again:
+        echo   .venv\Scripts\python -m pip install -i https://pypi.tuna.tsinghua.edu.cn/simple -r requirements.txt
+        goto fail
+    )
+    echo     Dependencies ready.
 )
 
 if not exist ".env" if exist ".env.example" copy /y ".env.example" ".env" >nul
