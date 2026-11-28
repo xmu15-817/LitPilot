@@ -806,6 +806,11 @@ async function boot() {
 
   // 写综述：上传本地论文
   $("uploadBtn").onclick = () => $("uploadFiles").click();
+  const savedLimit = localStorage.getItem("litpilot.limit");
+  if (savedLimit) $("limitSel").value = savedLimit;
+  $("limitSel").onchange = () => {
+    localStorage.setItem("litpilot.limit", $("limitSel").value);
+  };
   $("uploadFiles").onchange = async (e) => {
     const files = [...(e.target.files || [])];
     e.target.value = "";
@@ -1351,6 +1356,8 @@ async function startRun(topic, seeds) {
         seed: seeds && seeds.length ? seeds : undefined,
         // 用户上传的论文：和检索结果一起进入分析，表格里会标「用户上传」
         uploads: (activeSession()?.uploads || []).map((u) => u.paper),
+        // 每轮最多读几篇：用户在输入框右侧选的，夹在 1..20 之间由后端兜底
+        limit: Number($("limitSel").value) || 5,
         confirm_queries: !(seeds && seeds.length) && $("hitlToggle").checked,
       }),
     });

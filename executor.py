@@ -473,6 +473,7 @@ async def execute(
     trace: Trace | None = None,
     seeds: list[Paper] | None = None,
     uploads: list[Paper] | None = None,
+    limit: int | None = None,
     confirm_queries: bool = False,
 ) -> RunResult:
     started = datetime.now().astimezone().isoformat(timespec="seconds")
@@ -480,6 +481,7 @@ async def execute(
     llm.reset_usage()  # 成本按"这一轮"统计，别把进程里更早那几轮算进来
     tr = trace or Trace(run_id)
     uploads = list(uploads or [])
+    cap = max(1, min(20, limit or config.PAPER_LIMIT))
     st = State(topic=topic, mock=mock, inject_fault=inject_fault, hold=hold_for(run_id),
                uploads={p.paper_id for p in uploads})
 
@@ -569,11 +571,11 @@ async def execute(
     if seeds:
         # 用户在「找论文」里已经挑过一轮：这里不再搜，直接精读他挑的这几篇。
         # 重搜会让"我选的"和"表里的"对不上，这比少一次检索更糟。
-        papers, source = list(seeds)[: config.PAPER_LIMIT], "seed（来自「找论文」的勾选）"
+        papers, source = list(seeds)[:cap], "seed（来自「找论文」的勾选）"
     else:
         try:
             await _hold_point(st, tr)
-            papers, source = await search_papers(plan["queries"], mock=mock)
+            papers, source = await search_papers(plan["queries"], mock=mock, limit=cap)
         except ToolError as exc:
             st.failures += 1
             tr.emit("search", f"检索失败：{exc.reason}", tool="search_papers", status="error",
@@ -586,7 +588,7 @@ async def execute(
         papers = list(uploads) + [p for p in papers if p.paper_id not in up_ids]
         source = f"{source}+用户上传 {len(uploads)} 篇"
 
-    st.papers = papers[: max(config.PAPER_LIMIT, len(uploads or []))]
+    st.papers = papers[: max(cap, len(uploads or []))]
     if uploads:
         head = f"共 {len(st.papers)} 篇（{source}）"
         decision = "用户上传的论文与检索结果一起进入后续步骤；表里会注明来源"

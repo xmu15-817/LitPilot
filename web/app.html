@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>LitPilot · 工作台</title>
-<link rel="stylesheet" href="/web/style.css?v=33" />
+<link rel="stylesheet" href="/web/style.css?v=34" />
 </head>
 <body>
 <div class="workspace">
@@ -43,6 +43,17 @@
       <div class="ask-row">
         <input id="topic" type="text" spellcheck="false"
                placeholder="例如：检索增强生成中的片段切分策略对比" />
+        <label class="limit-pick" title="每轮最多读几篇（越多越慢）">
+          最多
+          <select id="limitSel">
+            <option value="3">3</option>
+            <option value="5" selected>5</option>
+            <option value="8">8</option>
+            <option value="10">10</option>
+            <option value="15">15</option>
+          </select>
+          篇
+        </label>
         <button id="uploadBtn" class="mini" type="button" title="上传本地论文（PDF），和检索结果一起进入分析">上传论文</button>
         <button id="runBtn" class="primary">运行</button>
         <button id="endBtn" class="mini danger" type="button" hidden title="结束这一轮（trace 保留，可回放）">结束任务</button>
@@ -356,6 +367,6 @@
   </footer>
 </dialog>
 
-<script src="/web/app.js?v=33"></script>
+<script src="/web/app.js?v=34"></script>
 </body>
 </html>

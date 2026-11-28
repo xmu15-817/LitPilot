@@ -139,6 +139,28 @@ async def _arxiv_by_ids(ids: list[str]) -> list[Paper]:
 
 _ARXIV_ID_RE = re.compile(r"\b(\d{4}\.\d{4,5})(?:v\d+)?\b")
 
+# 这些词单独出现说明不了任何问题（"synthesis"/"learning" 之类的通用词），
+# 相关性只看其余的"有信息量"的词。
+_GENERIC = {
+    "synthesis", "learning", "model", "models", "method", "methods", "based", "using",
+    "via", "new", "deep", "neural", "network", "networks", "analysis", "study", "studies",
+    "approach", "system", "systems", "data", "results", "survey", "review", "benchmark",
+    "evaluation", "generation", "efficient", "towards", "toward", "large", "language",
+    "languages", "training", "framework", "performance", "application", "applications",
+}
+
+
+def _distinctive_tokens(queries: list[str]) -> list[str]:
+    """从检索词里挑出真正能区分主题的词（去掉通用学术词与短词）。"""
+    out: list[str] = []
+    for q in queries:
+        for tok in re.findall(r"[A-Za-z][A-Za-z0-9\-]{3,}", q):
+            low = tok.lower()
+            if low in _GENERIC or low in out:
+                continue
+            out.append(low)
+    return out[:12]
+
 
 def _ids_from_web(hits: list[dict]) -> list[str]:
     """从网页结果里捞 arXiv 编号（URL / 标题 / 摘要里都可能出现）。"""
@@ -166,6 +188,21 @@ async def _web_discovered(queries: list[str], limit: int) -> tuple[list[Paper], 
     papers = await _arxiv_by_ids(ids)
     note = f"联网检索补到 {len(papers)} 篇候选（来自 {len(hits)} 条网页）"
     return papers[:limit], note
+
+
+def _keep_relevant(papers: list[Paper], queries: list[str]) -> tuple[list[Paper], list[Paper]]:
+    """按"有信息量的查询词"过滤候选：arXiv 会把查不到的罕见词丢掉，只剩通用词匹配。
+
+    返回 (保留, 剔除)。查询里没有可用词时不做过滤（不要凭空拦掉搜索）。
+    """
+    tokens = _distinctive_tokens(queries)
+    if not tokens:
+        return papers, []
+    kept, dropped = [], []
+    for p in papers:
+        blob = f"{p.title} {p.abstract or ''}".lower()
+        (kept if any(t in blob for t in tokens) else dropped).append(p)
+    return kept, dropped
 
 
 async def search_papers(
@@ -263,6 +300,21 @@ async def search_papers(
             f"近 {config.RECENT_YEARS} 年（{min_year} 起）没有检索到论文；不退回更早的文献",
             retryable=True,
         )
+
+    # 相关性闸：arXiv 在"罕见词查不到"时会**丢掉那个词**，只用剩下的通用词去匹配。
+    # 例如 delgocitinib synthesis 会退化成 synthesis，返回一堆图像/语音合成论文。
+    # 所以每篇候选必须至少命中一个"有信息量"的查询词，否则不进精读。
+    kept, dropped = _keep_relevant(fresh, queries)
+    if dropped and not kept:
+        names = "、".join(x.title[:36] for x in dropped[:3])
+        raise ToolError(
+            "search_papers",
+            f"检索到的 {len(dropped)} 篇都和主题词无关（只在通用词上命中，如《{names}》），已全部剔除。"
+            f"arXiv 对罕见术语/化合物名覆盖很差，可以换英文主题名，或直接在输入框旁「上传论文」把 PDF 带进来。",
+            retryable=True,
+        )
+    fresh = kept
+
     papers = fresh[:limit]
     source = "cache" if papers and all(p.fetched_from_cache for p in papers) else "arxiv"
     if web_added:
