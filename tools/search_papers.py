@@ -305,12 +305,20 @@ async def search_papers(
                 paper = _as_paper(item)
                 if paper:
                     collected.setdefault(paper.paper_id, paper)
-            if oa_err is not None:
-                extra_note = f"OpenAlex 这次没回（{_why(oa_err)}）"
-            elif oa_items:
-                extra_note = f"OpenAlex 补了 {len(oa_items)} 篇候选"
+            pmc_items, pmc_err = await _sources.europepmc_search(" ".join(queries)[:300], max(limit, 10))
+            for item in pmc_items:
+                paper = _as_paper(item)
+                if paper:
+                    collected.setdefault(paper.paper_id, paper)
+            added = len(oa_items) + len(pmc_items)
+            if added:
+                extra_note = f"多源补了 {added} 篇候选"
+                if oa_err is not None or pmc_err is not None:
+                    extra_note += f"（{'OpenAlex 没回' if oa_err else ''}{'、' if oa_err and pmc_err else ''}{'EuropePMC 没回' if pmc_err else ''}）"
+            elif oa_err is not None or pmc_err is not None:
+                extra_note = f"多源这次没回（{_why(oa_err or pmc_err)}）"
         except Exception as exc:  # noqa: BLE001 - 多源是增强，不是必需
-            extra_note = f"OpenAlex 没用上（{_why(exc)}）"
+            extra_note = f"多源没用上（{_why(exc)}）"
 
     # 模型联网检索：和关键词检索并行没用——它要先知道搜什么，所以放在 arXiv 之后，
     # 只用来"补漏"（arXiv 关键词没命中、但网页上提到的论文）。失败不影响主流程。
@@ -357,7 +365,7 @@ async def search_papers(
     papers = fresh[:take]
     source = "cache" if papers and all(p.fetched_from_cache for p in papers) else "arxiv"
     if extra_note and "补了" in extra_note:
-        source = f"{source}+openalex"
+        source = f"{source}+多源"
     if web_added:
         source = f"{source}+web（联网补 {web_added} 篇）"
     return papers, source

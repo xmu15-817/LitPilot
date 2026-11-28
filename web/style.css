@@ -236,6 +236,9 @@ body {
 .ask { padding: 13px 16px 11px; flex: none; }
 .ask-label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 8px; }
 .ask-row { display: flex; gap: 10px; align-items: center; }
+/* 模块专属控件：写综述是「篇数 + 上传」，找论文也是，但两者互斥 */
+.ask-inline { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+.ask-inline[hidden] { display: none; }
 /* 「最多 N 篇」：挤在输入框右侧，和上传/运行同一行 */
 .limit-pick {
   display: inline-flex; align-items: center; gap: 4px; flex: none;

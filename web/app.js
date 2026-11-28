@@ -412,6 +412,13 @@ function applySession() {
   // 聊天时把工作区收成两列（左栏 + 对话），右栏直接让出空间
   document.querySelector(".workspace").classList.toggle("chat-mode", chatting);
   $("chatPane").hidden = !chatting;
+  // 「找论文」只要输入框、篇数、上传；下载超时/确认检索词/运行提示都属于写综述
+  const finding = module === "find";
+  $("reviewOpts").hidden = finding;
+  $("findOpts").hidden = !finding;
+  $("optFault").hidden = finding;
+  $("optHitl").hidden = finding;
+  $("traceEmpty").hidden = finding;
   $("askCard").hidden = module === "verify" || chatting;
   $("stage").hidden = chatting;
   $("verifyBlock").hidden = module !== "verify" || chatting;
@@ -475,6 +482,35 @@ async function refreshHealth() {
     $("healthPill").className = "pill warn";
     return null;
   }
+}
+
+/* ---------- 找论文：上传本地论文，直接加进结果 ---------- */
+async function uploadFindFiles(files) {
+  const s = activeSession();
+  if (!s || state.module !== "find") return;
+  s.items = s.items || [];
+  for (const file of files) {
+    try {
+      const r = await fetch(`/api/upload/paper?filename=${encodeURIComponent(file.name)}`,
+        { method: "POST", body: file });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
+      if (!d.is_paper) {
+        alert(`《${d.filename}》不像论文：${d.reason}`);
+        continue;
+      }
+      s.items.unshift({
+        paper_id: d.paper.paper_id, title: d.paper.title, year: d.paper.year,
+        authors: d.paper.authors || [], venue: "用户上传", abstract: d.paper.abstract || "",
+        url: "", pdf_url: "", doi: "",
+        source: "用户上传", sources: ["用户上传"], score: 1, why: "你上传的本地论文",
+      });
+    } catch (e) {
+      alert(`上传《${file.name}》失败：${e.message}`);
+    }
+  }
+  saveSessions();
+  renderFind({ items: s.items, rerank: s.rerank || "bm25", notes: s.notes || [] });
 }
 
 /* ---------- 写综述：上传本地论文 ---------- */
@@ -852,6 +888,13 @@ async function boot() {
 
   // 写综述：上传本地论文
   $("uploadBtn").onclick = () => $("uploadFiles").click();
+  // 找论文：上传的 PDF 直接进结果列表
+  $("findUploadBtn").onclick = () => $("findUploadFiles").click();
+  $("findUploadFiles").onchange = async (e) => {
+    const files = [...(e.target.files || [])];
+    e.target.value = "";
+    if (files.length) await uploadFindFiles(files);
+  };
   const savedLimit = localStorage.getItem("litpilot.limit");
   if (savedLimit) $("limitSel").value = savedLimit;
   $("limitSel").onchange = () => {
@@ -1042,7 +1085,11 @@ async function doFind(query) {
   try {
     const res = await fetch("/api/find", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ query, limit: 10, mock: $("mockToggle").checked }),
+      body: JSON.stringify({
+        query,
+        limit: Number($("findLimit").value) || 20,
+        mock: $("mockToggle").checked,
+      }),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ detail: res.statusText }));

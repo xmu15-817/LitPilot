@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>LitPilot · 工作台</title>
-<link rel="stylesheet" href="/web/style.css?v=36" />
+<link rel="stylesheet" href="/web/style.css?v=37" />
 </head>
 <body>
 <div class="workspace">
@@ -43,26 +43,43 @@
       <div class="ask-row">
         <input id="topic" type="text" spellcheck="false"
                placeholder="例如：检索增强生成中的片段切分策略对比" />
-        <label class="limit-pick" title="每轮最多读几篇（越多越慢）">
-          最多
-          <select id="limitSel">
-            <option value="3">3</option>
-            <option value="5" selected>5</option>
-            <option value="8">8</option>
-            <option value="10">10</option>
-            <option value="15">15</option>
-            <option value="0">无上限</option>
-          </select>
-          篇
-        </label>
-        <button id="uploadBtn" class="mini" type="button" title="上传本地论文（PDF），和检索结果一起进入分析">上传论文</button>
+        <span class="ask-inline" id="reviewOpts">
+          <label class="limit-pick" title="每轮最多读几篇（越多越慢）">
+            最多
+            <select id="limitSel">
+              <option value="3">3</option>
+              <option value="5" selected>5</option>
+              <option value="8">8</option>
+              <option value="10">10</option>
+              <option value="15">15</option>
+              <option value="0">无上限</option>
+            </select>
+            篇
+          </label>
+          <button id="uploadBtn" class="mini" type="button" title="上传本地论文（PDF），和检索结果一起进入分析">上传论文</button>
+        </span>
+        <!-- 找论文：只要「最多 N 篇」和上传；其他开关在这一模块没有意义 -->
+        <span class="ask-inline" id="findOpts" hidden>
+          <label class="limit-pick" title="最多返回多少篇（尽量多翻，找到多少算多少）">
+            最多
+            <select id="findLimit">
+              <option value="10">10</option>
+              <option value="20" selected>20</option>
+              <option value="30">30</option>
+              <option value="50">50</option>
+            </select>
+            篇
+          </label>
+          <button id="findUploadBtn" class="mini" type="button" title="上传本地论文（PDF），直接加进下面的结果">上传论文</button>
+        </span>
         <button id="runBtn" class="primary">运行</button>
         <button id="endBtn" class="mini danger" type="button" hidden title="结束这一轮（trace 保留，可回放）">结束任务</button>
       </div>
       <input type="file" id="uploadFiles" accept=".pdf" multiple hidden />
+      <input type="file" id="findUploadFiles" accept=".pdf" multiple hidden />
       <div class="upload-list" id="uploadList" hidden></div>
       <p class="stream-state" id="streamState" hidden>连接中断，正在重连…（重连后会自动补齐事件）</p>
-      <p class="ask-note" id="traceEmpty">
+      <p class="ask-note" id="traceEmpty" data-review-only="1">
         点「<span id="hintBtn">运行</span>」，过程会实时填进下面的执行步骤里。步骤默认收起，点标题展开；一轮跑完后这里会切换成对比表与结论。
       </p>
       <p class="mode-hint" id="modeHint" hidden></p>
@@ -72,10 +89,10 @@
           <span class="track"><span class="knob"></span></span>
           <span class="switch-text">离线语料</span>
         </label>
-        <label class="check" title="第三篇论文首次下载超时，用来演示降级与重试">
+        <label class="check" id="optFault" title="第三篇论文首次下载超时，用来演示降级与重试">
           <input type="checkbox" id="faultToggle" checked /> 注入一次下载超时
         </label>
-        <label class="check" title="拆解完先停一下，把检索词给你看一眼；不改就点继续">
+        <label class="check" id="optHitl" title="拆解完先停一下，把检索词给你看一眼；不改就点继续">
           <input type="checkbox" id="hitlToggle" checked /> 先让我确认检索词
         </label>
       </div>
@@ -371,6 +388,6 @@
   </footer>
 </dialog>
 
-<script src="/web/app.js?v=36"></script>
+<script src="/web/app.js?v=37"></script>
 </body>
 </html>

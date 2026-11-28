@@ -131,6 +131,51 @@ def _openalex_item(work: dict) -> dict | None:
     }
 
 
+EUROPEPMC = "https://www.ebi.ac.uk/europepmc/webservices/rest/search"
+
+
+async def europepmc_search(query: str, limit: int) -> tuple[list[dict], Exception | None]:
+    """Europe PMC：生物医学 + 药物化学覆盖好，免费、无 key。
+
+    和 arXiv 互补：arXiv 上查不到的化合物名（如 delgocitinib），在这里一般能查到。
+    """
+    params = {
+        "query": query,
+        "format": "json",
+        "pageSize": str(max(3, min(limit, 25))),
+        "resultType": "core",
+    }
+    try:
+        async with httpx.AsyncClient(timeout=config.HTTP_TIMEOUT_S) as client:
+            r = await client.get(EUROPEPMC, params=params)
+        if r.status_code != 200:
+            raise RuntimeError(f"EuropePMC HTTP {r.status_code}")
+        data = r.json()
+    except Exception as exc:  # noqa: BLE001
+        return [], exc
+
+    items: list[dict] = []
+    for rec in (data.get("resultList") or {}).get("result") or []:
+        title = (rec.get("title") or "").strip().rstrip(".")
+        if not title:
+            continue
+        doi = (rec.get("doi") or "").strip()
+        year = rec.get("pubYear")
+        journal = ((rec.get("journalInfo") or {}).get("journal") or {}).get("title") or ""
+        items.append({
+            "paper_id": doi or rec.get("id") or title[:40],
+            "title": title,
+            "year": int(year) if str(year).isdigit() else None,
+            "authors": [a.strip() for a in (rec.get("authorString") or "").split(",") if a.strip()][:6],
+            "venue": journal or (rec.get("bookOrReportDetails") or {}).get("publisher") or "",
+            "abstract": (rec.get("abstractText") or "")[:400],
+            "url": f"https://doi.org/{doi}" if doi else
+                   f"https://europepmc.org/article/{rec.get('source', 'MED')}/{rec.get('id', '')}",
+            "pdf_url": "", "doi": doi, "source": "EuropePMC", "score": 0.5,
+        })
+    return items, None
+
+
 async def openalex_search(query: str, limit: int) -> tuple[list[dict], Exception | None]:
     """OpenAlex：覆盖最广的免费源，还带引用数和开放全文链接。"""
     params = {

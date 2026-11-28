@@ -419,6 +419,22 @@ def _cache_put(query: str, limit: int, data: dict) -> None:
         pass
 
 
+async def _llm_variants(query: str, *, mock: bool) -> list[str]:
+    """让模型把主题改写成几条检索式——关键词对不上但主题相关的论文，靠这一层捞回来。"""
+    if mock or not config.llm_ready():
+        return []
+    system = (
+        "把用户的研究主题改写成 2 条英文检索式：覆盖同义词、上下位词和子领域，"
+        "每条只写关键词（不要 AND/OR，不要引号）。只输出 JSON：{\"queries\": [\"...\", \"...\"]}"
+    )
+    try:
+        data = await llm.chat_json(system, f"研究主题：{query}", temperature=0.3, retries=1)
+        out = [str(q).strip() for q in (data.get("queries") or []) if str(q).strip()]
+        return out[:2]
+    except Exception:  # noqa: BLE001 - 扩展是增强，失败就用原查询
+        return []
+
+
 async def find(query: str, *, limit: int = 10, mock: bool = False) -> dict:
     q = (query or "").strip()
     if len(q) < 2:
@@ -458,18 +474,21 @@ async def find(query: str, *, limit: int = 10, mock: bool = False) -> dict:
             if not items:
                 raise ToolError("find", f"Crossref 上查不到 DOI {doi}")
         else:
-            (arxiv_papers, arxiv_err), cross, (oa, oa_err), (s2, s2_err), (doaj, doaj_err) = await asyncio.gather(
+            (arxiv_papers, arxiv_err), cross, (oa, oa_err), (s2, s2_err), (doaj, doaj_err), \
+                (pmc, pmc_err) = await asyncio.gather(
                 _search_arxiv(en_q, limit),
                 _crossref(q, max(3, limit // 2)),
                 sources.openalex_search(en_q, limit),
                 sources.s2_search(en_q, max(3, limit // 2)),
                 sources.doaj_search(q, max(3, limit // 2)),
+                sources.europepmc_search(en_q, max(3, limit // 2)),
             )
-            if arxiv_err is not None and not (cross or oa or s2 or doaj):
+            if arxiv_err is not None and not (cross or oa or s2 or doaj or pmc):
                 raise ToolError("find", f"arXiv：{_why(arxiv_err)}；其余来源这次也没有结果")
             # 每个源失败都单独说清楚：用户看到的是"少了一个源"，而不是"这个主题没有论文"
             for name, err in (("arXiv", arxiv_err), ("OpenAlex", oa_err),
-                              ("Semantic Scholar", s2_err), ("DOAJ", doaj_err)):
+                              ("Semantic Scholar", s2_err), ("DOAJ", doaj_err),
+                              ("Europe PMC", pmc_err)):
                 if err is not None:
                     notes.append(f"{name} 这次没返回结果（{_why(err)}）")
             # 检索层反思：某个源一条都没回，而别的源有五六条时，多半是这个词对它
@@ -499,6 +518,30 @@ async def find(query: str, *, limit: int = 10, mock: bool = False) -> dict:
                     more, _ = await sources.s2_search(broad, max(3, limit // 2))
                     if more:
                         s2 = more
+            # 模型参与检索：把主题改写成几条检索式，补上"关键词对不上但主题相关"的论文。
+            # 只用免费源，数量有限，失败就当没发生。
+            extras: list[dict] = []
+            if not mock and config.llm_ready():
+                try:
+                    variants = await _llm_variants(q, mock=mock)
+                    if variants:
+                        tasks = []
+                        for v in variants:
+                            tasks.append(sources.openalex_search(v, max(5, limit // 3)))
+                            tasks.append(sources.europepmc_search(v, max(5, limit // 3)))
+                        for res in await asyncio.gather(*tasks, return_exceptions=True):
+                            if isinstance(res, BaseException):
+                                continue
+                            for item in (res[0] or []):
+                                extras.append(item)
+                        if extras:
+                            notes.append(
+                                f"模型把主题改写成 {len(variants)} 条检索式（{'；'.join(variants)}），"
+                                f"额外补了 {len(extras)} 条候选"
+                            )
+                except Exception:  # noqa: BLE001
+                    extras = []
+
             title_like = len(q) > 25 and not trans_note
             items = [
                 _item(
@@ -517,7 +560,7 @@ async def find(query: str, *, limit: int = 10, mock: bool = False) -> dict:
             # DOAJ 是中文 OA 期刊唯一的合法入口，但它没有"相关度"字段，只能按返回序降分。
             for rank, item in enumerate(doaj):
                 item["score"] = round(max(0.05, 0.72 - rank * 0.04), 3)
-            items += cross + oa + s2 + doaj
+            items += cross + oa + s2 + doaj + pmc + extras
     except ToolError:
         raise
     except Exception as exc:  # noqa: BLE001
