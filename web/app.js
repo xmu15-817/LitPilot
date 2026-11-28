@@ -965,7 +965,10 @@ async function boot() {
     const tip = e.target.closest(".tip-btn");
     if (tip) { e.stopPropagation(); showMetricTip(tip); return; }
     const head = e.target.closest(".run-head");
-    if (head) head.closest(".run").classList.toggle("open");
+    if (head) {
+      head.closest(".run").classList.toggle("open");
+      selectRun(head.closest(".run").dataset.run);
+    }
   });
   document.addEventListener("click", (e) => { if (!e.target.closest("#metricTip")) hideMetricTip(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") hideMetricTip(); });
@@ -1908,7 +1911,7 @@ function runHtml(run, index, total, data) {
   const recall = (data && data.memory_recall) || [];
   const open = index === 0 ? " open" : "";
   return `
-  <div class="run${open}" data-run="${esc(run.runId)}">
+  <div class="run${open}${run.runId === state.runId ? " current" : ""}" data-run="${esc(run.runId)}">
     <button class="run-head" type="button">
       <b>第 ${total - index} 轮运行</b>
       <span class="run-when">${esc(relTime(run.at))}</span>
@@ -1929,6 +1932,31 @@ function runHtml(run, index, total, data) {
       </details>
     </div>
   </div>`;
+}
+
+/* 点右栏某一轮：中栏切到那一轮——步骤从 trace 回放，结果从 result 读 */
+async function selectRun(runId) {
+  const s = activeSession();
+  if (!s || !runId) return;
+  if (state.runId === runId && document.querySelector("#trace .step-group")) return;
+  s.runId = runId;
+  saveSessions();
+  state.runId = runId;
+  resetStage();
+  const events = await fetchTrace(runId);
+  events.forEach((ev) => pushEvent(ev));
+  const finished = events.some((e) => e.node === "done");
+  state.runLive = !finished;
+  if (!finished && (!state.es || state.esRunId !== runId)) listen(runId);
+  markStep();
+  const data = await fetchRun(runId);
+  if (data) {
+    renderResults(data);
+    showView("results");
+  } else {
+    showView("steps");
+  }
+  renderRuns();
 }
 
 async function renderRuns() {
@@ -2148,7 +2176,8 @@ async function openReviewSession() {
     $("toSteps").hidden = false;
     return;
   }
-  const runId = s.runs[0].runId;
+  const wanted = s.runId && s.runs.some((r) => r.runId === s.runId) ? s.runId : s.runs[0].runId;
+  const runId = wanted;
   // 换会话/换轮次（或者刚才被空会话清过）才重建；同一轮正在跑的不要动，否则会丢实时事件
   if (state.runId !== runId || !document.querySelector("#trace .step-group")) {
     resetStage();

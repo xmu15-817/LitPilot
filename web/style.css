@@ -627,6 +627,8 @@ tbody tr.detail-row td { background: #faf8f4; padding: 10px 12px 12px; }
 .runs-empty { margin: 4px 2px; font-size: 11.5px; line-height: 1.7; color: var(--faint); }
 .run { border: 1px solid var(--line-soft); border-radius: 10px; background: #fdfcfa; }
 .run.open { border-color: #cfd9ea; background: var(--paper); }
+/* 正在中栏显示的那一轮：给一条左边框，点哪轮一目了然 */
+.run.current { border-color: #c9d8f2; box-shadow: inset 3px 0 0 var(--accent); }
 .run-head {
   display: flex; align-items: center; gap: 8px; width: 100%;
   padding: 8px 10px; border: 0; background: transparent;
