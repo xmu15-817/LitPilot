@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>LitPilot · 工作台</title>
-<link rel="stylesheet" href="/web/style.css?v=43" />
+<link rel="stylesheet" href="/web/style.css?v=44" />
 </head>
 <body>
 <div class="workspace">
@@ -45,7 +45,7 @@
           <input id="topic" type="text" spellcheck="false"
                  placeholder="例如：检索增强生成中的片段切分策略对比" />
           <button id="similarBtn" class="in-input" type="button"
-                  title="上传一篇论文，按它归纳出的主题找相似工作" hidden>查找相似论文</button>
+                  title="上传一篇论文，按它归纳出的主题找相似工作" hidden>上传并查找相似论文</button>
         </div>
         <span class="ask-inline" id="reviewOpts">
           <label class="limit-pick" title="每轮最多读几篇（越多越慢）">
@@ -229,11 +229,11 @@
           <h2>找到的论文 <span class="muted" id="findCount">0 篇</span><span class="muted" id="findRerank"></span></h2>
           <!-- 选择与导出放在标题右侧：不用滚到底部才能点 -->
           <div class="find-actions" id="findActions" hidden>
-            <span class="muted" id="findSelected">已选 0 / 0 篇</span>
             <button id="seedBtn" class="ghost-primary find-act" disabled>用选中的论文写综述</button>
             <button id="bibBtn" class="mini find-act" disabled>导出 BibTeX</button>
             <button id="risBtn" class="mini find-act" disabled>导出 RIS</button>
             <button id="selectAllBtn" class="mini find-act" type="button" title="全选当前筛选下的所有论文（或取消全选）">全选</button>
+            <span class="muted" id="findSelected">已选 0 / 0 篇</span>
           </div>
         </div>
         <div class="stage-body">
@@ -395,6 +395,6 @@
   </footer>
 </dialog>
 
-<script src="/web/app.js?v=43"></script>
+<script src="/web/app.js?v=44"></script>
 </body>
 </html>

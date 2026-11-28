@@ -233,10 +233,12 @@ body {
 .card-head .mini:first-child { margin-left: 0; margin-right: auto; }
 
 /* 找论文：已选计数 + 全选 + 导出，整体贴到标题右侧 */
+/* 找论文：选择与导出整体贴到标题右侧，只留一点页边距 */
 .find-actions {
-  margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  justify-content: flex-end;
+  margin-left: auto; flex: 1; display: flex; align-items: center; gap: 8px;
+  flex-wrap: wrap; row-gap: 6px; justify-content: flex-end;
 }
+.find-card .card-head { padding-right: 2px; }
 .find-actions .mini, .find-actions .ghost-primary { margin-left: 0; }
 .find-actions #findSelected { font-size: 12px; white-space: nowrap; }
 /* 四个按钮只要求等高，宽度按文字走（等宽会把短标签撑成空盒子） */
@@ -272,13 +274,13 @@ body {
 /* 输入框内嵌按钮（找论文的「查找相似论文」） */
 .ask-input { position: relative; display: flex; flex: 1; min-width: 0; }
 .ask-input input { flex: 1; min-width: 0; }
-.ask-row.find-mode .ask-input input { padding-right: 122px; }
+.ask-row.find-mode .ask-input input { padding-right: 152px; }
 .in-input {
   position: absolute; right: 5px; top: 50%; transform: translateY(-50%);
-  border: 0; background: var(--accent-soft); color: var(--accent);
-  border-radius: 7px; font: inherit; font-size: 12px; padding: 5px 9px; cursor: pointer;
+  border: 0; background: #1f2328; color: #fff;
+  border-radius: 7px; font: inherit; font-size: 12px; padding: 6px 11px; cursor: pointer;
 }
-.in-input:hover { background: #dce9ff; }
+.in-input:hover { background: #11151a; }
 /* 写综述这一行的三个按钮大小一致 */
 .ask-btn { min-width: 96px; height: 36px; display: inline-flex; align-items: center; justify-content: center; }
 #topic {
