@@ -176,6 +176,64 @@ async def europepmc_search(query: str, limit: int) -> tuple[list[dict], Exceptio
     return items, None
 
 
+PUBMED_ESEARCH = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi"
+PUBMED_ESUMMARY = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi"
+
+
+async def pubmed_search(query: str, limit: int) -> tuple[list[dict], Exception | None]:
+    """PubMed：NCBI E-utilities，免 key（未配 key 时限 3 次/秒，这里只打两次）。
+
+    Europe PMC 和 PubMed 都是医学/药学的主力库，但索引不同——PubMed 的 MeSH 主题词
+    对"化合物名 + 适应症"这类检索更稳，所以两个都留着。
+    """
+    try:
+        async with httpx.AsyncClient(timeout=config.HTTP_TIMEOUT_S) as client:
+            r = await client.get(PUBMED_ESEARCH, params={
+                "db": "pubmed", "term": query, "retmode": "json",
+                "retmax": str(max(3, min(limit, 20))), "sort": "relevance",
+            })
+            if r.status_code != 200:
+                raise RuntimeError(f"PubMed esearch HTTP {r.status_code}")
+            ids = ((r.json().get("esearchresult") or {}).get("idlist") or [])[:limit]
+            if not ids:
+                return [], None
+            await asyncio.sleep(0.35)  # 未配 key 的 3 次/秒限速
+            r2 = await client.get(PUBMED_ESUMMARY, params={
+                "db": "pubmed", "id": ",".join(ids), "retmode": "json",
+            })
+            if r2.status_code != 200:
+                raise RuntimeError(f"PubMed esummary HTTP {r2.status_code}")
+            data = (r2.json().get("result") or {})
+    except Exception as exc:  # noqa: BLE001
+        return [], exc
+
+    items: list[dict] = []
+    for pid in ids:
+        rec = data.get(pid) or {}
+        title = (rec.get("title") or "").strip().rstrip(".")
+        if not title:
+            continue
+        doi = ""
+        for aid in rec.get("articleids") or []:
+            if (aid.get("idtype") or "") == "doi":
+                doi = (aid.get("value") or "").strip()
+        year = None
+        pubdate = rec.get("pubdate") or ""
+        if pubdate[:4].isdigit():
+            year = int(pubdate[:4])
+        items.append({
+            "paper_id": doi or f"pmid-{pid}",
+            "title": title,
+            "year": year,
+            "authors": [a.get("name", "").strip() for a in (rec.get("authors") or [])][:6],
+            "venue": (rec.get("fulljournalname") or rec.get("source") or "").strip(),
+            "abstract": "",
+            "url": f"https://pubmed.ncbi.nlm.nih.gov/{pid}/",
+            "pdf_url": "", "doi": doi, "source": "PubMed", "score": 0.5,
+        })
+    return items, None
+
+
 async def openalex_search(query: str, limit: int) -> tuple[list[dict], Exception | None]:
     """OpenAlex：覆盖最广的免费源，还带引用数和开放全文链接。"""
     params = {

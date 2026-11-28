@@ -944,6 +944,44 @@ async def chat_ask(req: ChatRequest) -> dict:
     return {"answer": answer, "used": used, "materials": mat_used, "audited": has_report}
 
 
+@app.post("/api/find/similar")
+async def find_similar(request: Request, filename: str = "upload.pdf",
+                       limit: int = 20, mock: bool | None = None) -> dict:
+    """「查找相似论文」：上传一篇 PDF，模型先归纳它的主题，再按主题去检索。
+
+    这样用户不需要自己总结关键词——他手上有一篇好论文，想找同一类工作。
+    """
+    data = await request.body()
+    if not data:
+        raise HTTPException(status_code=400, detail="空文件")
+    try:
+        info = uploads.save_paper(data, filename)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not info["is_paper"]:
+        raise HTTPException(status_code=400, detail=f"这不像一篇论文：{info['reason']}")
+
+    paper = info["paper"]
+    use_mock = config.DEFAULT_MOCK if mock is None else mock
+    topic = ""
+    if not use_mock and config.llm_ready():
+        try:
+            topic = await llm.chat_text(
+                "你在帮用户找相似论文。读题名和摘要，用一句中文写清它研究什么"
+                "（对象 + 方法 + 任务），不超过 40 字，不要客套话。",
+                f"题名：{paper['title']}\n摘要：{(paper.get('abstract') or '')[:800]}",
+                temperature=0.2, max_tokens=120,
+            )
+        except llm.LLMError:
+            topic = ""
+    topic = (topic or paper["title"]).strip().splitlines()[0][:120]
+    try:
+        result = await finder.find(topic, limit=max(1, min(50, limit)), mock=use_mock)
+    except ToolError as exc:
+        raise HTTPException(status_code=502, detail=exc.reason) from exc
+    return {"topic": topic, "paper": paper, **result}
+
+
 class VerifyRequest(BaseModel):
     arxiv: str | None = None
     text: str | None = None

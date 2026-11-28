@@ -31,8 +31,8 @@ const MODULE_ICON = {
   chat: '<svg class="module-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-8 8H7l-4 3v-5.2A8 8 0 0 1 3 12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/><path d="M8.5 11h7M8.5 14.5h4"/></svg>',
 };
 
-// 左栏的四种模块，顺序固定（在线问AI 放最后，和市面上的 agent 一致）
-const MODULE_ORDER = ["review", "find", "verify", "chat"];
+// 左栏的四种模块，顺序固定（和落地页一致：找论文在前，写综述在后）
+const MODULE_ORDER = ["find", "review", "verify", "chat"];
 
 const STEP_OF = {
   planner: 1, search: 2, memory: 2,
@@ -416,6 +416,8 @@ function applySession() {
   const finding = module === "find";
   $("reviewOpts").hidden = finding;
   $("findOpts").hidden = !finding;
+  $("similarBtn").hidden = !finding;
+  $("askRow").classList.toggle("find-mode", finding);
   $("optFault").hidden = finding;
   $("optHitl").hidden = finding;
   $("traceEmpty").hidden = finding;
@@ -484,33 +486,39 @@ async function refreshHealth() {
   }
 }
 
-/* ---------- 找论文：上传本地论文，直接加进结果 ---------- */
-async function uploadFindFiles(files) {
-  const s = activeSession();
-  if (!s || state.module !== "find") return;
-  s.items = s.items || [];
-  for (const file of files) {
-    try {
-      const r = await fetch(`/api/upload/paper?filename=${encodeURIComponent(file.name)}`,
-        { method: "POST", body: file });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
-      if (!d.is_paper) {
-        alert(`《${d.filename}》不像论文：${d.reason}`);
-        continue;
-      }
-      s.items.unshift({
-        paper_id: d.paper.paper_id, title: d.paper.title, year: d.paper.year,
-        authors: d.paper.authors || [], venue: "用户上传", abstract: d.paper.abstract || "",
-        url: "", pdf_url: "", doi: "",
-        source: "用户上传", sources: ["用户上传"], score: 1, why: "你上传的本地论文",
-      });
-    } catch (e) {
-      alert(`上传《${file.name}》失败：${e.message}`);
-    }
+/* ---------- 找论文：上传一篇论文，按它归纳出的主题找相似工作 ---------- */
+async function findSimilar(file) {
+  const st = $("findStatus");
+  st.hidden = false;
+  st.className = "verify-status";
+  st.textContent = `正在读《${file.name}》，让模型归纳主题…`;
+  const limit = Number($("findLimit").value) || 20;
+  const mock = $("mockToggle").checked;
+  let d;
+  try {
+    const r = await fetch(
+      `/api/find/similar?limit=${limit}&mock=${mock}&filename=${encodeURIComponent(file.name)}`,
+      { method: "POST", body: file },
+    );
+    d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
+  } catch (e) {
+    st.textContent = `查找相似论文失败：${e.message}`;
+    st.className = "verify-status error";
+    return;
   }
-  saveSessions();
-  renderFind({ items: s.items, rerank: s.rerank || "bm25", notes: s.notes || [] });
+  const s = activeSession();
+  if (s) {
+    s.query = d.topic;
+    s.items = d.items || [];
+    s.rerank = d.rerank || "bm25";
+    s.notes = d.notes || [];
+    saveSessions();
+  }
+  $("topic").value = d.topic;
+  renderFind(d);
+  showStage("find");
+  st.textContent = `按「${d.topic}」找到 ${(d.items || []).length} 篇`;
 }
 
 /* ---------- 写综述：上传本地论文 ---------- */
@@ -888,12 +896,12 @@ async function boot() {
 
   // 写综述：上传本地论文
   $("uploadBtn").onclick = () => $("uploadFiles").click();
-  // 找论文：上传的 PDF 直接进结果列表
-  $("findUploadBtn").onclick = () => $("findUploadFiles").click();
+  // 找论文：输入框里的「查找相似论文」
+  $("similarBtn").onclick = () => $("findUploadFiles").click();
   $("findUploadFiles").onchange = async (e) => {
-    const files = [...(e.target.files || [])];
+    const file = (e.target.files || [])[0];
     e.target.value = "";
-    if (files.length) await uploadFindFiles(files);
+    if (file) await findSimilar(file);
   };
   const savedLimit = localStorage.getItem("litpilot.limit");
   if (savedLimit) $("limitSel").value = savedLimit;

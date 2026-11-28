@@ -475,20 +475,21 @@ async def find(query: str, *, limit: int = 10, mock: bool = False) -> dict:
                 raise ToolError("find", f"Crossref 上查不到 DOI {doi}")
         else:
             (arxiv_papers, arxiv_err), cross, (oa, oa_err), (s2, s2_err), (doaj, doaj_err), \
-                (pmc, pmc_err) = await asyncio.gather(
+                (pmc, pmc_err), (pdb, pdb_err) = await asyncio.gather(
                 _search_arxiv(en_q, limit),
                 _crossref(q, max(3, limit // 2)),
                 sources.openalex_search(en_q, limit),
                 sources.s2_search(en_q, max(3, limit // 2)),
                 sources.doaj_search(q, max(3, limit // 2)),
                 sources.europepmc_search(en_q, max(3, limit // 2)),
+                sources.pubmed_search(en_q, max(3, limit // 2)),
             )
-            if arxiv_err is not None and not (cross or oa or s2 or doaj or pmc):
+            if arxiv_err is not None and not (cross or oa or s2 or doaj or pmc or pdb):
                 raise ToolError("find", f"arXiv：{_why(arxiv_err)}；其余来源这次也没有结果")
             # 每个源失败都单独说清楚：用户看到的是"少了一个源"，而不是"这个主题没有论文"
             for name, err in (("arXiv", arxiv_err), ("OpenAlex", oa_err),
                               ("Semantic Scholar", s2_err), ("DOAJ", doaj_err),
-                              ("Europe PMC", pmc_err)):
+                              ("Europe PMC", pmc_err), ("PubMed", pdb_err)):
                 if err is not None:
                     notes.append(f"{name} 这次没返回结果（{_why(err)}）")
             # 检索层反思：某个源一条都没回，而别的源有五六条时，多半是这个词对它
@@ -560,7 +561,7 @@ async def find(query: str, *, limit: int = 10, mock: bool = False) -> dict:
             # DOAJ 是中文 OA 期刊唯一的合法入口，但它没有"相关度"字段，只能按返回序降分。
             for rank, item in enumerate(doaj):
                 item["score"] = round(max(0.05, 0.72 - rank * 0.04), 3)
-            items += cross + oa + s2 + doaj + pmc + extras
+            items += cross + oa + s2 + doaj + pmc + pdb + extras
     except ToolError:
         raise
     except Exception as exc:  # noqa: BLE001
