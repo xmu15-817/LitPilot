@@ -11,3 +11,5 @@ tests/.tmp/
 tools/eval_run.log
 __pycache__/
 *.pyc
+# 用户上传的文件（测试也会写这里），不进版本库
+data/uploads/
