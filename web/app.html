@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>LitPilot · 工作台</title>
-<link rel="stylesheet" href="/web/style.css?v=46" />
+<link rel="stylesheet" href="/web/style.css?v=49" />
 </head>
 <body>
 <div class="workspace">
@@ -41,11 +41,12 @@
     <section class="card ask" id="askCard">
       <label class="ask-label" for="topic" id="askLabel">输入你想综述的主题，看看别人都做到了什么程度。</label>
       <div class="ask-row" id="askRow">
+        <button id="similarBtn" class="in-left" type="button"
+                title="上传一篇论文，按它归纳出的主题找相似工作" hidden>点击此处上传论文并自动查找相关论文</button>
         <div class="ask-input">
           <input id="topic" type="text" spellcheck="false"
                  placeholder="例如：检索增强生成中的片段切分策略对比" />
-          <button id="similarBtn" class="in-input" type="button"
-                  title="上传一篇论文，按它归纳出的主题找相似工作" hidden>上传并查找相似论文</button>
+          <button id="runBtn" class="primary in-right ask-btn">运行</button>
         </div>
         <span class="ask-inline" id="reviewOpts">
           <label class="limit-pick" title="每轮最多读几篇（越多越慢）">
@@ -62,7 +63,7 @@
           </label>
           <button id="uploadBtn" class="mini ask-btn" type="button" title="上传本地论文（PDF），和检索结果一起进入分析">上传论文</button>
         </span>
-        <!-- 找论文：只要「最多 N 篇」；上传入口在输入框内（查找相似论文） -->
+        <!-- 找论文：只要「最多 N 篇」；上传入口在输入框左侧（上传并自动查找） -->
         <span class="ask-inline" id="findOpts" hidden>
           <label class="limit-pick" title="最多返回多少篇（尽量多翻，找到多少算多少）">
             最多
@@ -75,7 +76,6 @@
             篇
           </label>
         </span>
-        <button id="runBtn" class="primary ask-btn">运行</button>
         <button id="endBtn" class="mini danger ask-btn" type="button" hidden title="结束这一轮（trace 保留，可回放）">结束任务</button>
       </div>
       <input type="file" id="uploadFiles" accept=".pdf" multiple hidden />
@@ -121,9 +121,11 @@
         每条带数字的声明能不能翻回一个真实、可打开、数值一致的来源；搜不到不等于不存在。
       </p>
       <div class="verify-form">
-        <input id="verifyArxiv" type="text" spellcheck="false"
-               placeholder="arXiv 编号或链接，例如 2005.11401" />
-        <button id="verifyBtn" class="primary">核对</button>
+        <div class="ask-input">
+          <input id="verifyArxiv" type="text" spellcheck="false"
+                 placeholder="arXiv 编号或链接，例如 2005.11401" />
+          <button id="verifyBtn" class="primary in-right">核对</button>
+        </div>
         <button id="verifyCancel" class="mini danger" type="button" hidden>取消</button>
       </div>
       <textarea id="verifyText" spellcheck="false"
@@ -395,6 +397,6 @@
   </footer>
 </dialog>
 
-<script src="/web/app.js?v=46"></script>
+<script src="/web/app.js?v=49"></script>
 </body>
 </html>

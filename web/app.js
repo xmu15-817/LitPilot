@@ -395,14 +395,6 @@ function setModule(module) {
   applySession();
 }
 
-function selectSession(module, id) {
-  state.module = module;
-  state.sessionId = id;
-  state.openModules = { review: false, find: false, verify: false };
-  state.openModules[module] = true;
-  renderModules();
-  applySession();
-}
 
 /* 把当前会话的内容铺到三栏里 */
 function applySession() {
@@ -999,30 +991,7 @@ async function boot() {
 }
 
 /* ---------- 会话操作 ---------- */
-function newSession(module) {
-  const s = createSession(module);
-  state.module = module;
-  state.sessionId = s.id;
-  if (state.openModules) state.openModules[module] = true;
-  renderModules();
-  applySession();
-  if (module !== "verify") $("topic").focus();
-}
 
-function removeSession(module, id) {
-  if (!confirm("删除这个会话？（只删界面里的记录，不影响已经跑完的 trace）")) return;
-  const list = sessionsOf(module);
-  const i = list.findIndex((s) => s.id === id);
-  if (i < 0) return;
-  list.splice(i, 1);
-  saveSessions();
-  if (state.sessionId === id) {
-    if (list.length) state.sessionId = list[0].id;
-    else state.sessionId = createSession(module).id;
-  }
-  renderModules();
-  applySession();
-}
 
 /* 输入框改动时把标题同步到会话上（标题就是主题 / 查询本身） */
 function markSessionDirty() {

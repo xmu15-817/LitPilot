@@ -161,8 +161,22 @@ def save_material(data: bytes, filename: str, kind: str) -> dict:
     }
 
 
+def _safe_material_id(material_id: str) -> str:
+    """附件 id 由客户端传进来，必须先白名单化，否则 `../` 能读出上传目录外的 txt。"""
+    clean = re.sub(r"[^a-f0-9]", "", (material_id or "").strip().lower())
+    return clean[:40]
+
+
 def read_material(material_id: str) -> str:
-    path = UPLOAD_DIR / f"chat-{material_id}.txt"
+    mid = _safe_material_id(material_id)
+    if not mid:
+        return ""
+    path = UPLOAD_DIR / f"chat-{mid}.txt"
+    # 兜底再确认一次解析结果没跳出上传目录（符号链接/Windows 路径差异都能挡住）
+    try:
+        path.resolve().relative_to(UPLOAD_DIR.resolve())
+    except ValueError:
+        return ""
     if not path.exists():
         return ""
     return path.read_text(encoding="utf-8")[:MAX_TEXT_CHARS]
