@@ -761,6 +761,12 @@ tbody tr.detail-row td { background: #faf8f4; padding: 10px 12px 12px; }
 }
 .chat-chip button:hover { opacity: 1; }
 .msg-meta { font-size: 10.5px; color: var(--faint); }
+/* 思考中的占位气泡：占的就是"下一句 AI 回答"的位置，秒数在这里跳 */
+.msg.thinking .msg-body {
+  color: var(--faint); background: #fbfaf7;
+  border-style: dashed; border-color: #d8d3c9;
+}
+.msg.thinking .msg-body #thinkSecs { font-variant-numeric: tabular-nums; color: var(--muted); }
 /* 输入区整体下移一点：提示语挪到输入框上方，底部留白收紧 */
 .chat-compose { padding: 6px 0 8px; }
 .chat-note { margin: 0 0 6px; }

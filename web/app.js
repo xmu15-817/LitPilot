@@ -76,7 +76,7 @@ const state = {
   stepTimes: {}, stepClock: null,
   paused: false,
   chatDefaultModel: "",
-  chatBusy: false, chatAbort: null,
+  chatBusy: false, chatAbort: null, chatBusySession: null,
   // 追问：按 run_id 存问答对，切换会话/轮次不会串
   asks: new Map(), resultRunId: null,
   verifyJobId: null,
@@ -551,7 +551,15 @@ function renderChat() {
   loadChatModels();
   const log = $("chatLog");
   const msgs = s.messages || [];
-  log.innerHTML = msgs.length
+  // 思考中：占位气泡就放在"下一句 AI 回答"的位置，秒数在这里跳，
+  // 不占用发送键（发送键只负责"结束"）。
+  const thinking = (state.chatBusy && state.chatBusySession === s.id)
+    ? `<div class="msg assistant thinking" id="chatThinking">
+         <div class="msg-role">LitPilot AI</div>
+         <div class="msg-body">思考中… <span id="thinkSecs">0</span> 秒</div>
+       </div>`
+    : "";
+  log.innerHTML = (msgs.length
     ? msgs.map((m) => `
       <div class="msg ${m.role}${m.error ? " error" : ""}">
         <div class="msg-role">${m.role === "user" ? "你" : "LitPilot AI"}</div>
@@ -563,7 +571,7 @@ function renderChat() {
         · 这个工具怎么用？三个功能区分别做什么？<br />
         · 引用可核对率（CCR）是怎么算的？<br />
         · 选中左侧「写综述」的会话后，让它总结那一轮跑出了什么。
-      </div>`;
+      </div>`) + thinking;
   log.scrollTop = log.scrollHeight;
   $("chatAttach").textContent = `附加上下文（${(s.attach || []).length}/5）`;
   $("chatModel").value = s.chatModel || "";
@@ -639,12 +647,16 @@ async function sendChat() {
 
   const btn = $("chatSend");
   state.chatBusy = true;
+  state.chatBusySession = s.id;
   state.chatAbort = new AbortController();
   const t0 = Date.now();
-  btn.textContent = "结束 · 0s";
+  btn.textContent = "结束";
+  // 秒数显示在对话里的占位气泡上（就是下一句回答的位置），按钮只负责结束
   const ticker = setInterval(() => {
-    btn.textContent = `结束 · ${Math.round((Date.now() - t0) / 1000)}s`;
+    const el = document.getElementById("thinkSecs");
+    if (el) el.textContent = String(Math.round((Date.now() - t0) / 1000));
   }, 500);
+  renderChat();
 
   const attachments = [];
   if (s.report) attachments.push({ id: s.report.id, name: s.report.name, kind: "report" });
@@ -676,6 +688,7 @@ async function sendChat() {
   } finally {
     clearInterval(ticker);
     state.chatBusy = false;
+    state.chatBusySession = null;
     state.chatAbort = null;
     btn.textContent = "发送";
     saveSessions();
