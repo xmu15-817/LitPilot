@@ -111,6 +111,7 @@ class TableRow(BaseModel):
     worst_level: EvidenceLevel = EvidenceLevel.D
     status: PaperStatus = PaperStatus.PENDING
     source: str = "full_text"
+    origin: str = ""          # 空 = 检索所得；"用户上传" = 用户自己传的那篇
     used_in_conclusion: bool = False
     from_cache: bool = False
 

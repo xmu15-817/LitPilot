@@ -708,6 +708,53 @@ tbody tr.detail-row td { background: #faf8f4; padding: 10px 12px 12px; }
 .attach-mod { font-size: 11px; color: var(--faint); border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; flex: none; }
 .attach-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* ---------- 在线问AI：上传 / 推理强度配色 / 文件 chip ---------- */
+.chat-head-actions { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+.chat-file-btn {
+  border: 1px solid var(--line); background: #fff; border-radius: 7px;
+  font: inherit; font-size: 12px; padding: 4px 10px; color: var(--muted); cursor: pointer;
+}
+.chat-file-btn:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+
+/* 附加上下文是一个"框"；模型与推理强度仍然无边框，靠字色和小圆点区分 */
+.chat-pill {
+  border: 1px solid var(--line); background: #fff; border-radius: 8px;
+  font: inherit; font-size: 12px; color: var(--muted); padding: 4px 9px; cursor: pointer;
+  max-width: none;
+}
+.chat-pill:hover { border-color: var(--accent); color: var(--accent); }
+
+/* 推理强度：低=灰 中=蓝 高=橙 */
+.effort { display: inline-flex; align-items: center; gap: 2px; }
+.effort::before {
+  content: ""; width: 7px; height: 7px; border-radius: 50%; flex: none;
+  background: var(--dot, #9aa3ad); margin-left: 2px;
+}
+.effort[data-level="low"] { --dot: #9aa3ad; }
+.effort[data-level="medium"] { --dot: #2f6fd0; }
+.effort[data-level="high"] { --dot: #d98a2b; }
+
+/* 上传的文件 */
+.chat-files, .upload-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+.upload-list { margin: 8px 0 0; }
+.chat-chip {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
+  font-size: 11.5px; color: var(--muted); background: #fff;
+  border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px;
+}
+.chat-chip.report { border-color: #c9d8f2; color: var(--accent); background: var(--accent-soft); }
+.chat-chip.upload { border-color: #d8e2cf; color: #4a6b3a; background: #f4f8f0; }
+.chat-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-chip button {
+  border: 0; background: transparent; color: inherit; cursor: pointer;
+  font-size: 12px; line-height: 1; padding: 0 1px; opacity: .7;
+}
+.chat-chip button:hover { opacity: 1; }
+.msg-meta { font-size: 10.5px; color: var(--faint); }
+/* 输入区整体下移一点：提示语挪到输入框上方，底部留白收紧 */
+.chat-compose { padding: 6px 0 8px; }
+.chat-note { margin: 0 0 6px; }
+
 /* ---------- 页脚（在结论卡内部，避免把卡片高度撑得和右栏不对齐） ---------- */
 .foot {
   margin-top: 16px; padding-top: 10px; border-top: 1px dashed var(--line-soft);

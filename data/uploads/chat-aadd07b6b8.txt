@@ -1,0 +1,240 @@
+Attention Is All You Need
+Vaswani, Ashish; Shazeer, Noam
+Abstract
+The dominant sequence transduction models are based on complex recurrent networks.
+1 Introduction
+Recurrent models have been the standard for sequence modeling.
+2 Method
+We propose the Transformer, based solely on attention mechanisms.
+3 Experiments
+We evaluate on WMT 2014 English-to-German translation and report BLEU 28.4.
+References
+[1] Bahdanau et al. Neural machine translation by jointly learning to align and translate.
+Attention Is All You Need
+Vaswani, Ashish; Shazeer, Noam
+Abstract
+The dominant sequence transduction models are based on complex recurrent networks.
+1 Introduction
+Recurrent models have been the standard for sequence modeling.
+2 Method
+We propose the Transformer, based solely on attention mechanisms.
+3 Experiments
+We evaluate on WMT 2014 English-to-German translation and report BLEU 28.4.
+References
+[1] Bahdanau et al. Neural machine translation by jointly learning to align and translate.
+Attention Is All You Need
+Vaswani, Ashish; Shazeer, Noam
+Abstract
+The dominant sequence transduction models are based on complex recurrent networks.
+1 Introduction
+Recurrent models have been the standard for sequence modeling.
+2 Method
+We propose the Transformer, based solely on attention mechanisms.
+3 Experiments
+We evaluate on WMT 2014 English-to-German translation and report BLEU 28.4.
+References
+[1] Bahdanau et al. Neural machine translation by jointly learning to align and translate.
+Attention Is All You Need
+Vaswani, Ashish; Shazeer, Noam
+Abstract
+The dominant sequence transduction models are based on complex recurrent networks.
+1 Introduction
+Recurrent models have been the standard for sequence modeling.
+2 Method
+We propose the Transformer, based solely on attention mechanisms.
+3 Experiments
+We evaluate on WMT 2014 English-to-German translation and report BLEU 28.4.
+References
+[1] Bahdanau et al. Neural machine translation by jointly learning to align and translate.
+Attention Is All You Need
+Vaswani, Ashish; Shazeer, Noam
+Abstract
+The dominant sequence transduction models are based on complex recurrent networks.
+1 Introduction
+Recurrent models have been the standard for sequence modeling.
+2 Method
+We propose the Transformer, based solely on attention mechanisms.
+3 Experiments
+We evaluate on WMT 2014 English-to-German translation and report BLEU 28.4.
+References
+[1] Bahdanau et al. Neural machine translation by jointly learning to align and translate.
+Attention Is All You Need
+Vaswani, Ashish; Shazeer, Noam
+Abstract
+The dominant sequence transduction models are based on complex recurrent networks.
+1 Introduction
+Recurrent models have been the standard for sequence modeling.
+2 Method
+We propose the Transformer, based solely on attention mechanisms.
+3 Experiments
+We evaluate on WMT 2014 English-to-German translation and report BLEU 28.4.
+References
+[1] Bahdanau et al. Neural machine translation by jointly learning to align and translate.
+Attention Is All You Need
+Vaswani, Ashish; Shazeer, Noam
+Abstract
+The dominant sequence transduction models are based on complex recurrent networks.
+1 Introduction
+Recurrent models have been the standard for sequence modeling.
+2 Method
+We propose the Transformer, based solely on attention mechanisms.
+3 Experiments
+We evaluate on WMT 2014 English-to-German translation and report BLEU 28.4.
+References
+[1] Bahdanau et al. Neural machine translation by jointly learning to align and translate.
+Attention Is All You Need
+Vaswani, Ashish; Shazeer, Noam
+Abstract
+The dominant sequence transduction models are based on complex recurrent networks.
+1 Introduction
+Recurrent models have been the standard for sequence modeling.
+2 Method
+We propose the Transformer, based solely on attention mechanisms.
+3 Experiments
+We evaluate on WMT 2014 English-to-German translation and report BLEU 28.4.
+References
+[1] Bahdanau et al. Neural machine translation by jointly learning to align and translate.
+Attention Is All You Need
+Vaswani, Ashish; Shazeer, Noam
+Abstract
+The dominant sequence transduction models are based on complex recurrent networks.
+1 Introduction
+Recurrent models have been the standard for sequence modeling.
+2 Method
+We propose the Transformer, based solely on attention mechanisms.
+3 Experiments
+We evaluate on WMT 2014 English-to-German translation and report BLEU 28.4.
+References
+[1] Bahdanau et al. Neural machine translation by jointly learning to align and translate.
+Attention Is All You Need
+Vaswani, Ashish; Shazeer, Noam
+Abstract
+The dominant sequence transduction models are based on complex recurrent networks.
+1 Introduction
+Recurrent models have been the standard for sequence modeling.
+2 Method
+We propose the Transformer, based solely on attention mechanisms.
+3 Experiments
+We evaluate on WMT 2014 English-to-German translation and report BLEU 28.4.
+References
+[1] Bahdanau et al. Neural machine translation by jointly learning to align and translate.
+Attention Is All You Need
+Vaswani, Ashish; Shazeer, Noam
+Abstract
+The dominant sequence transduction models are based on complex recurrent networks.
+1 Introduction
+Recurrent models have been the standard for sequence modeling.
+2 Method
+We propose the Transformer, based solely on attention mechanisms.
+3 Experiments
+We evaluate on WMT 2014 English-to-German translation and report BLEU 28.4.
+References
+[1] Bahdanau et al. Neural machine translation by jointly learning to align and translate.
+Attention Is All You Need
+Vaswani, Ashish; Shazeer, Noam
+Abstract
+The dominant sequence transduction models are based on complex recurrent networks.
+1 Introduction
+Recurrent models have been the standard for sequence modeling.
+2 Method
+We propose the Transformer, based solely on attention mechanisms.
+3 Experiments
+We evaluate on WMT 2014 English-to-German translation and report BLEU 28.4.
+References
+[1] Bahdanau et al. Neural machine translation by jointly learning to align and translate.
+Attention Is All You Need
+Vaswani, Ashish; Shazeer, Noam
+Abstract
+The dominant sequence transduction models are based on complex recurrent networks.
+1 Introduction
+Recurrent models have been the standard for sequence modeling.
+2 Method
+We propose the Transformer, based solely on attention mechanisms.
+3 Experiments
+We evaluate on WMT 2014 English-to-German translation and report BLEU 28.4.
+References
+[1] Bahdanau et al. Neural machine translation by jointly learning to align and translate.
+Attention Is All You Need
+Vaswani, Ashish; Shazeer, Noam
+Abstract
+The dominant sequence transduction models are based on complex recurrent networks.
+1 Introduction
+Recurrent models have been the standard for sequence modeling.
+2 Method
+We propose the Transformer, based solely on attention mechanisms.
+3 Experiments
+We evaluate on WMT 2014 English-to-German translation and report BLEU 28.4.
+References
+[1] Bahdanau et al. Neural machine translation by jointly learning to align and translate.
+Attention Is All You Need
+Vaswani, Ashish; Shazeer, Noam
+Abstract
+The dominant sequence transduction models are based on complex recurrent networks.
+1 Introduction
+Recurrent models have been the standard for sequence modeling.
+2 Method
+We propose the Transformer, based solely on attention mechanisms.
+3 Experiments
+We evaluate on WMT 2014 English-to-German translation and report BLEU 28.4.
+References
+[1] Bahdanau et al. Neural machine translation by jointly learning to align and translate.
+Attention Is All You Need
+Vaswani, Ashish; Shazeer, Noam
+Abstract
+The dominant sequence transduction models are based on complex recurrent networks.
+1 Introduction
+Recurrent models have been the standard for sequence modeling.
+2 Method
+We propose the Transformer, based solely on attention mechanisms.
+3 Experiments
+We evaluate on WMT 2014 English-to-German translation and report BLEU 28.4.
+References
+[1] Bahdanau et al. Neural machine translation by jointly learning to align and translate.
+Attention Is All You Need
+Vaswani, Ashish; Shazeer, Noam
+Abstract
+The dominant sequence transduction models are based on complex recurrent networks.
+1 Introduction
+Recurrent models have been the standard for sequence modeling.
+2 Method
+We propose the Transformer, based solely on attention mechanisms.
+3 Experiments
+We evaluate on WMT 2014 English-to-German translation and report BLEU 28.4.
+References
+[1] Bahdanau et al. Neural machine translation by jointly learning to align and translate.
+Attention Is All You Need
+Vaswani, Ashish; Shazeer, Noam
+Abstract
+The dominant sequence transduction models are based on complex recurrent networks.
+1 Introduction
+Recurrent models have been the standard for sequence modeling.
+2 Method
+We propose the Transformer, based solely on attention mechanisms.
+3 Experiments
+We evaluate on WMT 2014 English-to-German translation and report BLEU 28.4.
+References
+[1] Bahdanau et al. Neural machine translation by jointly learning to align and translate.
+Attention Is All You Need
+Vaswani, Ashish; Shazeer, Noam
+Abstract
+The dominant sequence transduction models are based on complex recurrent networks.
+1 Introduction
+Recurrent models have been the standard for sequence modeling.
+2 Method
+We propose the Transformer, based solely on attention mechanisms.
+3 Experiments
+We evaluate on WMT 2014 English-to-German translation and report BLEU 28.4.
+References
+[1] Bahdanau et al. Neural machine translation by jointly learning to align and translate.
+Attention Is All You Need
+Vaswani, Ashish; Shazeer, Noam
+Abstract
+The dominant sequence transduction models are based on complex recurrent networks.
+1 Introduction
+Recurrent models have been the standard for sequence modeling.
+2 Method
+We propose the Transformer, based solely on attention mechanisms.
+3 Experiments
+We evaluate on WMT 2014 English-to-German translation and report BLEU 28.4.
+References
+[1] Bahdanau et al. Neural machine translation by jointly learning to align and translate.

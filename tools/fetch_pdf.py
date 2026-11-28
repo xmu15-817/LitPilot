@@ -16,6 +16,8 @@ on the same bytes.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import httpx
 
 import config
@@ -46,6 +48,14 @@ async def fetch_pdf(paper: Paper, *, mock: bool = False, fault: bool = False,
             "fetch_pdf",
             f"下载超时（演示注入的故障，超过 {config.FETCH_TIMEOUT_S:.0f}s 上限）",
         )
+
+    # 用户上传的论文：本地已经有文件，直接用它，不走缓存大小校验也不走网络
+    if paper.pdf_path and Path(paper.pdf_path).exists():
+        with open(paper.pdf_path, "rb") as fh:
+            if fh.read(len(PDF_MAGIC)) == PDF_MAGIC:
+                paper.status = PaperStatus.FETCHED
+                paper.fetched_from_cache = True
+                return paper
 
     if mock:
         paper.status = PaperStatus.FETCHED

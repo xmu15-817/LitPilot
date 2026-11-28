@@ -34,6 +34,7 @@ import finder
 import hitl
 import llm
 import sources
+import uploads
 import verifier
 from executor import execute
 from schema import EvidenceLevel, Paper, RunResult
@@ -120,6 +121,9 @@ class SeedPaper(BaseModel):
     url: str = ""
     pdf_url: str = ""
     doi: str = ""
+    venue: str = ""
+    pdf_path: str | None = None
+    origin: str = ""
 
 
 class RunRequest(BaseModel):
@@ -127,6 +131,7 @@ class RunRequest(BaseModel):
     mock: bool | None = None
     inject_fault: bool | None = None
     seed: list[SeedPaper] | None = None
+    uploads: list[SeedPaper] | None = None
     confirm_queries: bool = False
 
 
@@ -540,6 +545,8 @@ async def create_run(req: RunRequest) -> dict:
             detail=f"最多带 {config.PAPER_LIMIT} 篇论文进综述（一次选太多，精读会超时且表格失去可比性）",
         )
     seeds = [await _seed_to_paper(s, i) for i, s in enumerate(req.seed or []) if s.title.strip()]
+    # 用户上传的论文：pdf_path 已经指向本地文件，fetch_pdf 会直接读它
+    up = [Paper(**s.model_dump(exclude={"origin"}), origin="用户上传") for s in (req.uploads or [])]
     if not mock and not config.llm_ready():
         raise HTTPException(
             status_code=400,
@@ -569,7 +576,8 @@ async def create_run(req: RunRequest) -> dict:
         entry = RUNS[run_id]
         try:
             await execute(run_id, topic, mock=mock, inject_fault=inject, trace=tr,
-                          seeds=seeds or None, confirm_queries=req.confirm_queries)
+                          seeds=seeds or None, uploads=up or None,
+                          confirm_queries=req.confirm_queries)
         except asyncio.CancelledError:
             # 用户点了取消：不是故障，但在 trace 里要留一行，回放时能看出这轮为什么断在这
             tr.emit("done", "已取消（你点的，不是出错）", status="warn",
@@ -854,13 +862,50 @@ class ChatMessage(BaseModel):
     content: str
 
 
+class ChatAttachment(BaseModel):
+    """聊天里上传的材料：id 指向 data/uploads/chat-<id>.txt。"""
+
+    id: str
+    name: str = ""
+    kind: str = "ref"          # report = 要审的论文报告；ref = 补充参考材料
+
+
 class ChatRequest(BaseModel):
     """在线问 AI 的一次发送：messages 是这段对话，contexts 是勾选的会话。"""
 
     messages: list[ChatMessage] = []
     contexts: list[dict] = []
+    attachments: list[ChatAttachment] = []
     model: str = ""
     effort: str = "medium"
+
+
+@app.post("/api/upload/paper")
+async def upload_paper(request: Request, filename: str = "upload.pdf") -> dict:
+    """写综述里的「上传论文」：存进本地 PDF 目录，抽文本、猜题名作者、判断像不像论文。
+
+    用原始 body 而不是 multipart：少一个 python-multipart 依赖，前端也只是一次 fetch。
+    """
+    data = await request.body()
+    if not data:
+        raise HTTPException(status_code=400, detail="空文件")
+    try:
+        return uploads.save_paper(data, filename)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/chat/upload")
+async def chat_upload(request: Request, filename: str = "upload.pdf", kind: str = "ref") -> dict:
+    """在线问AI 的材料上传：kind=report 是待审报告，kind=ref 是补充参考材料。"""
+    data = await request.body()
+    if not data:
+        raise HTTPException(status_code=400, detail="空文件")
+    kind = "report" if kind == "report" else "ref"
+    try:
+        return uploads.save_material(data, filename, kind)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.post("/api/chat")
@@ -878,6 +923,9 @@ async def chat_ask(req: ChatRequest) -> dict:
             detail="在线问 AI 需要模型：先在「模型设置」里填 API Key；离线语料模式不调用模型。",
         )
     context_text, used = chat.build_context(req.contexts)
+    material_text, mat_used, has_report = chat.build_materials(
+        [a.model_dump() for a in req.attachments]
+    )
     messages = [
         {"role": (m.role if m.role in ("user", "assistant") else "user"), "content": m.content[:4000]}
         for m in req.messages[-12:]
@@ -885,13 +933,13 @@ async def chat_ask(req: ChatRequest) -> dict:
     temperature = {"low": 0.2, "medium": 0.5, "high": 0.8}.get(req.effort, 0.5)
     try:
         answer = await llm.chat_text(
-            chat.system_prompt(context_text), messages,
-            temperature=temperature, max_tokens=1200 if req.effort == "high" else 900,
+            chat.system_prompt(context_text, material_text, has_report), messages,
+            temperature=temperature, max_tokens=1600 if (req.effort == "high" or has_report) else 900,
             model=(req.model or None),
         )
     except llm.LLMError as exc:
         raise HTTPException(status_code=502, detail=f"模型没回答上来：{exc}") from exc
-    return {"answer": answer, "used": used}
+    return {"answer": answer, "used": used, "materials": mat_used, "audited": has_report}
 
 
 class VerifyRequest(BaseModel):

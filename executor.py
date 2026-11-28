@@ -50,6 +50,8 @@ class State:
     rows: list[TableRow] = field(default_factory=list)
     failures: int = 0
     retries: int = 0
+    # 用户上传的论文 id：建表时给这些行打上"用户上传"的来源标记
+    uploads: set[str] = field(default_factory=set)
     # 暂停闸门：set=正常跑，clear=用户点了「暂停任务」，执行流会在下一个检查点停住
     hold: asyncio.Event | None = None
 
@@ -271,6 +273,9 @@ async def _verify(st: State, tr: Trace, paper: Paper, *, retry: bool = False) ->
 
 def _build(st: State, tr: Trace, *, final: bool) -> None:
     st.rows = build_rows(st.papers, st.fields, st.claims)
+    for row in st.rows:
+        if row.paper_id in st.uploads:
+            row.origin = "用户上传"
     usable = sum(1 for r in st.rows if r.used_in_conclusion)
     tr.emit(
         "table",
@@ -467,13 +472,16 @@ async def execute(
     inject_fault: bool,
     trace: Trace | None = None,
     seeds: list[Paper] | None = None,
+    uploads: list[Paper] | None = None,
     confirm_queries: bool = False,
 ) -> RunResult:
     started = datetime.now().astimezone().isoformat(timespec="seconds")
     t0 = time.perf_counter()
     llm.reset_usage()  # 成本按"这一轮"统计，别把进程里更早那几轮算进来
     tr = trace or Trace(run_id)
-    st = State(topic=topic, mock=mock, inject_fault=inject_fault, hold=hold_for(run_id))
+    uploads = list(uploads or [])
+    st = State(topic=topic, mock=mock, inject_fault=inject_fault, hold=hold_for(run_id),
+               uploads={p.paper_id for p in uploads})
 
     tr.emit("planner", f"开始：「{_short(topic, 40)}」", status="info",
             detail={"mode": "mock（离线演示语料）" if mock else "live（arXiv + DeepSeek）",
@@ -572,8 +580,17 @@ async def execute(
                     detail={"reason": exc.reason}, decision="本轮无候选，直接输出空结果与失败原因")
             papers, source = [], "failed"
 
-    st.papers = papers[: config.PAPER_LIMIT]
-    if seeds:
+    # 用户上传的论文排在最前面：他专门传了这篇，就该被读到，而不是被检索结果挤掉。
+    if uploads:
+        up_ids = {p.paper_id for p in uploads}
+        papers = list(uploads) + [p for p in papers if p.paper_id not in up_ids]
+        source = f"{source}+用户上传 {len(uploads)} 篇"
+
+    st.papers = papers[: max(config.PAPER_LIMIT, len(uploads or []))]
+    if uploads:
+        head = f"共 {len(st.papers)} 篇（{source}）"
+        decision = "用户上传的论文与检索结果一起进入后续步骤；表里会注明来源"
+    elif seeds:
         head = f"使用你勾选的 {len(st.papers)} 篇论文（{source}）"
         decision = "跳过主题检索，直接精读勾选的论文"
     else:

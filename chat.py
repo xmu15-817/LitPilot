@@ -120,11 +120,52 @@ def build_context(contexts: Iterable[dict]) -> tuple[str, list[str]]:
     return text, used
 
 
-def system_prompt(context_text: str) -> str:
-    if not context_text:
-        return BRIEF + "\n\n用户这次没有选任何会话作为上下文。"
-    return (
-        BRIEF
-        + "\n\n下面是用户勾选的会话上下文（真实运行结果，回答时优先引用它们）：\n"
-        + context_text
-    )
+AUDIT_RULES = """\
+
+用户上传了一份**已经写完的论文报告**，要求你审阅并给出修改意见。必须遵守：
+1. 逐条核验报告里的每一个数据、每一条结论的出处——除非那是报告自己的实验得出的结论。
+2. 可用的出处只有三种：报告里标注的文献、你手上的会话上下文、以及「补充参考材料」里的内容。
+3. 核不到出处的，明确写「核不到出处」，并说明缺什么（缺 DOI / 缺原文 / 材料里没有这条）；
+   绝对不许编造来源、数字或页码。
+4. 如果报告的说法与来源冲突，必须指出冲突：报告写 X，来源 Y 写的是什么。
+5. 最后给修改意见，分「必须改 / 建议改 / 存疑」三档，每条都写清依据。
+6. 先给一段总体判断，再分条列；不要假装自己下载过论文或查过数据库。\
+"""
+
+
+def build_materials(attachments: list[dict]) -> tuple[str, list[str], bool]:
+    """把聊天里上传的材料读出来。返回 (正文, 用到的文件名, 是否含待审报告)。"""
+    if not attachments:
+        return "", [], False
+    import uploads  # 延迟导入：chat 模块本身不依赖存储
+
+    parts: list[str] = []
+    used: list[str] = []
+    has_report = False
+    for a in attachments[:6]:
+        name = str(a.get("name") or "未命名文件")
+        kind = "report" if a.get("kind") == "report" else "ref"
+        text = uploads.read_material(str(a.get("id") or ""))
+        if not text:
+            continue
+        if kind == "report":
+            has_report = True
+        label = "待审的论文报告" if kind == "report" else "补充参考材料"
+        parts.append(f"### {label}：{name}\n{text[:18000]}")
+        used.append(name)
+    return "\n\n".join(parts)[:40000], used, has_report
+
+
+def system_prompt(context_text: str, material_text: str = "", has_report: bool = False) -> str:
+    prompt = BRIEF
+    if material_text:
+        prompt += "\n\n下面是用户这次上传的材料（原文摘录）：\n" + material_text
+    if has_report:
+        prompt += AUDIT_RULES
+    if context_text:
+        prompt += ("\n\n下面是用户勾选的会话上下文（真实运行结果，回答时优先引用它们）：\n"
+                   + context_text)
+    else:
+        prompt += "\n\n用户这次没有选任何会话作为上下文。"
+    return prompt
+

@@ -76,6 +76,7 @@ const state = {
   stepTimes: {}, stepClock: null,
   paused: false,
   chatDefaultModel: "",
+  chatBusy: false, chatAbort: null,
   // 追问：按 run_id 存问答对，切换会话/轮次不会串
   asks: new Map(), resultRunId: null,
   verifyJobId: null,
@@ -122,13 +123,15 @@ function sessionTitle(module, payload) {
 
 function createSession(module) {
   const s = { id: newId(), module, at: Date.now(), title: "新会话", view: "steps" };
-  if (module === "review") { s.topic = ""; s.runs = []; }
+  if (module === "review") { s.topic = ""; s.runs = []; s.uploads = []; }
   if (module === "find") { s.query = ""; s.items = []; s.rerank = ""; s.notes = []; }
   if (module === "verify") { s.arxiv = ""; s.text = ""; s.report = null; }
   if (module === "chat") {
     s.title = "新对话";
     s.messages = [];
     s.attach = [];        // 勾选的其他会话 id，最多 5 个
+    s.report = null;      // 待审的论文报告（一个）
+    s.refs = [];          // 补充文献（可多个）
     s.chatModel = "";     // 空 = 跟随全局默认模型
     s.effort = "medium";
   }
@@ -415,6 +418,7 @@ function applySession() {
     $("hintBtn").textContent = MODE_UI.review.button;
     $("topic").placeholder = MODE_UI.review.placeholder;
     $("topic").value = s ? s.topic || "" : "";
+    renderUploads();
     openReviewSession();
   } else if (module === "find") {
     $("askLabel").textContent = MODE_UI.find.label;
@@ -463,6 +467,55 @@ async function refreshHealth() {
   }
 }
 
+/* ---------- 写综述：上传本地论文 ---------- */
+function renderUploads() {
+  const s = activeSession();
+  const box = $("uploadList");
+  const list = (s && s.uploads) || [];
+  if (!list.length) { box.hidden = true; box.innerHTML = ""; return; }
+  box.hidden = false;
+  box.innerHTML = list.map((u) => `
+    <span class="chat-chip upload" title="${esc(u.reason || "")}">
+      <span>${esc(u.paper.title)}${u.paper.authors?.length ? " · " + esc(u.paper.authors[0]) : ""}</span>
+      <button type="button" data-del-upload="${esc(u.paper.paper_id)}" title="移除">×</button>
+    </span>`).join("");
+}
+
+async function uploadReviewFiles(files) {
+  const s = activeSession();
+  if (!s || state.module !== "review") return;
+  s.uploads = s.uploads || [];
+  for (const file of files) {
+    if (s.uploads.length >= 5) {
+      pushEvent({ node: "planner", status: "warn", ts: new Date().toISOString(),
+        title: "最多上传 5 篇论文", ungrouped: true });
+      break;
+    }
+    try {
+      const r = await fetch(`/api/upload/paper?filename=${encodeURIComponent(file.name)}`,
+        { method: "POST", body: file });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
+      if (!d.is_paper) {
+        // 识别结果认为不是论文：告知，并且不加入本轮分析
+        pushEvent({ node: "planner", status: "warn", ts: new Date().toISOString(),
+          title: `《${d.filename}》没有当成论文：${d.reason}`, ungrouped: true,
+          decision: "这篇不参与本轮分析；换一篇有摘要/参考文献的 PDF 再试" });
+        continue;
+      }
+      s.uploads.push(d);
+      pushEvent({ node: "planner", status: "ok", ts: new Date().toISOString(),
+        title: `已加入《${d.paper.title}》（${d.reason}）`, ungrouped: true,
+        decision: "与检索到的论文一起进入后续步骤；对比表里会注明「用户上传」" });
+    } catch (e) {
+      pushEvent({ node: "planner", status: "warn", ts: new Date().toISOString(),
+        title: `上传《${file.name}》失败：${e.message}`, ungrouped: true });
+    }
+  }
+  saveSessions();
+  renderUploads();
+}
+
 /* ---------- 在线问AI ---------- */
 let chatModelsLoaded = false;
 
@@ -503,6 +556,7 @@ function renderChat() {
       <div class="msg ${m.role}${m.error ? " error" : ""}">
         <div class="msg-role">${m.role === "user" ? "你" : "LitPilot AI"}</div>
         <div class="msg-body">${esc(m.content).replace(/\n/g, "<br />")}</div>
+        ${m.ms ? `<div class="msg-meta">用时 ${(m.ms / 1000).toFixed(1)} 秒</div>` : ""}
       </div>`).join("")
     : `<div class="chat-empty">
         <b>可以这样问：</b><br />
@@ -514,6 +568,26 @@ function renderChat() {
   $("chatAttach").textContent = `附加上下文（${(s.attach || []).length}/5）`;
   $("chatModel").value = s.chatModel || "";
   $("chatEffort").value = s.effort || "medium";
+  $("effortWrap").dataset.level = s.effort || "medium";
+  chatChips();
+}
+
+/* 上传到当前对话的文件：待审报告一个、补充参考材料多个，都能单独移除 */
+function chatChips() {
+  const s = activeSession();
+  const box = $("chatFiles");
+  if (!s || !box) return;
+  const items = [];
+  if (s.report) {
+    items.push(`<span class="chat-chip report"><span>待审报告：${esc(s.report.name)}</span>
+      <button type="button" data-del-file="report" title="移除">×</button></span>`);
+  }
+  (s.refs || []).forEach((x) => {
+    items.push(`<span class="chat-chip"><span>参考：${esc(x.name)}</span>
+      <button type="button" data-del-file="${esc(x.id)}" title="移除">×</button></span>`);
+  });
+  box.hidden = !items.length;
+  box.innerHTML = items.join("");
 }
 
 /* 把一个会话压成"服务端能看懂的小卡片"：只传 id 和必要信息，
@@ -552,45 +626,106 @@ function sessionContext(id) {
 async function sendChat() {
   const s = activeSession();
   if (!s) return;
+  if (state.chatBusy) return stopChat();
   const text = $("chatInput").value.trim();
   if (!text) { $("chatInput").focus(); return; }
   s.messages = s.messages || [];
   s.messages.push({ role: "user", content: text, at: Date.now() });
-  if ((s.messages.length === 1 || !s.title || s.title === "新对话") && text.length <= 30) {
-    s.title = text;
-  }
+  if (s.messages.length === 1 && (!s.title || s.title === "新对话") && text.length <= 30) s.title = text;
   $("chatInput").value = "";
   saveSessions();
   renderModules();
   renderChat();
 
   const btn = $("chatSend");
-  btn.disabled = true;
-  btn.textContent = "思考中…";
+  state.chatBusy = true;
+  state.chatAbort = new AbortController();
+  const t0 = Date.now();
+  btn.textContent = "结束 · 0s";
+  const ticker = setInterval(() => {
+    btn.textContent = `结束 · ${Math.round((Date.now() - t0) / 1000)}s`;
+  }, 500);
+
+  const attachments = [];
+  if (s.report) attachments.push({ id: s.report.id, name: s.report.name, kind: "report" });
+  (s.refs || []).forEach((x) => attachments.push({ id: x.id, name: x.name, kind: "ref" }));
   const contexts = (s.attach || []).map(sessionContext).filter(Boolean);
+
   try {
     const r = await fetch("/api/chat", {
       method: "POST", headers: { "Content-Type": "application/json" },
+      signal: state.chatAbort.signal,
       body: JSON.stringify({
         messages: s.messages.map((m) => ({ role: m.role, content: m.content })),
-        contexts, model: s.chatModel || "", effort: s.effort || "medium",
+        contexts, attachments, model: s.chatModel || "", effort: s.effort || "medium",
       }),
     });
     const d = await r.json().catch(() => ({}));
     s.messages.push({
       role: "assistant",
       content: r.ok ? d.answer : (d.detail || `HTTP ${r.status}`),
-      at: Date.now(),
-      error: !r.ok,
+      at: Date.now(), ms: Date.now() - t0, error: !r.ok,
     });
   } catch (e) {
-    s.messages.push({ role: "assistant", content: `发送失败：${e.message}`, error: true });
+    const aborted = e.name === "AbortError";
+    s.messages.push({
+      role: "assistant",
+      content: aborted ? "已结束这次回答（你点的）。" : `发送失败：${e.message}`,
+      at: Date.now(), ms: Date.now() - t0, error: true,
+    });
   } finally {
-    btn.disabled = false;
+    clearInterval(ticker);
+    state.chatBusy = false;
+    state.chatAbort = null;
     btn.textContent = "发送";
     saveSessions();
     renderChat();
   }
+}
+
+function stopChat() {
+  if (state.chatAbort) state.chatAbort.abort();
+}
+
+async function uploadChat(kind, file) {
+  const r = await fetch(`/api/chat/upload?kind=${kind}&filename=${encodeURIComponent(file.name)}`,
+    { method: "POST", body: file });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
+  return d;
+}
+
+async function onReportPicked(e) {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  const s = activeSession();
+  if (!s) return;
+  try {
+    s.report = await uploadChat("report", file);
+    saveSessions();
+    renderChat();
+  } catch (err) {
+    alert(`上传失败：${err.message}`);
+  }
+}
+
+async function onRefsPicked(e) {
+  const files = [...(e.target.files || [])];
+  e.target.value = "";
+  const s = activeSession();
+  if (!s || !files.length) return;
+  s.refs = s.refs || [];
+  for (const f of files) {
+    if (s.refs.length >= 5) break;
+    try {
+      s.refs.push(await uploadChat("ref", f));
+    } catch (err) {
+      alert(`上传《${f.name}》失败：${err.message}`);
+    }
+  }
+  saveSessions();
+  renderChat();
 }
 
 function openAttach() {
@@ -644,6 +779,21 @@ async function boot() {
   $("chatAttach").onclick = openAttach;
   $("attachClose").onclick = () => $("attachDialog").close();
   $("attachSave").onclick = saveAttach;
+  $("reportBtn").onclick = () => $("reportFile").click();
+  $("reportFile").onchange = onReportPicked;
+  $("refBtn").onclick = () => $("refFiles").click();
+  $("refFiles").onchange = onRefsPicked;
+  $("chatFiles").addEventListener("click", (e) => {
+    const del = e.target.closest("[data-del-file]");
+    if (!del) return;
+    const s = activeSession();
+    if (!s) return;
+    const id = del.dataset.delFile;
+    if (id === "report") s.report = null;
+    else s.refs = (s.refs || []).filter((x) => x.id !== id);
+    saveSessions();
+    renderChat();
+  });
   $("chatModel").onchange = () => {
     const s = activeSession();
     if (s) { s.chatModel = $("chatModel").value; saveSessions(); }
@@ -651,7 +801,24 @@ async function boot() {
   $("chatEffort").onchange = () => {
     const s = activeSession();
     if (s) { s.effort = $("chatEffort").value; saveSessions(); }
+    $("effortWrap").dataset.level = $("chatEffort").value;
   };
+
+  // 写综述：上传本地论文
+  $("uploadBtn").onclick = () => $("uploadFiles").click();
+  $("uploadFiles").onchange = async (e) => {
+    const files = [...(e.target.files || [])];
+    e.target.value = "";
+    if (files.length) await uploadReviewFiles(files);
+  };
+  $("uploadList").addEventListener("click", (e) => {
+    const del = e.target.closest("[data-del-upload]");
+    const s = activeSession();
+    if (!del || !s) return;
+    s.uploads = (s.uploads || []).filter((u) => u.paper.paper_id !== del.dataset.delUpload);
+    saveSessions();
+    renderUploads();
+  });
 
   $("runBtn").onclick = () => {
     // 没跑：点它开跑；跑着：点它暂停/继续（结束任务在旁边的「结束任务」按钮上）
@@ -1182,6 +1349,8 @@ async function startRun(topic, seeds) {
         mock: $("mockToggle").checked,
         inject_fault: $("faultToggle").checked,
         seed: seeds && seeds.length ? seeds : undefined,
+        // 用户上传的论文：和检索结果一起进入分析，表格里会标「用户上传」
+        uploads: (activeSession()?.uploads || []).map((u) => u.paper),
         confirm_queries: !(seeds && seeds.length) && $("hitlToggle").checked,
       }),
     });
@@ -1646,7 +1815,9 @@ function renderResults(data) {
     const metrics = (r.metrics || []).map((x) => `${x.name}=${x.value}`).join(" · ");
     const tags = [r.from_cache ? "缓存" : "", r.source === "abstract" ? "仅摘要" : "",
       r.used_in_conclusion ? "" : "已排除"].filter(Boolean).join(" · ");
-    const access = (p.url || "").includes("arxiv") ? "开放获取 (arXiv)" : (p.pdf_url ? "本地 PDF" : "—");
+    const access = r.origin === "用户上传"
+      ? "用户上传"
+      : (p.url || "").includes("arxiv") ? "开放获取 (arXiv)" : (p.pdf_url ? "本地 PDF" : "—");
     const arxivId = ((p.url || "").match(/arxiv\.org\/abs\/([\d.]+)/i) || [])[1] || "";
     return `<tr class="${r.used_in_conclusion ? "" : "excluded"}" data-paper="${esc(r.paper_id)}">
       <td><div class="ptitle">${esc(r.title)}</div><div class="pmeta">${esc(tags)}</div></td>
