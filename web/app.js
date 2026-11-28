@@ -938,6 +938,7 @@ async function boot() {
   $("toSteps").onclick = () => showView("steps");
   $("toResults").onclick = () => showView("results");
 
+  $("selectAllBtn").onclick = toggleSelectAll;
   $("seedBtn").onclick = seedIntoReview;
   $("bibBtn").onclick = () => exportCitations("bib");
   $("risBtn").onclick = () => exportCitations("ris");
@@ -1067,7 +1068,7 @@ function submit() {
 /* ---------- 找论文 ---------- */
 function resetFindStage() {
   $("findList").innerHTML = "";
-  $("findFoot").hidden = true;
+  $("findActions").hidden = true;
   $("findNotes").hidden = true;
   $("findFilters").hidden = true;
   $("findStatus").hidden = true;
@@ -1082,7 +1083,7 @@ async function doFind(query) {
   if (s) { s.query = query; s.title = query; saveSessions(); renderModules(); }
 
   $("findList").innerHTML = "";
-  $("findFoot").hidden = true;
+  $("findActions").hidden = true;
   $("findNotes").hidden = true;
   const st = $("findStatus");
   st.hidden = false;
@@ -1279,13 +1280,26 @@ async function toggleCode(card, it) {
 
 function updateFindFoot() {
   const n = state.findPicked.size;
-  $("findFoot").hidden = !state.findItems.length;
+  $("findActions").hidden = !state.findItems.length;
   $("findSelected").textContent = `已选 ${n} / ${state.findItems.length} 篇`;
   const btn = $("seedBtn");
   btn.disabled = n === 0;
   btn.textContent = n ? `用选中的 ${n} 篇写综述` : "用选中的论文写综述";
   $("bibBtn").disabled = n === 0;
   $("risBtn").disabled = n === 0;
+  // 全选按钮的文案跟当前"是否已经全选"走
+  const shown = visibleFindItems().map((x) => x.i);
+  const allPicked = shown.length > 0 && shown.every((i) => state.findPicked.has(i));
+  $("selectAllBtn").textContent = allPicked ? "取消全选" : "全选";
+}
+
+/* 全选/取消全选：只作用于当前筛选下可见的那些论文 */
+function toggleSelectAll() {
+  const shown = visibleFindItems().map((x) => x.i);
+  const allPicked = shown.length > 0 && shown.every((i) => state.findPicked.has(i));
+  shown.forEach((i) => (allPicked ? state.findPicked.delete(i) : state.findPicked.add(i)));
+  if (state.findData) renderFind(state.findData);
+  else updateFindFoot();
 }
 
 /* ---------- 导出 BibTeX / RIS ---------- */
