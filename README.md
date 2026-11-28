@@ -44,9 +44,10 @@ A/B 才能进结论；C/D 保留在表里并标明"已排除"，不静默丢弃�
 「找论文」只留三样：输入框、「最多 N 篇」（10/20/30/50，默认 20）、「上传论文」。
 注入下载超时 / 先确认检索词 / 运行提示这些属于写综述的开关，在这一模块会隐藏。
 
-- **六个来源**：arXiv、Crossref、OpenAlex、Semantic Scholar、DOAJ、**Europe PMC**（新加）。
-  Europe PMC 覆盖生物医学与药物化学，`delgocitinib` 这类化合物名在 arXiv 上是 0 条，在这里能查到
-  《Stereoselective Synthesis of Delgocitinib…》。某个源没回时只记一句原因，不影响其它源。
+- **七个来源**：arXiv、Crossref、OpenAlex、Semantic Scholar、DOAJ、**Europe PMC**、**PubMed**（后两个是
+  这次新加的，医学/药学/化学生物覆盖好；`delgocitinib` 这类化合物名在 arXiv 上是 0 条，在这里能查到
+  《Stereoselective Synthesis of Delgocitinib…》）。筛选条上每个源一个勾选框，某个源没回时只记一句原因，
+  不影响其它源。
 - **模型参与检索**：`finder._llm_variants()` 让模型把主题改写成 2 条英文检索式（覆盖同义词、上下位词、
   子领域），再去 OpenAlex / Europe PMC 捞一轮，补上"关键词对不上但主题相关"的论文；失败就退回原查询。
 - **上传论文**：在输入框右侧，PDF 直接进结果列表（来源标「用户上传」，排在最前）。
@@ -437,7 +438,7 @@ Crossref 记录多半没有开放 PDF，Unpaywall 也找不到时会退化为只
 | `config.py` | 环境变量 → 常量；数据目录、超时、额度与并发。`apply_llm_settings()` / `write_env()` 是"页面里填 key 立刻生效"的那一半 |
 | `finder.py` | 意图分流 + 找论文：四源召回、DOI/题名去重合并、BM25→模型两段排序、去重/聚类说明、多语言查询、6 小时查找缓存 |
 | `venues.py` | 计算机会议的 venue 归一与 CCF-A 标记（约 60 个会议/期刊的别名表） |
-| `sources.py` | OpenAlex / Semantic Scholar / DOAJ / GitHub 适配、DOI 与 OpenAlex id 互查、引文网络、Unpaywall 开放全文 |
+| `sources.py` | OpenAlex / Semantic Scholar / DOAJ / Europe PMC / PubMed / GitHub 适配、DOI 与 OpenAlex id 互查、引文网络、Unpaywall 开放全文 |
 | `rerank.py` | 找论文的重排：BM25 粗排（本地）+ 模型细排（20 条候选，给理由，失败退回 BM25） |
 | `verifier.py` | 论文数据核对：拆声明 → D1–D5 → 判定 + Markdown 报告（skill 的站点版） |
 | `hitl.py` | 人机协同的闸门：挂起一轮等用户改检索词，90 秒超时自动放行 |

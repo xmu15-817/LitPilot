@@ -67,7 +67,7 @@ const state = {
 
   findItems: [], findPicked: new Set(), findSeq: 0, findData: null,
   findYear: 0, findSort: "rel", findHasPdf: false, findTop: false,
-  findSources: new Set(["arXiv", "OpenAlex", "Crossref", "S2", "DOAJ"]), findCites: {},
+  findSources: new Set(["arXiv", "OpenAlex", "Crossref", "S2", "DOAJ", "EuropePMC", "PubMed"]), findCites: {},
 
   gateQueries: [], gateTimer: null,
   // 左栏的临时界面状态（不落盘）：搜索词、批量模式、选中集合、是否展开已归档
@@ -1151,6 +1151,8 @@ function visibleFindItems() {
 function renderFind(data) {
   state.findData = data;
   state.findItems = data.items || [];
+  // 以筛选条上的勾选为准：新加的来源（Europe PMC / PubMed）只要勾着就得显示
+  if (!$("findFilters").hidden) state.findSources = currentSources();
   const list = $("findList");
   list.innerHTML = "";
   const shown = visibleFindItems();
