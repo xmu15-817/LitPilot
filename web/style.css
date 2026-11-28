@@ -239,6 +239,13 @@ body {
 }
 .find-actions .mini, .find-actions .ghost-primary { margin-left: 0; }
 .find-actions #findSelected { font-size: 12px; white-space: nowrap; }
+/* 四个按钮统一成一个尺寸：介于原来的 mini 和主按钮之间 */
+.find-actions .find-act {
+  width: 140px; height: 30px; padding: 0 6px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font: inherit; font-size: 12px; white-space: nowrap;
+  border-radius: 8px; box-sizing: border-box;
+}
 
 /* ---------- 中栏：输入卡 ---------- */
 .ask { padding: 13px 16px 11px; flex: none; }

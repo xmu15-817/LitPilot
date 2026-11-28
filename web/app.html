@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>LitPilot · 工作台</title>
-<link rel="stylesheet" href="/web/style.css?v=41" />
+<link rel="stylesheet" href="/web/style.css?v=42" />
 </head>
 <body>
 <div class="workspace">
@@ -230,10 +230,10 @@
           <!-- 选择与导出放在标题右侧：不用滚到底部才能点 -->
           <div class="find-actions" id="findActions" hidden>
             <span class="muted" id="findSelected">已选 0 / 0 篇</span>
-            <button id="selectAllBtn" class="mini" type="button" title="全选当前筛选下的所有论文（或取消全选）">全选</button>
-            <button id="seedBtn" class="ghost-primary" disabled>用选中的论文写综述</button>
-            <button id="bibBtn" class="mini" disabled>导出 BibTeX</button>
-            <button id="risBtn" class="mini" disabled>导出 RIS</button>
+            <button id="seedBtn" class="ghost-primary find-act" disabled>用选中的论文写综述</button>
+            <button id="bibBtn" class="mini find-act" disabled>导出 BibTeX</button>
+            <button id="risBtn" class="mini find-act" disabled>导出 RIS</button>
+            <button id="selectAllBtn" class="mini find-act" type="button" title="全选当前筛选下的所有论文（或取消全选）">全选</button>
           </div>
         </div>
         <div class="stage-body">
@@ -395,6 +395,6 @@
   </footer>
 </dialog>
 
-<script src="/web/app.js?v=41"></script>
+<script src="/web/app.js?v=42"></script>
 </body>
 </html>
