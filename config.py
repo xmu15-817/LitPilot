@@ -280,6 +280,16 @@ def activate_connection(conn_id: str, model: str | None = None) -> dict | None:
         return None
     apply_llm_settings(api_key=conn["key"], base_url=conn["base_url"],
                        model=model or conn["model"] or DEEPSEEK_MODEL)
+    # 写回 .env：否则"切了模型"只活在内存里，重启就退回 .env 里的旧值——
+    # 用户看到的就是"每次重启模型都被切成默认"。
+    try:
+        write_env({
+            "DEEPSEEK_API_KEY": DEEPSEEK_API_KEY,
+            "DEEPSEEK_BASE_URL": DEEPSEEK_BASE_URL,
+            "DEEPSEEK_MODEL": DEEPSEEK_MODEL,
+        })
+    except OSError:
+        pass  # 只读卷（容器镜像）：内存里已经生效，重启会退回，这是环境限制不是逻辑问题
     if model and model != conn["model"]:
         conn["model"] = model
         if model not in conn["models"]:

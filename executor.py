@@ -481,7 +481,8 @@ async def execute(
     llm.reset_usage()  # 成本按"这一轮"统计，别把进程里更早那几轮算进来
     tr = trace or Trace(run_id)
     uploads = list(uploads or [])
-    cap = max(1, min(20, limit or config.PAPER_LIMIT))
+    # limit=0 表示"不设上限：找到几篇用几篇"，这里给一个 50 的硬护栏，避免一次跑上一小时
+    cap = 50 if limit == 0 else max(1, min(20, limit or config.PAPER_LIMIT))
     st = State(topic=topic, mock=mock, inject_fault=inject_fault, hold=hold_for(run_id),
                uploads={p.paper_id for p in uploads})
 

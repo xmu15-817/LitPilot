@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>LitPilot · 工作台</title>
-<link rel="stylesheet" href="/web/style.css?v=35" />
+<link rel="stylesheet" href="/web/style.css?v=36" />
 </head>
 <body>
 <div class="workspace">
@@ -51,6 +51,7 @@
             <option value="8">8</option>
             <option value="10">10</option>
             <option value="15">15</option>
+            <option value="0">无上限</option>
           </select>
           篇
         </label>
@@ -252,23 +253,27 @@
       <div class="chat-head">
         <div class="chat-title">在线问 AI</div>
         <div class="chat-head-note">回答只依据内置产品说明和你勾选的会话</div>
-        <div class="chat-head-actions">
-          <button id="reportBtn" class="chat-file-btn" type="button" title="上传一份已经写完的论文报告，让 AI 逐条核验并给修改意见">上传论文报告</button>
-          <button id="refBtn" class="chat-file-btn" type="button" title="上传补充文献（可多份），审核报告时也会作为核对来源">补充其他文献</button>
-        </div>
       </div>
       <input type="file" id="reportFile" accept=".pdf,.txt,.md" hidden />
       <input type="file" id="refFiles" accept=".pdf,.txt,.md" multiple hidden />
       <div class="chat-log" id="chatLog"></div>
-      <!-- 输入区不铺满：居中、两侧留白；模型 / 推理强度 / 附加上下文都在发送键左边 -->
+      <!-- 输入区不铺满：居中、两侧留白；左下角「+」收着三种附加，右下角是模型/强度/发送 -->
       <div class="chat-compose">
         <p class="chat-note">AI 生成内容可能有误，请核对。</p>
         <div class="chat-box">
-          <div class="chat-files" id="chatFiles" hidden></div>
           <textarea id="chatInput" rows="3" spellcheck="false"
             placeholder="问点什么：这个工具怎么用？三个功能区分别做什么？CCR 怎么算？（Enter 发送，Shift+Enter 换行）"></textarea>
           <div class="chat-bar">
-            <div class="chat-tools">
+            <div class="chat-add">
+              <button id="chatPlus" class="chat-plus" type="button" title="添加材料 / 附加上下文">＋</button>
+              <div class="plus-menu" id="plusMenu" hidden>
+                <button type="button" data-plus="attach">附加上下文（最多 5 个会话）</button>
+                <button type="button" data-plus="report">上传论文报告（一份）</button>
+                <button type="button" data-plus="ref">补充其他文献（可多份）</button>
+              </div>
+              <div class="chat-files" id="chatFiles"></div>
+            </div>
+            <div class="chat-right">
               <select id="chatModel" class="chat-pick" title="用哪个模型回答"></select>
               <span class="effort" id="effortWrap" data-level="medium">
                 <select id="chatEffort" class="chat-pick" title="推理强度：越高越慢、越贵，但更愿意展开">
@@ -277,9 +282,8 @@
                   <option value="high">推理强度 高</option>
                 </select>
               </span>
-              <button id="chatAttach" class="chat-pill" type="button" title="把其他会话的真实结果一起交给模型">附加上下文（0/5）</button>
+              <button id="chatSend" class="primary" type="button">发送</button>
             </div>
-            <button id="chatSend" class="primary" type="button">发送</button>
           </div>
         </div>
       </div>
@@ -367,6 +371,6 @@
   </footer>
 </dialog>
 
-<script src="/web/app.js?v=35"></script>
+<script src="/web/app.js?v=36"></script>
 </body>
 </html>

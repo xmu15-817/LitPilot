@@ -675,6 +675,8 @@ tbody tr.detail-row td { background: #faf8f4; padding: 10px 12px 12px; }
 }
 .chat-empty { color: var(--faint); font-size: 12.5px; line-height: 2; }
 .msg { display: flex; flex-direction: column; gap: 4px; max-width: min(760px, 88%); }
+.msg.assistant { align-self: flex-start; }
+.msg.thinking { align-self: flex-start; }
 .msg.user { align-self: flex-end; align-items: flex-end; }
 .msg-role { font-size: 11px; color: var(--faint); }
 .msg-body {
@@ -698,7 +700,27 @@ tbody tr.detail-row td { background: #faf8f4; padding: 10px 12px 12px; }
 }
 #chatInput:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(26,95,208,.1); }
 .chat-bar { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
-.chat-tools { display: flex; align-items: center; gap: 4px; margin-right: auto; min-width: 0; }
+/* 左下角「＋」：附加上下文 / 上传报告 / 补充文献都收在这里，选中的东西贴在它右边 */
+.chat-add { position: relative; display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; flex-wrap: wrap; }
+.chat-plus {
+  width: 28px; height: 28px; border-radius: 50%; flex: none;
+  border: 1px solid var(--line); background: #fff; color: var(--muted);
+  font-size: 16px; line-height: 1; cursor: pointer;
+}
+.chat-plus:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.plus-menu {
+  position: absolute; bottom: 34px; left: 0; z-index: 6; min-width: 236px; padding: 6px;
+  background: #fff; border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .10); display: flex; flex-direction: column;
+}
+.plus-menu[hidden] { display: none; }
+.plus-menu button {
+  text-align: left; border: 0; background: transparent; padding: 8px 10px;
+  border-radius: 7px; font: inherit; font-size: 12.5px; color: var(--text); cursor: pointer;
+}
+.plus-menu button:hover { background: var(--accent-soft); color: var(--accent); }
+.chat-right { display: flex; align-items: center; gap: 6px; flex: none; }
+.chat-tools { display: flex; align-items: center; gap: 4px; min-width: 0; }
 /* 无边框的下拉：看上去就是一行文字，点开才是一张列表 */
 .chat-pick, .chat-pill {
   border: 0; background: transparent; border-radius: 6px;
@@ -734,15 +756,12 @@ tbody tr.detail-row td { background: #faf8f4; padding: 10px 12px 12px; }
 }
 .chat-pill:hover { border-color: var(--accent); color: var(--accent); }
 
-/* 推理强度：低=灰 中=蓝 高=橙 */
+/* 推理强度：低=灰 中=蓝 高=橙——直接给字上色，不加小圆点 */
 .effort { display: inline-flex; align-items: center; gap: 2px; }
-.effort::before {
-  content: ""; width: 7px; height: 7px; border-radius: 50%; flex: none;
-  background: var(--dot, #9aa3ad); margin-left: 2px;
-}
-.effort[data-level="low"] { --dot: #9aa3ad; }
-.effort[data-level="medium"] { --dot: #2f6fd0; }
-.effort[data-level="high"] { --dot: #d98a2b; }
+.effort::before { content: none; }
+.effort[data-level="low"] .chat-pick { color: #8a9199; }
+.effort[data-level="medium"] .chat-pick { color: #2f6fd0; }
+.effort[data-level="high"] .chat-pick { color: #d98a2b; font-weight: 600; }
 
 /* 上传的文件 */
 .chat-files, .upload-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }

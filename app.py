@@ -578,7 +578,7 @@ async def create_run(req: RunRequest) -> dict:
         try:
             await execute(run_id, topic, mock=mock, inject_fault=inject, trace=tr,
                           seeds=seeds or None, uploads=up or None,
-                          limit=max(1, min(20, req.limit or config.PAPER_LIMIT)),
+                          limit=(0 if req.limit == 0 else max(1, min(20, req.limit or config.PAPER_LIMIT))),
                           confirm_queries=req.confirm_queries)
         except asyncio.CancelledError:
             # 用户点了取消：不是故障，但在 trace 里要留一行，回放时能看出这轮为什么断在这

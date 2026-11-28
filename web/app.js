@@ -266,10 +266,20 @@ function toggleBatch(module) {
 function newSessionFor(module) {
   const s = createSession(module);
   state.openModules[module] = true;
-  setModule(module);
+  state.module = module;
   state.sessionId = s.id;
-  applySession();
+  // 新会话没有任何结果：把"正在看哪一轮"一并重置，否则右栏还挂着上一个会话的那一轮，
+  // 看起来像"新建了但界面没刷新"。
+  state.runId = null;
+  state.runLive = false;
+  state.resultRunId = null;
   renderModules();
+  applySession();
+  if (module === "review") {
+    resetStage();
+    renderRuns();
+    showStage("steps");
+  }
 }
 
 function openSession(module, id) {
@@ -573,19 +583,23 @@ function renderChat() {
         · 选中左侧「写综述」的会话后，让它总结那一轮跑出了什么。
       </div>`) + thinking;
   log.scrollTop = log.scrollHeight;
-  $("chatAttach").textContent = `附加上下文（${(s.attach || []).length}/5）`;
   $("chatModel").value = s.chatModel || "";
   $("chatEffort").value = s.effort || "medium";
   $("effortWrap").dataset.level = s.effort || "medium";
   chatChips();
 }
 
-/* 上传到当前对话的文件：待审报告一个、补充参考材料多个，都能单独移除 */
+/* 上传/勾选的东西都贴在「＋」右边：会话数、待审报告、补充文献各一个 chip */
 function chatChips() {
   const s = activeSession();
   const box = $("chatFiles");
   if (!s || !box) return;
   const items = [];
+  const n = (s.attach || []).length;
+  if (n) {
+    items.push(`<span class="chat-chip" data-open-attach="1" title="点开管理附加会话">
+      <span>会话 ${n}</span><button type="button" data-del-attach="1" title="清空">×</button></span>`);
+  }
   if (s.report) {
     items.push(`<span class="chat-chip report"><span>待审报告：${esc(s.report.name)}</span>
       <button type="button" data-del-file="report" title="移除">×</button></span>`);
@@ -594,7 +608,6 @@ function chatChips() {
     items.push(`<span class="chat-chip"><span>参考：${esc(x.name)}</span>
       <button type="button" data-del-file="${esc(x.id)}" title="移除">×</button></span>`);
   });
-  box.hidden = !items.length;
   box.innerHTML = items.join("");
 }
 
@@ -789,18 +802,38 @@ async function boot() {
   $("chatInput").addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChat(); }
   });
-  $("chatAttach").onclick = openAttach;
+  $("chatPlus").onclick = (e) => {
+    e.stopPropagation();
+    $("plusMenu").hidden = !$("plusMenu").hidden;
+  };
+  $("plusMenu").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-plus]");
+    if (!b) return;
+    $("plusMenu").hidden = true;
+    const kind = b.dataset.plus;
+    if (kind === "attach") openAttach();
+    else if (kind === "report") $("reportFile").click();
+    else if (kind === "ref") $("refFiles").click();
+  });
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest(".chat-add")) $("plusMenu").hidden = true;
+  });
   $("attachClose").onclick = () => $("attachDialog").close();
   $("attachSave").onclick = saveAttach;
-  $("reportBtn").onclick = () => $("reportFile").click();
   $("reportFile").onchange = onReportPicked;
-  $("refBtn").onclick = () => $("refFiles").click();
   $("refFiles").onchange = onRefsPicked;
   $("chatFiles").addEventListener("click", (e) => {
-    const del = e.target.closest("[data-del-file]");
-    if (!del) return;
     const s = activeSession();
     if (!s) return;
+    if (e.target.closest("[data-open-attach]")) { openAttach(); return; }
+    if (e.target.closest("[data-del-attach]")) {
+      s.attach = [];
+      saveSessions();
+      renderChat();
+      return;
+    }
+    const del = e.target.closest("[data-del-file]");
+    if (!del) return;
     const id = del.dataset.delFile;
     if (id === "report") s.report = null;
     else s.refs = (s.refs || []).filter((x) => x.id !== id);
@@ -1369,8 +1402,8 @@ async function startRun(topic, seeds) {
         seed: seeds && seeds.length ? seeds : undefined,
         // 用户上传的论文：和检索结果一起进入分析，表格里会标「用户上传」
         uploads: (activeSession()?.uploads || []).map((u) => u.paper),
-        // 每轮最多读几篇：用户在输入框右侧选的，夹在 1..20 之间由后端兜底
-        limit: Number($("limitSel").value) || 5,
+        // 每轮最多读几篇：0 = 不设上限（找到几篇用几篇，后端按 50 兜底）
+        limit: Number($("limitSel").value),
         confirm_queries: !(seeds && seeds.length) && $("hitlToggle").checked,
       }),
     });

@@ -190,6 +190,23 @@ async def _web_discovered(queries: list[str], limit: int) -> tuple[list[Paper], 
     return papers[:limit], note
 
 
+_PAPER_KEYS = {"paper_id", "title", "year", "authors", "venue", "abstract", "url", "pdf_url", "doi"}
+
+
+def _as_paper(item: dict) -> Paper | None:
+    """把 OpenAlex / DOAJ 那种"字典条目"转成 Paper，字段不认识就丢掉。"""
+    if not isinstance(item, dict):
+        return None
+    data = {k: item[k] for k in _PAPER_KEYS if k in item and item[k] not in (None, "", [])}
+    if not str(data.get("title") or "").strip():
+        return None
+    data.setdefault("paper_id", re.sub(r"\W+", "-", str(data["title"]).lower())[:40])
+    try:
+        return Paper(**data)
+    except Exception:  # noqa: BLE001 - 单条脏数据不该拖垮整次检索
+        return None
+
+
 def _keep_relevant(papers: list[Paper], queries: list[str]) -> tuple[list[Paper], list[Paper]]:
     """按"有信息量的查询词"过滤候选：arXiv 会把查不到的罕见词丢掉，只剩通用词匹配。
 
@@ -212,7 +229,10 @@ async def search_papers(
     mock: bool = False,
 ) -> tuple[list[Paper], str]:
     """Returns (papers, source) where source is arxiv | cache | mock."""
-    limit = limit or config.PAPER_LIMIT
+    # limit=None → 用配置的默认值；正整数 → 上限；0 → 不设上限（下游已按 50 兜底）
+    limit = config.PAPER_LIMIT if limit is None else max(0, limit)
+    per_query = limit or 10          # 不限篇数时，每条查询仍要一个合理的抓取量
+    take = limit or 50
 
     if mock:
         return mockdata.search(" ".join(queries), limit), "mock"
@@ -226,10 +246,10 @@ async def search_papers(
         last: Exception | None = None
         for attempt in range(ARXIV_ATTEMPTS):
             try:
-                got = await _query_arxiv(q, limit)
+                got = await _query_arxiv(q, per_query)
                 if not got and _arxiv_query_string(q) != q.strip():
                     # the phrase was too narrow: widen to the bag of words once
-                    got = await _query_arxiv(q, limit, phrase=False)
+                    got = await _query_arxiv(q, per_query, phrase=False)
                 return got
             except Exception as exc:  # noqa: BLE001
                 last = exc
@@ -273,13 +293,32 @@ async def search_papers(
             for p in res:
                 collected.setdefault(p.paper_id, p)
 
+    # 多源：arXiv 之外再问 OpenAlex（化学/医学/材料覆盖远好于 arXiv）与 DOAJ（中文 OA 期刊）。
+    # 两边都是免费接口、不需要 key；失败只记一句原因，不影响 arXiv 的结果。
+    extra_note = ""
+    if not mock:
+        try:
+            import sources as _sources
+
+            oa_items, oa_err = await _sources.openalex_search(" ".join(queries)[:300], max(limit, 10))
+            for item in oa_items:
+                paper = _as_paper(item)
+                if paper:
+                    collected.setdefault(paper.paper_id, paper)
+            if oa_err is not None:
+                extra_note = f"OpenAlex 这次没回（{_why(oa_err)}）"
+            elif oa_items:
+                extra_note = f"OpenAlex 补了 {len(oa_items)} 篇候选"
+        except Exception as exc:  # noqa: BLE001 - 多源是增强，不是必需
+            extra_note = f"OpenAlex 没用上（{_why(exc)}）"
+
     # 模型联网检索：和关键词检索并行没用——它要先知道搜什么，所以放在 arXiv 之后，
     # 只用来"补漏"（arXiv 关键词没命中、但网页上提到的论文）。失败不影响主流程。
     web_note = ""
     web_added = 0
     if config.llm_ready():
         try:
-            extra, web_note = await _web_discovered(queries, limit)
+            extra, web_note = await _web_discovered(queries, per_query)
             for p in extra:
                 if p.paper_id not in collected:
                     collected[p.paper_id] = p
@@ -315,8 +354,10 @@ async def search_papers(
         )
     fresh = kept
 
-    papers = fresh[:limit]
+    papers = fresh[:take]
     source = "cache" if papers and all(p.fetched_from_cache for p in papers) else "arxiv"
+    if extra_note and "补了" in extra_note:
+        source = f"{source}+openalex"
     if web_added:
         source = f"{source}+web（联网补 {web_added} 篇）"
     return papers, source
