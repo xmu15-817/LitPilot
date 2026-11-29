@@ -997,10 +997,11 @@ dialog.settings::backdrop { background: rgba(24, 28, 34, .38); }
 .sp-cta:hover { background: #2c3138; border-color: #2c3138; color: #fff; }
 .sp-cta .arrow { transition: transform .2s; }
 .sp-cta:hover .arrow { transform: translateX(4px); }
-.sp-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 40px auto 0; max-width: 1080px; text-align: left; }
+/* 四张卡片：比上一版整体放大 1.2 倍（宽度受 max-width 与页边距限制） */
+.sp-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 17px; margin: 40px auto 0; max-width: 1296px; text-align: left; }
 .sp-card {
-  display: flex; flex-direction: column; gap: 7px; align-items: flex-start;
-  padding: 20px 19px 18px; border-radius: 13px; text-align: left;
+  display: flex; flex-direction: column; gap: 8px; align-items: flex-start;
+  padding: 24px 23px 22px; border-radius: 16px; text-align: left;
   background: var(--paper); border: 1px solid var(--line); color: var(--text);
   text-decoration: none; cursor: pointer;
   transition: border-color .15s, transform .15s, box-shadow .15s;
@@ -1010,13 +1011,13 @@ dialog.settings::backdrop { background: rgba(24, 28, 34, .38); }
 }
 .sp-card:hover { border-color: #c9d8f2; transform: translateY(-2px); box-shadow: 0 8px 20px rgba(20, 30, 45, .06); }
 .sp-ico {
-  width: 41px; height: 41px; border-radius: 10px; margin-bottom: 5px;
+  width: 49px; height: 49px; border-radius: 12px; margin-bottom: 6px;
   display: grid; place-items: center;
   background: var(--accent-soft); color: var(--accent);
 }
-.sp-ico svg { width: 23px; height: 23px; }
-.sp-card b { font-size: 17px; font-weight: 600; }
-.sp-card span:last-child { font-size: 14.5px; line-height: 1.65; color: var(--muted); }
+.sp-ico svg { width: 28px; height: 28px; }
+.sp-card b { font-size: 20px; font-weight: 600; }
+.sp-card span:last-child { font-size: 17px; line-height: 1.65; color: var(--muted); }
 .sp-foot { margin: 36px 0 0; font-size: 11.5px; color: var(--faint); animation-delay: calc(var(--i, 0) * .09s + .05s); }
 @media (max-width: 820px) { .sp-cards { grid-template-columns: 1fr; } }
 
