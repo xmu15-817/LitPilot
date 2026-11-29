@@ -1,0 +1,28 @@
+# 统一换行符：仓库里一律 LF，检出到 Windows 时脚本类保留 CRLF。
+# 没有这个文件时，编辑器/脚本保存一次就可能把整份文件的行尾改掉，
+# 于是出现「只改了 20 行、diff 却有 2000 行」的假改动，git blame 会失效。
+* text=auto eol=lf
+
+# .bat / .cmd / .ps1 必须 CRLF：cmd.exe 对 LF 的批处理容错很差
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# 二进制：明确标出来，别让 git 尝试做文本转换
+*.docx binary
+*.pdf binary
+*.zip binary
+*.png binary
+*.jpg binary
+*.ico binary
+
+# 缩进风格（编辑器读这个，Agent 写入也以此为准）
+*.py text eol=lf
+*.js text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.toml text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
