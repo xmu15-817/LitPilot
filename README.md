@@ -317,7 +317,8 @@ POST /api/runs/{id}/answer    {queries?: [...], direction?} → 闸门答复（�
 POST /api/runs/{id}/cancel    结束这一轮（trace 里留痕，已产生的事件仍可回放）
 POST /api/runs/{id}/pause     暂停：当前这一小段跑完后停在下一个检查点
 POST /api/runs/{id}/resume    继续：放行闸门，从暂停的检查点接着跑
-POST /api/ask       {run_id, question} → {answer, papers}            # 追问，只喂本轮的表与结论
+POST /api/chat      {messages, contexts, attachments} → {answer, usage}  # 唯一的对话入口
+POST /api/ask       {run_id, question} → {answer, usage}             # 兼容别名：等价于带本轮上下文的 chat
 ```
 
 实测与限制：arXiv 对共享出口限流很紧（连续点会 429），所以查找结果按 query 缓存 6 小时；

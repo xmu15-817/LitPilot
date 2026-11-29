@@ -36,8 +36,10 @@ primary_region = "hkg"          # Hong Kong: lowest latency from mainland China
   memory = "512mb"
 
 # Persistence: without this, every redeploy and every idle-suspend loses data/runs,
-# so old trace replay links 404. Mount it and set LITPILOT_DATA=/app/data.
+# so old trace replay links 404. Dockerfile 的 WORKDIR 就是 /app，data/ 默认落在
+# /app/data，正好和下面的挂载点一致，不需要额外的 LITPILOT_DATA。
 #   fly volumes create litpilot_data --region hkg --size 1
-# [mounts]
-#   source = "litpilot_data"
-#   destination = "/app/data"
+# 卷已启用：不挂的话 CPU 机器一休眠 data/ 就清空，历史轮次的回放链接全部 404。
+[mounts]
+  source = "litpilot_data"
+  destination = "/app/data"

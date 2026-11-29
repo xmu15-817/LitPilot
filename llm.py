@@ -12,9 +12,11 @@ key 要能立刻生效，靠的就是这一条（旧版本 `from config import D
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import re
 import time
+from contextlib import contextmanager
 
 import httpx
 
@@ -29,6 +31,8 @@ __all__ = [
     "probe",
     "reset_usage",
     "usage",
+    "usage_of",
+    "usage_scope",
     "targets",
 ]
 
@@ -65,42 +69,67 @@ class LLMError(RuntimeError):
     pass
 
 
+# 每一处"该单独算钱"的调用开一个 scope：综述一轮、一次 chat 请求各算各的。
+# 没有 scope 时仍累加到 USAGE（那是进程累计，给 /api/usage 看，不再冒充某一轮的成本）。
+_sink: contextvars.ContextVar[dict | None] = contextvars.ContextVar("litpilot_usage", default=None)
+
+
+@contextmanager
+def usage_scope():
+    bucket = {k: 0 for k in USAGE}
+    token = _sink.set(bucket)
+    try:
+        yield bucket
+    finally:
+        _sink.reset(token)
+
+
 def reset_usage() -> None:
     """每轮开始清零，这样 metrics 里的成本是"这一轮"的，不是进程累计。"""
     for k in USAGE:
         USAGE[k] = 0
 
 
-def usage() -> dict:
-    """返回本轮用量与按官方价估算的美元成本（价格表跟随 DEEPSEEK_MODEL）。"""
+def usage_of(bucket: dict | None = None) -> dict:
+    """把一份用量账本换算成 tokens 与美元成本（价格表跟随 DEEPSEEK_MODEL）。
+
+    ``bucket`` 传 ``usage_scope()`` 给的那本；不传就是进程累计。
+    """
+    data = USAGE if bucket is None else bucket
     price = _prices()
-    hit = USAGE["cache_hit_tokens"]
-    miss = USAGE["cache_miss_tokens"]
+    hit = data["cache_hit_tokens"]
+    miss = data["cache_miss_tokens"]
     if hit + miss == 0:  # 老接口不返回缓存明细时，全部按 miss 算（高估）
-        miss = USAGE["prompt_tokens"]
+        miss = data["prompt_tokens"]
     cost = (
         hit / 1_000_000 * price["hit"]
         + miss / 1_000_000 * price["miss"]
-        + USAGE["completion_tokens"] / 1_000_000 * price["out"]
+        + data["completion_tokens"] / 1_000_000 * price["out"]
     )
     return {
-        "calls": USAGE["calls"],
-        "tokens": USAGE["prompt_tokens"] + USAGE["completion_tokens"],
-        "prompt_tokens": USAGE["prompt_tokens"],
-        "completion_tokens": USAGE["completion_tokens"],
+        "calls": data["calls"],
+        "tokens": data["prompt_tokens"] + data["completion_tokens"],
+        "prompt_tokens": data["prompt_tokens"],
+        "completion_tokens": data["completion_tokens"],
         "cache_hit_tokens": hit,
-        "backup_calls": USAGE["backup_calls"],
+        "backup_calls": data["backup_calls"],
         "cost_usd": round(cost, 6),
     }
 
 
+def usage() -> dict:
+    """进程累计用量（"某一轮花了多少"要用 usage_scope 单独记）。"""
+    return usage_of(None)
+
+
 def _record_usage(body: dict) -> None:
     u = body.get("usage") or {}
-    USAGE["calls"] += 1
-    USAGE["prompt_tokens"] += int(u.get("prompt_tokens") or 0)
-    USAGE["completion_tokens"] += int(u.get("completion_tokens") or 0)
-    USAGE["cache_hit_tokens"] += int(u.get("prompt_cache_hit_tokens") or 0)
-    USAGE["cache_miss_tokens"] += int(u.get("prompt_cache_miss_tokens") or 0)
+    target = _sink.get() or USAGE
+    target["calls"] += 1
+    target["prompt_tokens"] += int(u.get("prompt_tokens") or 0)
+    target["completion_tokens"] += int(u.get("completion_tokens") or 0)
+    target["cache_hit_tokens"] += int(u.get("prompt_cache_hit_tokens") or 0)
+    target["cache_miss_tokens"] += int(u.get("prompt_cache_miss_tokens") or 0)
 
 
 def model_name() -> str:
@@ -196,7 +225,7 @@ async def chat_json(
                 _record_usage(body)
                 content = body["choices"][0]["message"]["content"]
                 if target["name"] == "backup":
-                    USAGE["backup_calls"] += 1
+                    (_sink.get() or USAGE)["backup_calls"] += 1
                 return _extract_json(content)
             except Exception as exc:  # noqa: BLE001 - every failure must be retried or surfaced
                 last_err = exc
@@ -324,7 +353,7 @@ async def chat_text(system: str, messages: list[dict], *, temperature: float = 0
                 body = r.json()
                 _record_usage(body)
                 if target["name"] == "backup":
-                    USAGE["backup_calls"] += 1
+                    (_sink.get() or USAGE)["backup_calls"] += 1
                 content = ((body.get("choices") or [{}])[0].get("message") or {}).get("content")
                 if not isinstance(content, str) or not content.strip():
                     raise LLMError("模型返回了空回答")

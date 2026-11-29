@@ -810,20 +810,20 @@ async def ask(req: AskRequest) -> dict:
     if not config.llm_ready():
         raise HTTPException(status_code=400, detail="追问需要模型：当前是离线语料模式，配上 API Key 后再问。")
 
-    system = (
-        "你只能依据给出的对比表与结论回答，不得引入任何外部论文、外部知识或常识推断。"
-        "材料里没有的，直接说「这轮材料里没有」。"
-        "中文回答，尽量短（不超过 120 字），提到依据时用论文简称。"
-        '只输出 JSON：{"answer": "..."}'
+    # 追问 = 带着这一轮上下文的 chat：同一条提示词、同一份上下文组装、同一本账。
+    # 对比表与已核对结论放进 note，保证模型看到的是完整的本轮材料，而不是摘要。
+    answer, _used, _mat, _audited, usage = await _chat_reply(
+        contexts=[{"module": "review", "title": f"「{data.topic}」这一轮",
+                   "runIds": [run_id], "note": ask_context(data)}],
+        attachments=[],
+        messages=[{"role": "user", "content": question}],
+        effort="low",
+        model=None,
     )
-    try:
-        out = await llm.chat_json(system, f"{ask_context(data)}\n\n## 问题\n{question}", retries=1)
-    except llm.LLMError as exc:
-        raise HTTPException(status_code=502, detail=f"模型没回答上来：{exc}") from exc
-    answer = str(out.get("answer") or "").strip()
+    answer = (answer or "").strip()
     if not answer:
         raise HTTPException(status_code=502, detail="模型返回了空答案，换个问法再试")
-    return {"answer": answer, "papers": len(data.table)}
+    return {"answer": answer, "papers": len(data.table), "usage": usage}
 
 
 @app.get("/api/runs/{run_id}/trace")
@@ -911,6 +911,33 @@ async def chat_upload(request: Request, filename: str = "upload.pdf", kind: str 
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+async def _chat_reply(*, contexts, attachments, messages, effort, model):
+    """一个入口装上下文、问模型、记账。chat 和「追问」都走这里。
+
+    以前追问是另一条链路（/api/ask + 自己拼提示词），两套提示词两套上下文，
+    回答口径会不一致；现在只留这一条，/api/ask 只是个兼容别名。
+    """
+    context_text, used = chat.build_context(contexts or [])
+    material_text, mat_used, has_report = chat.build_materials(attachments or [])
+    msgs = [
+        {"role": (m.get("role") if m.get("role") in ("user", "assistant") else "user"),
+         "content": str(m.get("content") or "")[:4000]}
+        for m in (messages or [])[-12:]
+    ]
+    temperature = {"low": 0.2, "medium": 0.5, "high": 0.8}.get(effort, 0.5)
+    with llm.usage_scope() as bucket:
+        try:
+            answer = await llm.chat_text(
+                chat.system_prompt(context_text, material_text, has_report), msgs,
+                temperature=temperature,
+                max_tokens=1600 if (effort == "high" or has_report) else 900,
+                model=(model or None),
+            )
+        except llm.LLMError as exc:
+            raise HTTPException(status_code=502, detail=f"模型没回答上来：{exc}") from exc
+    return answer, used, mat_used, has_report, llm.usage_of(bucket)
+
+
 @app.post("/api/chat")
 async def chat_ask(req: ChatRequest) -> dict:
     """在线问 AI：产品说明 + 用户勾选的会话上下文 → 一段中文回答。
@@ -925,24 +952,15 @@ async def chat_ask(req: ChatRequest) -> dict:
             status_code=400,
             detail="在线问 AI 需要模型：先在「模型设置」里填 API Key；离线语料模式不调用模型。",
         )
-    context_text, used = chat.build_context(req.contexts)
-    material_text, mat_used, has_report = chat.build_materials(
-        [a.model_dump() for a in req.attachments]
+    answer, used, mat_used, has_report, usage = await _chat_reply(
+        contexts=req.contexts,
+        attachments=[a.model_dump() for a in req.attachments],
+        messages=[m.model_dump() for m in req.messages],
+        effort=req.effort,
+        model=req.model,
     )
-    messages = [
-        {"role": (m.role if m.role in ("user", "assistant") else "user"), "content": m.content[:4000]}
-        for m in req.messages[-12:]
-    ]
-    temperature = {"low": 0.2, "medium": 0.5, "high": 0.8}.get(req.effort, 0.5)
-    try:
-        answer = await llm.chat_text(
-            chat.system_prompt(context_text, material_text, has_report), messages,
-            temperature=temperature, max_tokens=1600 if (req.effort == "high" or has_report) else 900,
-            model=(req.model or None),
-        )
-    except llm.LLMError as exc:
-        raise HTTPException(status_code=502, detail=f"模型没回答上来：{exc}") from exc
-    return {"answer": answer, "used": used, "materials": mat_used, "audited": has_report}
+    return {"answer": answer, "used": used, "materials": mat_used,
+            "audited": has_report, "usage": usage}
 
 
 @app.post("/api/find/similar")

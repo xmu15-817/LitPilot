@@ -414,14 +414,15 @@ async def _critic(st: State, tr: Trace) -> None:
         await tr.pause(0.2)
 
 
-def _metrics(st: State, duration: float, tr: Trace | None = None) -> Metrics:
+def _metrics(st: State, duration: float, tr: Trace | None = None,
+             usage_bucket: dict | None = None) -> Metrics:
     all_claims = st.all_claims()
     rate, ok, total = ccr(all_claims)
     extracted = [f for f in st.fields.values()]
     complete = sum(1 for f in extracted if f.complete)
     papers = len(st.papers)
     paused = tr.paused_s if tr else 0.0
-    u = llm.usage()
+    u = llm.usage_of(usage_bucket)
     return Metrics(
         ccr=rate,
         claims_total=total,
@@ -464,10 +465,21 @@ def _result(run_id: str, st: State, plan: dict, metrics: Metrics, started: str,
     )
 
 
-async def execute(
+async def execute(run_id: str, topic: str, **kwargs) -> RunResult:
+    """跑一轮。外面这层只做一件事：给这一轮单独开一本用量账。
+
+    以前是"每轮开头清空全局计数器"，一旦同进程里有 chat / 追问在跑，
+    它们的花费就会被算进这一轮的成本——答辩时那个 $0.0x 就成了假数。
+    """
+    with llm.usage_scope() as bucket:
+        return await _execute(run_id, topic, usage_bucket=bucket, **kwargs)
+
+
+async def _execute(
     run_id: str,
     topic: str,
     *,
+    usage_bucket: dict | None = None,
     mock: bool,
     inject_fault: bool,
     trace: Trace | None = None,
@@ -478,7 +490,6 @@ async def execute(
 ) -> RunResult:
     started = datetime.now().astimezone().isoformat(timespec="seconds")
     t0 = time.perf_counter()
-    llm.reset_usage()  # 成本按"这一轮"统计，别把进程里更早那几轮算进来
     tr = trace or Trace(run_id)
     uploads = list(uploads or [])
     # limit 的语义要精确：None = 默认 5 篇；0 = 不设上限（带进来多少读多少）；N = 取前 N 篇。
@@ -681,7 +692,7 @@ async def execute(
     )
     await tr.pause(0.2)
 
-    metrics = _metrics(st, time.perf_counter() - t0, tr)
+    metrics = _metrics(st, time.perf_counter() - t0, tr, usage_bucket)
     tr.emit(
         "metrics",
         f"指标：CCR {metrics.ccr:.0%}（{metrics.claims_verified}/{metrics.claims_total}，"

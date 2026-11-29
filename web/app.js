@@ -617,7 +617,10 @@ function renderChat() {
       <div class="msg ${m.role}${m.error ? " error" : ""}">
         <div class="msg-role">${m.role === "user" ? "你" : "LitPilot AI"}</div>
         <div class="msg-body">${esc(m.content).replace(/\n/g, "<br />")}</div>
-        ${m.ms ? `<div class="msg-meta">用时 ${(m.ms / 1000).toFixed(1)} 秒</div>` : ""}
+        ${m.ms || m.tokens
+          ? `<div class="msg-meta">${m.ms ? `用时 ${(m.ms / 1000).toFixed(1)} 秒` : ""}${
+              m.tokens ? `${m.ms ? " · " : ""}${m.tokens} tokens` : ""}</div>`
+          : ""}
       </div>`).join("")
     : `<div class="chat-empty">
         <b>可以这样问：</b><br />
@@ -651,6 +654,11 @@ function chatChips() {
     items.push(`<span class="chat-chip"><span>参考：${esc(x.name)}</span>
       <button type="button" data-del-file="${esc(x.id)}" title="移除">×</button></span>`);
   });
+  // 本会话累计用量：成本可见性，和「推理强度」是一套东西
+  if (s.chatTokens) {
+    items.push(`<span class="chat-chip tokens" title="本会话累计消耗（按官方价估算）">
+      ≈ ${s.chatTokens.toLocaleString()} tokens${s.chatCost ? ` · $${s.chatCost.toFixed(4)}` : ""}</span>`);
+  }
   box.innerHTML = items.join("");
 }
 
@@ -729,10 +737,16 @@ async function sendChat() {
       }),
     });
     const d = await r.json().catch(() => ({}));
+    // 每次回答都带用量：会话级的 tokens 累加，成本可见性和"推理强度"是配套的
+    if (r.ok && d.usage && d.usage.tokens) {
+      s.chatTokens = (s.chatTokens || 0) + d.usage.tokens;
+      s.chatCost = (s.chatCost || 0) + (d.usage.cost_usd || 0);
+    }
     s.messages.push({
       role: "assistant",
       content: r.ok ? d.answer : (d.detail || `HTTP ${r.status}`),
       at: Date.now(), ms: Date.now() - t0, error: !r.ok,
+      tokens: r.ok && d.usage ? d.usage.tokens : 0,
     });
   } catch (e) {
     const aborted = e.name === "AbortError";
