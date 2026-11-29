@@ -409,6 +409,11 @@ function applySession() {
   $("reviewOpts").hidden = finding;
   $("findOpts").hidden = !finding;
   $("similarBtn").hidden = !finding;
+  if ($("seedHint")) {
+    const pend = state.module === "review" && activeSession() && activeSession().pendingSeeds;
+    if (pend && pend.length) alertSeedHint(activeSession());
+    else $("seedHint").hidden = true;
+  }
   $("askRow").classList.toggle("find-mode", finding);
   $("optFault").hidden = finding;
   $("optHitl").hidden = finding;
@@ -901,6 +906,10 @@ async function boot() {
   if (savedLimit) $("limitSel").value = savedLimit;
   $("limitSel").onchange = () => {
     localStorage.setItem("litpilot.limit", $("limitSel").value);
+    // 带入的论文还没跑：改上限就把提示里的"取前几篇"同步刷新
+    if (state.module === "review" && activeSession() && activeSession().pendingSeeds) {
+      alertSeedHint(activeSession());
+    }
   };
   $("uploadFiles").onchange = async (e) => {
     const files = [...(e.target.files || [])];
@@ -1329,20 +1338,40 @@ function exportCitations(kind) {
 }
 
 function seedIntoReview() {
-  const picked = [...state.findPicked].map((i) => state.findItems[i]).filter(Boolean);
+  // 相关度从高到低排：后面若设了「最多 N 篇」，被截断的是尾巴而不是随便哪几篇
+  const picked = [...state.findPicked].map((i) => state.findItems[i]).filter(Boolean)
+    .sort((a, b) => (b.score || 0) - (a.score || 0));
   if (!picked.length) return;
-  const topic = $("topic").value.trim() || "对比这些论文";
+  const findS = activeSession();
+  const topic = (findS && findS.title) || $("topic").value.trim() || "对比这些论文";
   const s = createSession("review");
   s.topic = topic;
-  s.title = topic;
-  state.module = "review";
-  state.sessionId = s.id;
-  renderModules();
-  applySession();
-  startRun(topic, picked.map((p) => ({
+  s.title = topic;               // 会话名和「找论文」那边保持一致，方便对照
+  s.pendingSeeds = picked.map((p) => ({
     paper_id: p.paper_id, title: p.title, year: p.year, authors: p.authors,
     abstract: p.abstract, url: p.url, pdf_url: p.pdf_url, doi: p.doi,
-  })));
+  }));
+  state.module = "review";
+  state.sessionId = s.id;
+  $("limitSel").value = "0";     // 带入的论文默认不设上限，由用户决定读几篇
+  saveSessions();
+  renderModules();
+  applySession();
+  $("topic").value = topic;
+  alertSeedHint(s);
+  $("topic").focus();
+}
+
+/* 「找论文」带入后给一句话提示：带了几篇、最多几篇生效、要手动点运行 */
+function alertSeedHint(s) {
+  const hint = $("seedHint");
+  if (!hint) return;
+  const n = (s.pendingSeeds || []).length;
+  const cap = Number($("limitSel").value);
+  hint.hidden = false;
+  hint.textContent = cap > 0 && n > cap
+    ? `已从「找论文」带入 ${n} 篇（会话「${s.title}」）：最多 ${cap} 篇生效，按相关度取前 ${cap} 篇。点「运行」开始。`
+    : `已从「找论文」带入 ${n} 篇（会话「${s.title}」）：最多${cap > 0 ? ` ${cap} 篇` : "不限"}，点「运行」开始。`;
 }
 
 /* ---------- 人机协同：先选方向，或改检索词 ---------- */
@@ -1418,6 +1447,10 @@ async function answerGate(queries, direction) {
 async function startRun(topic, seeds) {
   if (!topic) { $("topic").focus(); return; }
   const s = activeSession();
+  // 「找论文」带入的论文：用户点运行时才真正开跑，这里把它接上
+  if ((!seeds || !seeds.length) && s && s.pendingSeeds && s.pendingSeeds.length) {
+    seeds = s.pendingSeeds;
+  }
   if (s) { s.topic = topic; s.title = topic; saveSessions(); renderModules(); }
   $("topic").value = topic;
 
@@ -1459,6 +1492,13 @@ async function startRun(topic, seeds) {
   }
   const data = await res.json();
   state.runId = data.run_id;
+  // 这一轮已经带上去了，清掉待运行的标记，避免下次误带旧论文
+  if (s && s.pendingSeeds) {
+    s.pendingSeeds = null;
+    saveSessions();
+    const hint = $("seedHint");
+    if (hint) hint.hidden = true;
+  }
 
   // 这一轮记到当前会话下（最新的排最前，右侧就是"第 n 轮运行"）
   const sess = activeSession();

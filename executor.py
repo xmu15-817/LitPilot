@@ -493,7 +493,8 @@ async def execute(
     plan = await planner.make_plan(topic, mock=mock)
     # query_source 一定要露在标题里：拆题从模型降级到规则时，用户看到的检索词
     # 会明显变差（中文原句直接当检索式），这件事必须可见，不能只埋在 detail 里。
-    tr.emit("planner", f"拆解为 5 个子任务（检索词来源：{plan['query_source']}）",
+    # 步数直接从 plan 里数，不写死：以后加/减一步，trace 和界面不会各说各话。
+    tr.emit("planner", f"拆解为 {len(plan['steps'])} 个子任务（检索词来源：{plan['query_source']}）",
             detail=plan, decision="串行执行；任一工具失败即降级，不中断整轮")
     await tr.pause(0.3)
 
@@ -569,9 +570,11 @@ async def execute(
         )
         await tr.pause(0.2)
 
+    seeded_total = len(seeds) if seeds else 0
     if seeds:
         # 用户在「找论文」里已经挑过一轮：这里不再搜，直接精读他挑的这几篇。
         # 重搜会让"我选的"和"表里的"对不上，这比少一次检索更糟。
+        # 前端已按相关度排好序，超出上限时截断的是尾巴。
         papers, source = list(seeds)[:cap], "seed（来自「找论文」的勾选）"
     else:
         try:
@@ -594,8 +597,13 @@ async def execute(
         head = f"共 {len(st.papers)} 篇（{source}）"
         decision = "用户上传的论文与检索结果一起进入后续步骤；表里会注明来源"
     elif seeds:
-        head = f"使用你勾选的 {len(st.papers)} 篇论文（{source}）"
-        decision = "跳过主题检索，直接精读勾选的论文"
+        if seeded_total > len(st.papers):
+            head = f"使用你勾选的 {seeded_total} 篇中的前 {len(st.papers)} 篇（{source}）"
+            decision = (f"跳过主题检索；你选了 {seeded_total} 篇，本轮上限 {len(st.papers)} 篇，"
+                        f"按相关度取前 {len(st.papers)} 篇")
+        else:
+            head = f"使用你勾选的 {len(st.papers)} 篇论文（{source}）"
+            decision = "跳过主题检索，直接精读勾选的论文"
     else:
         head = f"检索到 {len(st.papers)} 篇候选（{source}，近 {config.RECENT_YEARS} 年）"
         decision = f"取前 {len(st.papers)} 篇进入抽取流程"

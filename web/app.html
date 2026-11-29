@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>LitPilot · 工作台</title>
-<link rel="stylesheet" href="/web/style.css?v=50" />
+<link rel="stylesheet" href="/web/style.css?v=51" />
 </head>
 <body>
 <div class="workspace">
@@ -78,6 +78,7 @@
         </span>
         <button id="endBtn" class="mini danger ask-btn" type="button" hidden title="结束这一轮（trace 保留，可回放）">结束任务</button>
       </div>
+      <p class="ask-note seed-hint" id="seedHint" hidden></p>
       <input type="file" id="uploadFiles" accept=".pdf" multiple hidden />
       <input type="file" id="findUploadFiles" accept=".pdf" multiple hidden />
       <div class="upload-list" id="uploadList" hidden></div>
@@ -397,6 +398,6 @@
   </footer>
 </dialog>
 
-<script src="/web/app.js?v=50"></script>
+<script src="/web/app.js?v=51"></script>
 </body>
 </html>
