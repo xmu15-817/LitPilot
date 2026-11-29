@@ -540,12 +540,11 @@ async def create_run(req: RunRequest) -> dict:
 
     mock = config.DEFAULT_MOCK if req.mock is None else req.mock
     inject = mock if req.inject_fault is None else req.inject_fault
-    # 从「找论文」带进来的论文可以很多，真正读几篇由这一轮的 limit 决定
-    # （executor 里按相关度截断），这里只挡明显异常的请求。
+    # 读几篇由这一轮的 limit 决定，这里只是防异常请求的安全阀（不是产品限制）。
     if req.seed is not None and len(req.seed) > config.SEED_LIMIT:
         raise HTTPException(
             status_code=400,
-            detail=f"一次最多带 {config.SEED_LIMIT} 篇论文进综述",
+            detail=f"一次最多带 {config.SEED_LIMIT} 篇论文进综述（安全阀，正常勾选远不到这个数）",
         )
     seeds = [await _seed_to_paper(s, i) for i, s in enumerate(req.seed or []) if s.title.strip()]
     # 用户上传的论文：pdf_path 已经指向本地文件，fetch_pdf 会直接读它

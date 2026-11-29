@@ -46,8 +46,9 @@ LLM_TEMPERATURE = float(os.getenv("LITPILOT_LLM_TEMPERATURE", "0.2"))
 
 # ---------------------------------------------------------------- pipeline
 PAPER_LIMIT = int(os.getenv("LITPILOT_PAPER_LIMIT", "5"))
-# 「找论文」一次最多带多少篇进来：真正读几篇由 limit 决定，这里只是防异常请求
-SEED_LIMIT = int(os.getenv("LITPILOT_SEED_LIMIT", "50"))
+# 「找论文」一次最多带多少篇进来：这只是安全阀（防误传整库），
+# 真正读几篇由本轮的「最多 N 篇」决定，0 表示不设上限。
+SEED_LIMIT = int(os.getenv("LITPILOT_SEED_LIMIT", "200"))
 RECENT_YEARS = int(os.getenv("LITPILOT_RECENT_YEARS", "5"))
 # how much of a paper we hand to the extraction model, in characters
 EXTRACT_CHAR_BUDGET = int(os.getenv("LITPILOT_EXTRACT_CHARS", "14000"))

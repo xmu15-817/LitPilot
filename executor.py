@@ -481,8 +481,14 @@ async def execute(
     llm.reset_usage()  # 成本按"这一轮"统计，别把进程里更早那几轮算进来
     tr = trace or Trace(run_id)
     uploads = list(uploads or [])
-    # limit=0 表示"不设上限：找到几篇用几篇"，这里给一个 50 的硬护栏，避免一次跑上一小时
-    cap = 50 if limit == 0 else max(1, min(20, limit or config.PAPER_LIMIT))
+    # limit 的语义要精确：None = 默认 5 篇；0 = 不设上限（带进来多少读多少）；N = 取前 N 篇。
+    # 不在这里偷偷改成 50 或 20——界面写「无上限」就得真的没有上限。
+    if limit is None:
+        cap: int | None = config.PAPER_LIMIT
+    elif limit <= 0:
+        cap = None
+    else:
+        cap = max(1, limit)
     st = State(topic=topic, mock=mock, inject_fault=inject_fault, hold=hold_for(run_id),
                uploads={p.paper_id for p in uploads})
 
@@ -575,11 +581,12 @@ async def execute(
         # 用户在「找论文」里已经挑过一轮：这里不再搜，直接精读他挑的这几篇。
         # 重搜会让"我选的"和"表里的"对不上，这比少一次检索更糟。
         # 前端已按相关度排好序，超出上限时截断的是尾巴。
-        papers, source = list(seeds)[:cap], "seed（来自「找论文」的勾选）"
+        papers, source = (list(seeds)[:cap] if cap else list(seeds)), "seed（来自「找论文」的勾选）"
     else:
         try:
             await _hold_point(st, tr)
-            papers, source = await search_papers(plan["queries"], mock=mock, limit=cap)
+            # 检索这一侧仍给 50 的上限：外部源一次最多也就回这么多，再要也没有
+            papers, source = await search_papers(plan["queries"], mock=mock, limit=cap or 50)
         except ToolError as exc:
             st.failures += 1
             tr.emit("search", f"检索失败：{exc.reason}", tool="search_papers", status="error",
@@ -592,7 +599,8 @@ async def execute(
         papers = list(uploads) + [p for p in papers if p.paper_id not in up_ids]
         source = f"{source}+用户上传 {len(uploads)} 篇"
 
-    st.papers = papers[: max(cap, len(uploads or []))]
+    keep = len(papers) if cap is None else max(cap, len(uploads or []))
+    st.papers = papers[:keep]
     if uploads:
         head = f"共 {len(st.papers)} 篇（{source}）"
         decision = "用户上传的论文与检索结果一起进入后续步骤；表里会注明来源"
