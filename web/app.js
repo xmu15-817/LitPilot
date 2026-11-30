@@ -1567,8 +1567,10 @@ function listen(runId) {
   const es = new EventSource(`/api/runs/${runId}/stream`);
   state.es = es;
   state.esRunId = runId;
-  es.onopen = () => { $("streamState").hidden = true; };
+  let errCount = 0;
+  es.onopen = () => { errCount = 0; $("streamState").hidden = true; };
   es.onmessage = (m) => {
+    errCount = 0;
     $("streamState").hidden = true;
     let ev;
     try { ev = JSON.parse(m.data); } catch { return; }
@@ -1582,11 +1584,29 @@ function listen(runId) {
       loadResult(runId);
     }
   };
-  es.addEventListener("end", () => es.close());
+  // 服务端把 replay 发完就关流：正常结束时 done 事件已经先到；只收到 end
+  // 说明这一轮没有 done 事件（进程重启 / 被系统杀掉），要明确告诉用户，不能一直转圈。
+  es.addEventListener("end", () => {
+    es.close();
+    if (state.runLive && state.runId === runId) {
+      runGone(runId, "这一轮没有留下结束事件（服务重启或被终止）。事件回放还在，可下载诊断包；点「运行」重新开始。");
+    }
+  });
   es.onerror = () => {
     // 浏览器会自动重连，replay 会把漏掉的事件补齐；这里只负责让用户知道"断过"
     if (!state.runLive) return;
     $("streamState").hidden = false;
+    errCount += 1;
+    // 连续断三次就别再等它自动重连了：先问服务端这一轮还在不在
+    if (errCount >= 3 && state.runId === runId) {
+      fetch(`/api/runs/${runId}/result`)
+        .then((r) => {
+          if (r.status === 404) {
+            runGone(runId, "服务端已经没有这一轮了（可能重启过）。可下载诊断包，或点「运行」重新开始。");
+          }
+        })
+        .catch(() => {});
+    }
   };
 }
 
@@ -1610,6 +1630,7 @@ async function pauseRun() {
   if (!state.runId) return;
   try {
     const r = await fetch(`/api/runs/${state.runId}/pause`, { method: "POST" });
+    if (r.status === 404) { runGone(state.runId, "服务端已经没有这一轮了（可能重启过）。可下载诊断包，或点「运行」重新开始。"); return; }
     const d = await r.json().catch(() => ({}));
     if (!r.ok) {
       pushEvent({ node: "planner", status: "warn", ts: new Date().toISOString(),
@@ -1628,6 +1649,7 @@ async function resumeRun() {
   if (!state.runId) return;
   try {
     const r = await fetch(`/api/runs/${state.runId}/resume`, { method: "POST" });
+    if (r.status === 404) { runGone(state.runId, "服务端已经没有这一轮了（可能重启过）。可下载诊断包，或点「运行」重新开始。"); return; }
     const d = await r.json().catch(() => ({}));
     if (!r.ok) {
       pushEvent({ node: "planner", status: "warn", ts: new Date().toISOString(),
@@ -1647,6 +1669,8 @@ async function endRun() {
   if (!confirm("结束这一轮？已经跑出来的事件会留在 trace 里，可以回放。")) return;
   try {
     const r = await fetch(`/api/runs/${state.runId}/cancel`, { method: "POST" });
+    if (r.status === 404) { runGone(state.runId, "服务端已经没有这一轮了（可能重启过）。可下载诊断包，或点「运行」重新开始。"); return; }
+    if (r.status === 404) { runGone(state.runId, "服务端已经没有这一轮了（可能重启过）。可下载诊断包，或点「运行」重新开始。"); return; }
     if (!r.ok) {
       const err = await r.json().catch(() => ({ detail: r.statusText }));
       pushEvent({ node: "done", status: "warn", ts: new Date().toISOString(),
@@ -1686,6 +1710,24 @@ function finish() {
   syncRunButtons();
   $("streamState").hidden = true;
   closeGate();
+}
+
+/**
+ * 这一轮在服务端已经不存在（重启/被终止）：把前端从"运行中"里拔出来。
+ * 不这样的话，暂停/继续会一直 404，界面看起来像卡死。
+ */
+function runGone(runId, reason) {
+  if (state.runId !== runId) return;
+  if (state.es) { state.es.close(); state.es = null; }
+  state.runLive = false;
+  state.paused = false;
+  stopStepClock();
+  markStep();
+  syncRunButtons();
+  const el = $("streamState");
+  if (el) { el.hidden = false; el.textContent = reason; }
+  pushEvent({ node: "planner", status: "warn", ts: new Date().toISOString(),
+    title: reason, ungrouped: true });
 }
 
 function resetStage() {
