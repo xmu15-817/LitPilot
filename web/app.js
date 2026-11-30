@@ -510,7 +510,7 @@ function whyHttp(status) {
 }
 
 /* ---------- 找论文：上传一篇论文，按它归纳出的主题找相似工作 ---------- */
-async function findSimilar(file) {
+async function findSimilar(file, force) {
   const st = $("findStatus");
   st.hidden = false;
   st.className = "verify-status";
@@ -520,13 +520,19 @@ async function findSimilar(file) {
   let d;
   try {
     const r = await fetch(
-      `/api/find/similar?limit=${limit}&mock=${mock}&filename=${encodeURIComponent(file.name)}`,
+      `/api/find/similar?limit=${limit}&mock=${mock}&force=${force ? 1 : 0}&filename=${encodeURIComponent(file.name)}`,
       { method: "POST", body: file },
     );
     d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.detail || whyHttp(r.status));
   } catch (e) {
-    st.textContent = whyFailed(e, "读取这篇论文");
+    // 自动判定可能误杀：把理由说清楚，再给一次"就是要当论文用"的机会
+    const msg = String(e.message || "");
+    if (msg.includes("不像一篇论文") && confirm(`${msg}\n\n仍然按论文处理吗？`)) {
+      await findSimilar(file, true);
+      return;
+    }
+    st.textContent = msg.includes("原因：") ? msg : whyFailed(e, "读取这篇论文");
     st.className = "verify-status error";
     return;
   }

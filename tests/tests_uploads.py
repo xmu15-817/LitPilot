@@ -33,7 +33,8 @@ class Classify(unittest.TestCase):
     def test_short_text_is_rejected_with_a_reason(self):
         ok, why = uploads._classify("一句话，不太像论文。" * 3)
         self.assertFalse(ok)
-        self.assertIn("太短", why)
+        # 理由要能解释"为什么"：要么说太短，要么指出可能是扫描件
+        self.assertTrue(("太短" in why) or ("扫描件" in why), why)
 
     def test_meta_guess_takes_title_and_authors(self):
         title, authors = uploads._guess_meta(PAPER_TEXT)

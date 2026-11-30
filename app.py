@@ -919,7 +919,8 @@ class ChatRequest(BaseModel):
 
 
 @app.post("/api/upload/paper")
-async def upload_paper(request: Request, filename: str = "upload.pdf") -> dict:
+async def upload_paper(request: Request, filename: str = "upload.pdf",
+                       force: bool = False) -> dict:
     """写综述里的「上传论文」：存进本地 PDF 目录，抽文本、猜题名作者、判断像不像论文。
 
     用原始 body 而不是 multipart：少一个 python-multipart 依赖，前端也只是一次 fetch。
@@ -928,7 +929,7 @@ async def upload_paper(request: Request, filename: str = "upload.pdf") -> dict:
     if not data:
         raise HTTPException(status_code=400, detail="空文件")
     try:
-        return uploads.save_paper(data, filename)
+        return uploads.save_paper(data, filename, force=force)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -1000,7 +1001,8 @@ async def chat_ask(req: ChatRequest) -> dict:
 
 @app.post("/api/find/similar")
 async def find_similar(request: Request, filename: str = "upload.pdf",
-                       limit: int = 20, mock: bool | None = None) -> dict:
+                       limit: int = 20, mock: bool | None = None,
+                       force: bool = False) -> dict:
     """「查找相似论文」：上传一篇 PDF，模型先归纳它的主题，再按主题去检索。
 
     这样用户不需要自己总结关键词——他手上有一篇好论文，想找同一类工作。
@@ -1009,7 +1011,7 @@ async def find_similar(request: Request, filename: str = "upload.pdf",
     if not data:
         raise HTTPException(status_code=400, detail="空文件")
     try:
-        info = uploads.save_paper(data, filename)
+        info = uploads.save_paper(data, filename, force=force)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not info["is_paper"]:
