@@ -485,6 +485,30 @@ async function refreshHealth() {
   }
 }
 
+/* ---------- 错误翻译：前端只显示"原因 + 怎么办"，不显示代码报错 ---------- */
+function whyFailed(e, what) {
+  const msg = String((e && e.message) || e || "").trim();
+  if (/abort|cancel/i.test(msg)) return "已取消。";
+  if (/failed to fetch|load failed|networkerror|network request failed/i.test(msg)) {
+    return "原因：连不上后端（服务可能已停止或端口被占用）；建议：确认 start.bat 窗口还开着，再刷新页面重试";
+  }
+  if (/timeout|timed out/i.test(msg)) {
+    return "原因：等太久了（网络慢或对方繁忙）；建议：稍后重试";
+  }
+  if (/^\d{3}$/.test(msg) || /^HTTP \d{3}$/.test(msg)) {
+    return whyHttp(Number(msg.replace("HTTP ", "")));
+  }
+  return what ? `原因：${what}没成功（${msg}）；建议：重试一次，反复失败请反馈` : msg;
+}
+
+function whyHttp(status) {
+  if (status === 404) return "原因：这个内容不存在（可能已被清理）；建议：刷新页面后重试";
+  if (status === 402) return "原因：额度不足；建议：到模型后台充值或换一个 Key";
+  if (status === 429) return "原因：请求太频繁被限流；建议：等 1-2 分钟再试";
+  if (status >= 500) return `原因：服务端出了点问题（HTTP ${status}）；建议：重试一次，仍失败请把终端日志发来`;
+  return `原因：请求没被接受（HTTP ${status}）；建议：检查输入后重试`;
+}
+
 /* ---------- 找论文：上传一篇论文，按它归纳出的主题找相似工作 ---------- */
 async function findSimilar(file) {
   const st = $("findStatus");
@@ -500,9 +524,9 @@ async function findSimilar(file) {
       { method: "POST", body: file },
     );
     d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
+    if (!r.ok) throw new Error(d.detail || whyHttp(r.status));
   } catch (e) {
-    st.textContent = `查找相似论文失败：${e.message}`;
+    st.textContent = whyFailed(e, "读取这篇论文");
     st.className = "verify-status error";
     return;
   }
@@ -548,7 +572,7 @@ async function uploadReviewFiles(files) {
       const r = await fetch(`/api/upload/paper?filename=${encodeURIComponent(file.name)}`,
         { method: "POST", body: file });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
+      if (!r.ok) throw new Error(d.detail || whyHttp(r.status));
       if (!d.is_paper) {
         // 识别结果认为不是论文：告知，并且不加入本轮分析
         pushEvent({ node: "planner", status: "warn", ts: new Date().toISOString(),
@@ -562,7 +586,7 @@ async function uploadReviewFiles(files) {
         decision: "与检索到的论文一起进入后续步骤；对比表里会注明「用户上传」" });
     } catch (e) {
       pushEvent({ node: "planner", status: "warn", ts: new Date().toISOString(),
-        title: `上传《${file.name}》失败：${e.message}`, ungrouped: true });
+        title: whyFailed(e, `上传《${file.name}》`), ungrouped: true });
     }
   }
   saveSessions();
@@ -744,7 +768,7 @@ async function sendChat() {
     }
     s.messages.push({
       role: "assistant",
-      content: r.ok ? d.answer : (d.detail || `HTTP ${r.status}`),
+      content: r.ok ? d.answer : (d.detail || whyHttp(r.status)),
       at: Date.now(), ms: Date.now() - t0, error: !r.ok,
       tokens: r.ok && d.usage ? d.usage.tokens : 0,
     });
@@ -752,7 +776,7 @@ async function sendChat() {
     const aborted = e.name === "AbortError";
     s.messages.push({
       role: "assistant",
-      content: aborted ? "已结束这次回答（你点的）。" : `发送失败：${e.message}`,
+      content: aborted ? "已结束这次回答（你点的）。" : whyFailed(e, "发送"),
       at: Date.now(), ms: Date.now() - t0, error: true,
     });
   } finally {
@@ -774,7 +798,7 @@ async function uploadChat(kind, file) {
   const r = await fetch(`/api/chat/upload?kind=${kind}&filename=${encodeURIComponent(file.name)}`,
     { method: "POST", body: file });
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
+  if (!r.ok) throw new Error(d.detail || whyHttp(r.status));
   return d;
 }
 
@@ -789,7 +813,7 @@ async function onReportPicked(e) {
     saveSessions();
     renderChat();
   } catch (err) {
-    alert(`上传失败：${err.message}`);
+    alert(whyFailed(err, "上传"));
   }
 }
 
@@ -804,7 +828,7 @@ async function onRefsPicked(e) {
     try {
       s.refs.push(await uploadChat("ref", f));
     } catch (err) {
-      alert(`上传《${f.name}》失败：${err.message}`);
+      alert(whyFailed(err, `上传《${f.name}》`));
     }
   }
   saveSessions();
@@ -1099,12 +1123,12 @@ async function doFind(query) {
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ detail: res.statusText }));
-      throw new Error(err.detail || res.status);
+      throw new Error(err.detail || whyHttp(res.status));
     }
     data = await res.json();
   } catch (e) {
     if (seq !== state.findSeq) return;
-    st.textContent = `查找失败：${e.message}`;
+    st.textContent = whyFailed(e, "检索");
     st.className = "verify-status error";
     return;
   }
@@ -1243,7 +1267,7 @@ async function toggleCite(card, it, direction) {
     state.findCites[key] = html;
     box.innerHTML = html;
   } catch (e) {
-    box.innerHTML = `<p class="muted">取引文失败：${esc(e.message)}</p>`;
+    box.innerHTML = `<p class="muted">${esc(whyFailed(e, "取引文"))}</p>`;
   }
 }
 
@@ -1271,7 +1295,7 @@ async function toggleCode(card, it) {
           <span class="muted">★${esc(String(x.stars || 0))}${x.language ? ` · ${esc(x.language)}` : ""}${x.updated ? ` · 更新 ${esc(x.updated)}` : ""}</span>
           ${x.description ? `<br /><span class="muted">${esc(x.description)}</span>` : ""}</p>`).join("");
   } catch (e) {
-    box.innerHTML = `<p class="muted">找代码失败：${esc(e.message)}</p>`;
+    box.innerHTML = `<p class="muted">${esc(whyFailed(e, "找代码"))}</p>`;
   }
 }
 
@@ -1450,7 +1474,7 @@ async function answerGate(queries, direction) {
     });
     if (!r.ok) {
       const err = await r.json().catch(() => ({ detail: r.statusText }));
-      pushEvent({ node: "planner", status: "warn", ts: new Date().toISOString(), title: `提交失败：${err.detail || r.status}` });
+      pushEvent({ node: "planner", status: "warn", ts: new Date().toISOString(), title: `提交失败。${whyFailed(err.detail, "提交运行") || whyHttp(r.status)}` });
     }
   } catch (e) {
     pushEvent({ node: "planner", status: "warn", ts: new Date().toISOString(), title: `提交失败：${e.message}` });
@@ -1502,7 +1526,7 @@ async function startRun(topic, seeds) {
   } catch (e) { return stopWith(`无法连接后端：${e.message}`); }
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }));
-    return stopWith(`启动失败：${err.detail || res.status}`);
+    return stopWith(whyFailed(err.detail, "启动运行") || whyHttp(res.status));
   }
   const data = await res.json();
   state.runId = data.run_id;
@@ -1583,7 +1607,7 @@ async function pauseRun() {
     const d = await r.json().catch(() => ({}));
     if (!r.ok) {
       pushEvent({ node: "planner", status: "warn", ts: new Date().toISOString(),
-        title: `暂停失败：${d.detail || r.status}` });
+        title: whyFailed(d.detail, "暂停") });
       return;
     }
     state.paused = true;
@@ -1601,7 +1625,7 @@ async function resumeRun() {
     const d = await r.json().catch(() => ({}));
     if (!r.ok) {
       pushEvent({ node: "planner", status: "warn", ts: new Date().toISOString(),
-        title: `继续失败：${d.detail || r.status}` });
+        title: whyFailed(d.detail, "继续") });
       return;
     }
     state.paused = false;
@@ -1620,7 +1644,7 @@ async function endRun() {
     if (!r.ok) {
       const err = await r.json().catch(() => ({ detail: r.statusText }));
       pushEvent({ node: "done", status: "warn", ts: new Date().toISOString(),
-        title: `结束失败：${err.detail || r.status}`, ungrouped: true });
+        title: whyFailed(err.detail, "结束任务"), ungrouped: true });
       return;
     }
     state.paused = false;
@@ -2157,7 +2181,7 @@ async function askQuestion() {
       body: JSON.stringify({ run_id: state.resultRunId, question: q }),
     });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) { askStatus(d.detail || `HTTP ${r.status}`, true); return; }
+    if (!r.ok) { askStatus(d.detail || whyHttp(r.status), true); return; }
     const list = state.asks.get(state.resultRunId) || [];
     list.push({ q, a: d.answer });
     state.asks.set(state.resultRunId, list);
@@ -2265,7 +2289,7 @@ async function startVerify(prefill) {
   } catch (e) { return stopVerify(`无法连接后端：${e.message}`); }
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }));
-    return stopVerify(`启动失败：${err.detail || res.status}`);
+    return stopVerify(whyFailed(err.detail, "启动核对") || whyHttp(res.status));
   }
   const data = await res.json();
   state.verifyJobId = data.job_id;

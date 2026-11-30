@@ -22,12 +22,15 @@ from datetime import datetime
 from urllib.parse import parse_qs, urlencode
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.responses import HTMLResponse, JSONResponse, Response
 
 import config
+import errors
 import chat
 import executor
 import finder
@@ -41,7 +44,23 @@ from schema import EvidenceLevel, Paper, RunResult
 from tools.base import TOOL_SPECS, ToolError
 from trace import Trace, list_runs
 
-app = FastAPI(title="LitPilot", version="1.0")
+app = FastAPI(
+title="LitPilot", version="1.0")
+
+# 所有面向前端的报错都在这里过一遍人话翻译：前端只显示"原因 + 怎么办"，
+# 不显示异常类名、堆栈、英文原文（认不出来的会附一行技术信息，方便反馈）。
+@app.exception_handler(StarletteHTTPException)
+async def _http_error(_request: Request, exc: StarletteHTTPException) -> JSONResponse:
+    detail = exc.detail
+    if isinstance(detail, str):
+        detail = errors.explain(detail, status=exc.status_code)
+    return JSONResponse(status_code=exc.status_code, content={"detail": detail})
+
+
+@app.exception_handler(Exception)
+async def _unhandled_error(_request: Request, exc: Exception) -> JSONResponse:
+    print(f"[unhandled] {type(exc).__name__}: {exc}")  # 终端留真实原因给开发者
+    return JSONResponse(status_code=500, content={"detail": errors.explain(exc, status=500)})
 
 RUNS: dict[str, dict] = {}
 

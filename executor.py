@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 import config
+import errors
 import hitl
 import llm
 import memory
@@ -142,7 +143,7 @@ async def _first_pass_paper(st: State, tr: Trace, paper: Paper, index: int) -> N
         st.failures += 1
         paper.status = PaperStatus.SUMMARY_ONLY
         tr.emit(
-            "fetch", f"《{tag}》{exc.reason}", tool="fetch_pdf", status="error",
+            "fetch", f"《{tag}》{errors.explain(exc.reason)}", tool="fetch_pdf", status="error",
             detail={"paper_id": paper.paper_id, "reason": exc.reason,
                     "retryable": exc.retryable, "injected": fault},
             decision="降级：先用摘要抽取，标为 C 级，交给 Critic 重试",
@@ -165,7 +166,7 @@ async def _parse_and_extract(st: State, tr: Trace, paper: Paper, index: int, *, 
         st.failures += 1
         paper.status = PaperStatus.PARSE_FAILED
         tr.emit(
-            "parse", f"《{tag}》章节切分失败：{exc.reason}", tool="parse_sections", status="error",
+            "parse", f"《{tag}》章节切分失败：{errors.explain(exc.reason)}", tool="parse_sections", status="error",
             detail={"paper_id": paper.paper_id, "reason": exc.reason},
             decision="降级：退回摘要抽取，该篇结论最高 C 级",
         )
@@ -203,7 +204,7 @@ async def _extract(st: State, tr: Trace, paper: Paper, index: int, *, from_abstr
             if not exc.retryable or attempt > config.MAX_EXTRACT_RETRY:
                 st.failures += 1
                 tr.emit(
-                    "extract", f"《{tag}》抽取失败：{exc.reason}", tool="extract_claims", status="error",
+                    "extract", f"《{tag}》抽取失败：{errors.explain(exc.reason)}", tool="extract_claims", status="error",
                     detail={"paper_id": paper.paper_id, "reason": exc.reason, "attempts": attempt},
                     decision="该篇不产出结论，失败原因写入 trace",
                 )
@@ -370,7 +371,7 @@ async def _critic(st: State, tr: Trace) -> None:
                         detail={"paper_id": paper.paper_id, "attempt": 2})
             except ToolError as exc:
                 st.failures += 1
-                tr.emit("fetch", f"《{tag}》重拉仍然失败：{exc.reason}", tool="fetch_pdf", status="error",
+                tr.emit("fetch", f"《{tag}》重拉仍然失败：{errors.explain(exc.reason)}", tool="fetch_pdf", status="error",
                         detail={"paper_id": paper.paper_id, "reason": exc.reason},
                         decision="保持 C 级，不进入最终结论")
                 continue
@@ -600,7 +601,7 @@ async def _execute(
             papers, source = await search_papers(plan["queries"], mock=mock, limit=cap or 50)
         except ToolError as exc:
             st.failures += 1
-            tr.emit("search", f"检索失败：{exc.reason}", tool="search_papers", status="error",
+            tr.emit("search", f"检索失败：{errors.explain(exc.reason)}", tool="search_papers", status="error",
                     detail={"reason": exc.reason}, decision="本轮无候选，直接输出空结果与失败原因")
             papers, source = [], "failed"
 
