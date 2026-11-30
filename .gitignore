@@ -15,3 +15,7 @@ __pycache__/
 data/uploads/
 # 比赛材料（技术报告 / 答辩 / 演示脚本）只留在本机，不进公开仓库
 docs/
+
+# 服务端日志与诊断包（本地排障用，不进仓库）
+logs/
+data/diagnostics/

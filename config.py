@@ -70,6 +70,10 @@ DEFAULT_MOCK = _MOCK_ENV in ("1", "true", "yes") if _MOCK_ENV else not DEEPSEEK_
 # 开公网隧道时必须设——否则任何人拿到链接都能烧你的 API 额度。
 SHARE_TOKEN = os.getenv("LITPILOT_SHARE_TOKEN", "").strip()
 
+# 诊断包上传地址（可选）：运行失败时把 zip POST 到这个地址（multipart, 字段名 file）。
+# 留空则只保存在 data/diagnostics/ 并在日志里给出路径——不假装传上去了。
+DIAG_UPLOAD_URL = os.getenv("LITPILOT_DIAG_UPLOAD_URL", "").strip()
+
 # 公网部署的额度闸。链接一旦被转发，任何人都能点"运行"，每一次真实运行都在花
 # 你的 DeepSeek 额度：所以进程内按天计数，超了就 429 而不是默默烧钱。
 # 演示前几天可以调大；比赛当天建议 ≥30（一天几十次足够反复彩排）。

@@ -32,6 +32,7 @@ from starlette.responses import HTMLResponse, JSONResponse, Response
 import config
 import errors
 import chat
+import diag
 import executor
 import finder
 import hitl
@@ -44,8 +45,11 @@ from schema import EvidenceLevel, Paper, RunResult
 from tools.base import TOOL_SPECS, ToolError
 from trace import Trace, list_runs
 
+diag.setup_logging()
+log = diag.log
+
 app = FastAPI(
-title="LitPilot", version="1.0")
+    title="LitPilot", version="1.0")
 
 # 所有面向前端的报错都在这里过一遍人话翻译：前端只显示"原因 + 怎么办"，
 # 不显示异常类名、堆栈、英文原文（认不出来的会附一行技术信息，方便反馈）。
@@ -595,20 +599,32 @@ async def create_run(req: RunRequest) -> dict:
 
     async def runner() -> None:
         entry = RUNS[run_id]
+        log.info("run %s 开始 topic=%r mock=%s papers=%s", run_id, topic, mock, req.limit)
         try:
             await execute(run_id, topic, mock=mock, inject_fault=inject, trace=tr,
                           seeds=seeds or None, uploads=up or None,
                           limit=(0 if req.limit == 0 else max(1, min(20, req.limit or config.PAPER_LIMIT))),
                           confirm_queries=req.confirm_queries)
+            log.info("run %s 正常结束", run_id)
         except asyncio.CancelledError:
             # 用户点了取消：不是故障，但在 trace 里要留一行，回放时能看出这轮为什么断在这
+            log.warning("run %s 被取消", run_id)
             tr.emit("done", "已取消（你点的，不是出错）", status="warn",
                     detail={"cancelled": True}, decision="已产生的事件保留，可回放")
             tr.close()
             raise
         except Exception as exc:  # noqa: BLE001 - the run must end with a visible reason
+            # 失败要留下现场：日志 + 诊断包，用户不用去翻目录
+            log.exception("run %s 异常终止", run_id)
+            try:
+                bundle = diag.build_bundle(run_id)
+                uploaded = diag.upload(bundle)
+                detail = {"error": repr(exc), "diagnostics": str(bundle), "upload": uploaded}
+            except Exception:  # noqa: BLE001 - 打包失败不能再盖住原始错误
+                log.exception("诊断包生成失败 run=%s", run_id)
+                detail = {"error": repr(exc), "diagnostics": ""}
             tr.emit("done", f"运行异常终止：{type(exc).__name__}: {exc}", status="error",
-                    detail={"error": repr(exc)}, decision="异常已记录，可复现")
+                    detail=detail, decision="诊断包已保存，可导出复现")
             tr.close()
         finally:
             executor.drop_hold(run_id)
@@ -1078,6 +1094,22 @@ async def verify_report(job_id: str) -> Response:
     if not path.exists():
         raise HTTPException(status_code=404, detail="报告还没生成")
     return Response(path.read_text(encoding="utf-8"), media_type="text/markdown; charset=utf-8")
+
+
+@app.get("/api/diagnostics")
+def diagnostics(run_id: str = "") -> FileResponse:
+    """导出诊断包：env + 日志尾部 + 这一轮的 json/jsonl（不含 Key）。"""
+    bundle = diag.build_bundle(run_id or None)
+    return FileResponse(bundle, media_type="application/zip", filename=bundle.name)
+
+
+@app.post("/api/diagnostics/upload")
+def diagnostics_upload(run_id: str = "") -> dict:
+    """先保存在本地，再按配置尝试上传；没配地址就如实返回本地路径。"""
+    bundle = diag.build_bundle(run_id or None)
+    result = diag.upload(bundle)
+    result["bundle"] = str(bundle)
+    return result
 
 
 @app.get("/download/litpilot.zip")
