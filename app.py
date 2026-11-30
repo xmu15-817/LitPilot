@@ -929,7 +929,7 @@ async def upload_paper(request: Request, filename: str = "upload.pdf",
     if not data:
         raise HTTPException(status_code=400, detail="空文件")
     try:
-        return uploads.save_paper(data, filename, force=force)
+        return await uploads.save_paper(data, filename, force=force)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -1010,27 +1010,17 @@ async def find_similar(request: Request, filename: str = "upload.pdf",
     data = await request.body()
     if not data:
         raise HTTPException(status_code=400, detail="空文件")
+    use_mock = config.DEFAULT_MOCK if mock is None else mock
     try:
-        info = uploads.save_paper(data, filename, force=force)
+        info = await uploads.save_paper(data, filename, force=force, mock=use_mock)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not info["is_paper"]:
         raise HTTPException(status_code=400, detail=f"这不像一篇论文：{info['reason']}")
 
     paper = info["paper"]
-    use_mock = config.DEFAULT_MOCK if mock is None else mock
-    topic = ""
-    if not use_mock and config.llm_ready():
-        try:
-            topic = await llm.chat_text(
-                "你在帮用户找相似论文。读题名和摘要，用一句中文写清它研究什么"
-                "（对象 + 方法 + 任务），不超过 40 字，不要客套话。",
-                f"题名：{paper['title']}\n摘要：{(paper.get('abstract') or '')[:800]}",
-                temperature=0.2, max_tokens=120,
-            )
-        except llm.LLMError:
-            topic = ""
-    topic = (topic or paper["title"]).strip().splitlines()[0][:120]
+    # 主题已由"读全文的那次判断"一并给出，不用再让模型看一遍摘要
+    topic = (info.get("topic") or paper["title"] or "").strip().splitlines()[0][:120]
     try:
         result = await finder.find(topic, limit=max(1, min(50, limit)), mock=use_mock)
     except ToolError as exc:

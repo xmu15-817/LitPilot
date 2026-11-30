@@ -12,6 +12,7 @@ import re
 from pathlib import Path
 
 import config
+import llm
 
 UPLOAD_DIR = config.DATA_DIR / "uploads"
 
@@ -90,7 +91,7 @@ def _guess_meta(text: str) -> tuple[str, list[str]]:
 
 
 def _classify(text: str) -> tuple[bool, str]:
-    """判断是不是论文，并给出可展示的理由。
+    """离线兜底的"像不像论文"判断（模型不可用时才走这里）。
 
     放松的方向是"宁可放过、不要错杀"：误杀一篇真论文的代价（用户没法用）远大于
     放过一份长文档（最多是多读一份 PDF）。所以规则从"必须命中 3 个标记"改成阶梯：
@@ -115,11 +116,67 @@ def _classify(text: str) -> tuple[bool, str]:
                    f"{len(hits)} 个（{('、'.join(hits) or '无')}）——更像普通文档而不是论文")
 
 
-def save_paper(data: bytes, filename: str, *, force: bool = False) -> dict:
-    """保存一篇用户上传的论文。返回 Paper 字段 + 判定结果。
+_JUDGE_PROMPT = """你在判断一份 PDF 抽出来的文字是什么东西，并概括它研究什么。
 
-    ``force=True`` 表示用户看过判定理由后仍然坚持"这是论文"，跳过启发式检查——
-    自动判定再准也会有误杀，得留一个人工放行的出口。
+只输出 JSON（不要解释、不要代码块）：
+{"is_paper": true|false,
+ "title": "题名，认不出就空字符串",
+ "authors": ["第一作者", "…"],
+ "year": 2021|null,
+ "topic": "一句中文，≤40 字，说清研究对象 + 方法 + 任务",
+ "reason": "一句中文，说明你凭什么这么判断"}
+
+判定标准：
+* 学术论文、预印本、学位论文、综述 → true（有摘要/方法/实验/参考文献之一即可）
+* 说明书、合同、幻灯片讲义、小说、表格、空白扫描页 → false
+* 文字残缺到读不出主题 → is_paper 按最可能的判断，reason 里写明"文字不完整"
+"""
+
+
+async def _describe(text: str, *, mock: bool, guess_title: str) -> dict:
+    """让模型读正文，回答"是不是论文 + 讲什么"。
+
+    规则判定只留作离线兜底：写得再细也会误杀中文期刊和双栏排版，而模型读一遍
+    正文（哪怕被截断）就能同时给出题名、作者、年份和主题。
+    """
+    head = (text or "").strip()
+    if not mock and len(head) >= 200 and config.llm_ready():
+        try:
+            out = await llm.chat_json(
+                _JUDGE_PROMPT,
+                f"以下是从 PDF 抽出的正文（可能被截断）：\n\n{head[:6000]}",
+                temperature=0.1, max_tokens=700, retries=1,
+            )
+            topic = str(out.get("topic") or "").strip()
+            authors = [str(a).strip() for a in (out.get("authors") or []) if str(a).strip()][:6]
+            year = out.get("year")
+            return {
+                "is_paper": bool(out.get("is_paper")),
+                "title": str(out.get("title") or "").strip() or guess_title,
+                "authors": authors,
+                "year": int(year) if isinstance(year, (int, float)) and 1900 < int(year) < 2100 else None,
+                "topic": topic,
+                "reason": str(out.get("reason") or "").strip() or "模型判断这是一篇论文",
+            }
+        except llm.LLMError:
+            pass  # 掉到规则兜底，不因为模型抽风就拒绝用户
+
+    ok, why = _classify(text)
+    return {
+        "is_paper": ok,
+        "title": guess_title,
+        "authors": [],
+        "year": None,
+        "topic": guess_title,
+        "reason": f"离线判断：{why}",
+    }
+
+
+async def save_paper(data: bytes, filename: str, *, force: bool = False,
+                     mock: bool | None = None) -> dict:
+    """保存一篇用户上传的论文，并让模型读正文判断"是不是论文 + 讲什么"。
+
+    ``force=True`` 表示用户坚持"这就是论文"，跳过判定。
     """
     if not data.startswith(b"%PDF"):
         raise ValueError("这不是 PDF 文件（缺少 %PDF 头）")
@@ -127,10 +184,16 @@ def save_paper(data: bytes, filename: str, *, force: bool = False) -> dict:
         raise ValueError("文件太大（上限 30 MB）")
     pid = "up-" + hashlib.sha1(data).hexdigest()[:10]
     text = _pdf_text(data)
-    title, authors = _guess_meta(text)
-    is_paper, reason = _classify(text)
+    guess_title, guess_authors = _guess_meta(text)
+    use_mock = config.DEFAULT_MOCK if mock is None else mock
+    meta = await _describe(text, mock=use_mock, guess_title=guess_title)
+    is_paper = meta["is_paper"]
+    reason = meta["reason"]
     if force:
-        is_paper, reason = True, f"按你的判断当作论文处理（自动判定：{reason}）"
+        is_paper = True
+        reason = f"按你的判断当作论文处理（模型判断：{reason}）"
+    title = meta["title"] or guess_title
+    authors = meta["authors"] or guess_authors
 
     config.PDF_DIR.mkdir(parents=True, exist_ok=True)
     pdf_path = config.PDF_DIR / f"{pid}.pdf"
@@ -145,6 +208,7 @@ def save_paper(data: bytes, filename: str, *, force: bool = False) -> dict:
             "year": None,
             "authors": authors,
             "venue": "用户上传",
+            "year": meta.get("year"),
             "abstract": text[:400],
             "url": "",
             "pdf_url": "",
