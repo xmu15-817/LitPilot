@@ -547,7 +547,8 @@ async function findSimilar(file, force) {
   $("topic").value = d.topic;
   renderFind(d);
   showStage("find");
-  st.textContent = `按「${d.topic}」找到 ${(d.items || []).length} 篇`;
+  const how = d.extracted_by === "ocr" ? "（扫描件，已用 OCR 识别）" : "";
+  st.textContent = `按「${d.topic}」找到 ${(d.items || []).length} 篇${how}`;
 }
 
 /* ---------- 写综述：上传本地论文 ---------- */

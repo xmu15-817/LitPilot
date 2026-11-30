@@ -1025,7 +1025,7 @@ async def find_similar(request: Request, filename: str = "upload.pdf",
         result = await finder.find(topic, limit=max(1, min(50, limit)), mock=use_mock)
     except ToolError as exc:
         raise HTTPException(status_code=502, detail=exc.reason) from exc
-    return {"topic": topic, "paper": paper, **result}
+    return {"topic": topic, "paper": paper, "extracted_by": info.get("extracted_by"), **result}
 
 
 class VerifyRequest(BaseModel):

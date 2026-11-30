@@ -18,6 +18,9 @@ UPLOAD_DIR = config.DATA_DIR / "uploads"
 
 MAX_PDF_BYTES = 30 * 1024 * 1024
 MAX_TEXT_CHARS = 60_000
+# OCR 只在前几页跑：扫描件通常正文就在开头，整本 OCR 会慢到不可用
+OCR_MAX_PAGES = 6
+OCR_TIMEOUT_S = 120
 
 # 判定"像不像论文"用的结构标记。之前只有 11 个词、还要求命中 3 个，
 # 中文期刊（摘要/关键词/参考文献只有 2-3 个）、IEEE 双栏（"Abstract—" 连写）、
@@ -63,6 +66,69 @@ def _plain_text(data: bytes) -> str:
     return ""
 
 
+_OCR_ENGINE = None
+
+
+def _ocr_pdf(data: bytes, *, pages: int = OCR_MAX_PAGES) -> str:
+    """扫描件专用：把 PDF 页渲染成图，再用 RapidOCR 识别成文字。
+
+    为什么是 RapidOCR：pip 装完就能用，模型随包自带、纯 CPU 推理、中英文都支持，
+    不需要额外装 Tesseract/Paddle 这类系统级依赖（分发时最省事）。识别结果按行拼接，
+    版面顺序按 OCR 给出的坐标从上到下、从左到右排，够模型读懂"这是不是一篇论文"。
+
+    任何一步失败都返回空字符串——OCR 是兜底，不能让上传整体失败。
+    """
+    global _OCR_ENGINE
+    try:
+        import numpy as np
+        import pypdfium2 as pdfium
+        from rapidocr_onnxruntime import RapidOCR
+    except Exception:  # noqa: BLE001 - 没装依赖就退回"没有文字层"
+        return ""
+    try:
+        doc = pdfium.PdfDocument(data)
+    except Exception:  # noqa: BLE001
+        return ""
+    try:
+        if _OCR_ENGINE is None:
+            _OCR_ENGINE = RapidOCR()
+        lines: list[str] = []
+        for i in range(min(pages, len(doc))):
+            page = doc[i]
+            bitmap = page.render(scale=2.0)  # 2x 渲染：太小 OCR 会丢字
+            img = np.array(bitmap.to_pil().convert("RGB"))
+            result, _ = _OCR_ENGINE(img)
+            if not result:
+                continue
+            # result: [[box, text, score], ...]；box 是四点多边形
+            rows = sorted(result, key=lambda r: (round(r[0][0][1] / 12), r[0][0][0]))
+            for row in rows:
+                txt = (row[1] or "").strip()
+                if txt:
+                    lines.append(txt)
+            if sum(len(x) for x in lines) > MAX_TEXT_CHARS:
+                break
+        return "\n".join(lines)[:MAX_TEXT_CHARS]
+    except Exception:  # noqa: BLE001
+        return ""
+    finally:
+        try:
+            doc.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _extract_text(data: bytes) -> tuple[str, str]:
+    """取正文：先试 PDF 文字层，文字太少再 OCR。返回 (正文, 来源)。"""
+    text = _pdf_text(data)
+    if len(text.strip()) >= 300:
+        return text, "pdf-text"
+    ocr = _ocr_pdf(data)
+    if len(ocr.strip()) > len(text.strip()):
+        return ocr, "ocr"
+    return text, "pdf-text"
+
+
 def _guess_meta(text: str) -> tuple[str, list[str]]:
     """题名取开头最像题名的一行（没有句末标点、长度合适），作者取它下面那行。"""
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
@@ -101,7 +167,7 @@ def _classify(text: str) -> tuple[bool, str]:
     只有又短又没有任何结构标记时，才判否，并把"抽到多少字、命中什么"一并说明。
     """
     n = len(text)
-    if n < 200:
+    if n < 120:
         return False, f"抽出的正文只有 {n} 字——可能是扫描件（图片）或加密 PDF，没有文字层"
     low = text.lower()
     hits = [m for m in _PAPER_MARKERS if m in low]
@@ -140,7 +206,7 @@ async def _describe(text: str, *, mock: bool, guess_title: str) -> dict:
     正文（哪怕被截断）就能同时给出题名、作者、年份和主题。
     """
     head = (text or "").strip()
-    if not mock and len(head) >= 200 and config.llm_ready():
+    if not mock and len(head) >= 120 and config.llm_ready():
         try:
             out = await llm.chat_json(
                 _JUDGE_PROMPT,
@@ -183,7 +249,7 @@ async def save_paper(data: bytes, filename: str, *, force: bool = False,
     if len(data) > MAX_PDF_BYTES:
         raise ValueError("文件太大（上限 30 MB）")
     pid = "up-" + hashlib.sha1(data).hexdigest()[:10]
-    text = _pdf_text(data)
+    text, extracted_by = _extract_text(data)
     guess_title, guess_authors = _guess_meta(text)
     use_mock = config.DEFAULT_MOCK if mock is None else mock
     meta = await _describe(text, mock=use_mock, guess_title=guess_title)
@@ -202,6 +268,10 @@ async def save_paper(data: bytes, filename: str, *, force: bool = False,
     (UPLOAD_DIR / f"{pid}.txt").write_text(text, encoding="utf-8")
 
     return {
+        "extracted_by": extracted_by,   # "pdf-text" 或 "ocr"
+        "topic": meta.get("topic") or title,
+        "is_paper": is_paper,
+        "reason": reason,
         "paper": {
             "paper_id": pid,
             "title": title,
