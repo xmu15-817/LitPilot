@@ -43,7 +43,7 @@ FIND_CACHE_DIR = config.DATA_DIR / "cache" / "find"
 FIND_CACHE_TTL_S = 6 * 3600
 # 检索逻辑（源、排序、判重）一变，旧缓存就不再代表"现在的答案"。版本进 key，
 # 免得改了代码之后还要手动删 data/cache —— 也免得演示时端出一份昨天的错误结果。
-FIND_CACHE_VERSION = 6  # 改了返回结构（去重/聚类说明）就要 bump，否则旧缓存继续端出旧界面
+FIND_CACHE_VERSION = 7  # 检索调度和超时策略变化，旧结果不再复用
 
 ARXIV_ID_RE = re.compile(r"(?:arxiv[:/\s]*)?\b(\d{4}\.\d{4,5})(?:v\d+)?\b", re.I)
 DOI_RE = re.compile(r"\b(10\.\d{4,9}/[^\s\"'<>]+)")
@@ -128,7 +128,7 @@ def _item(paper: Paper, *, source: str, score: float, why: str, doi: str = "") -
 
 async def _arxiv_by_id(arxiv_id: str) -> list[dict]:
     params = {"id_list": arxiv_id, "max_results": "1"}
-    async with httpx.AsyncClient(timeout=config.HTTP_TIMEOUT_S) as client:
+    async with httpx.AsyncClient(verify=config.HTTP_SSL_CONTEXT, timeout=config.HTTP_TIMEOUT_S) as client:
         r = await client.get(ARXIV_API, params=params)
     if r.status_code != 200:
         raise ToolError("find", f"arXiv HTTP {r.status_code}")
@@ -177,7 +177,7 @@ async def _crossref_by_doi(doi: str) -> list[dict]:
     """
     headers = {"User-Agent": "LitPilot/1.0 (paper finder; mailto:litpilot@example.com)"}
     try:
-        async with httpx.AsyncClient(timeout=config.HTTP_TIMEOUT_S, headers=headers) as client:
+        async with httpx.AsyncClient(verify=config.HTTP_SSL_CONTEXT, timeout=config.HTTP_TIMEOUT_S, headers=headers) as client:
             r = await client.get(f"{CROSSREF_URL}/{doi}")
         if r.status_code != 200:
             return []
@@ -199,7 +199,7 @@ async def _crossref(query: str, limit: int) -> list[dict]:
     }
     headers = {"User-Agent": "LitPilot/1.0 (paper finder; mailto:litpilot@example.com)"}
     try:
-        async with httpx.AsyncClient(timeout=config.HTTP_TIMEOUT_S, headers=headers) as client:
+        async with httpx.AsyncClient(verify=config.HTTP_SSL_CONTEXT, timeout=config.HTTP_TIMEOUT_S, headers=headers) as client:
             r = await client.get(CROSSREF_URL, params=params)
         if r.status_code != 200:
             return []
@@ -379,7 +379,12 @@ async def _english_query(q: str, *, mock: bool) -> tuple[str, str]:
     if key in _TRANS_CACHE:
         return _TRANS_CACHE[key], f"检索词按英文查（{_TRANS_CACHE[key]}）"
     try:
-        data = await llm.chat_json(_TRANS_SYS, q, temperature=0.0)
+        data = await asyncio.wait_for(
+            llm.chat_json(_TRANS_SYS, q, temperature=0.0, retries=0),
+            timeout=config.FIND_LLM_TIMEOUT_S,
+        )
+    except asyncio.TimeoutError:
+        return q, "检索词翻译超时，已按原文继续查找"
     except Exception:  # noqa: BLE001 - 翻译失败就按原文查
         return q, ""
     en = " ".join(str(data.get("q") or "").split())
@@ -428,11 +433,54 @@ async def _llm_variants(query: str, *, mock: bool) -> list[str]:
         "每条只写关键词（不要 AND/OR，不要引号）。只输出 JSON：{\"queries\": [\"...\", \"...\"]}"
     )
     try:
-        data = await llm.chat_json(system, f"研究主题：{query}", temperature=0.3, retries=1)
+        data = await asyncio.wait_for(
+            llm.chat_json(system, f"研究主题：{query}", temperature=0.3, retries=0),
+            timeout=config.FIND_LLM_TIMEOUT_S,
+        )
         out = [str(q).strip() for q in (data.get("queries") or []) if str(q).strip()]
         return out[:2]
     except Exception:  # noqa: BLE001 - 扩展是增强，失败就用原查询
         return []
+
+
+async def _source_result(call, *, timeout: float | None = None, plain: bool = False):
+    """把一个来源的排队/重试计入总预算；故障只影响该来源，取消照常向上传播。"""
+    budget = config.FIND_SOURCE_TIMEOUT_S if timeout is None else timeout
+    try:
+        result = await asyncio.wait_for(call, timeout=budget)
+        return (result, None) if plain else result
+    except asyncio.TimeoutError:
+        return [], ToolError("find", f"检索超过 {budget:g} 秒，已跳过该来源", retryable=True)
+    except Exception as exc:  # noqa: BLE001 - 单个源失败仍保留其余结果
+        return [], exc
+
+
+async def _expanded_search(query: str, limit: int) -> tuple[list[dict], list[str]]:
+    """与首轮召回并行；补充查询共享一轮预算，保留已返回的候选。"""
+    if not config.llm_ready():
+        return [], []
+    deadline = asyncio.get_running_loop().time() + config.FIND_SOURCE_TIMEOUT_S
+    try:
+        variants = await asyncio.wait_for(_llm_variants(query, mock=False),
+                                         timeout=config.FIND_SOURCE_TIMEOUT_S)
+    except asyncio.TimeoutError:
+        return [], ["模型扩展检索超时，已使用原查询的结果"]
+    if not variants:
+        return [], []
+    remaining = max(0.001, deadline - asyncio.get_running_loop().time())
+    results = await asyncio.gather(*(
+        _source_result(search(v, max(5, limit // 3)), timeout=remaining)
+        for v in variants
+        for search in (sources.openalex_search, sources.europepmc_search)
+    ))
+    extras = [item for items, _ in results for item in items]
+    notes = []
+    if extras:
+        notes.append(f"模型把主题改写成 {len(variants)} 条检索式（{'；'.join(variants)}），"
+                     f"额外补了 {len(extras)} 条候选")
+    if any(err is not None for _, err in results):
+        notes.append("部分扩展检索未完成，已保留返回的候选")
+    return extras, notes
 
 
 async def find(query: str, *, limit: int = 10, mock: bool = False) -> dict:
@@ -463,31 +511,37 @@ async def find(query: str, *, limit: int = 10, mock: bool = False) -> dict:
     aid = arxiv_id_of(q) if len(q) <= 80 else None
     doi = doi_of(q)
     # 中文 query 直接打英文源几乎必然 0 命中：先译一次，中文源（DOAJ/Crossref）仍用原文。
-    en_q, trans_note = await _english_query(q, mock=mock)
+    en_q, trans_note = (q, "") if aid or doi else await _english_query(q, mock=mock)
     if trans_note:
         notes.append(trans_note)
     try:
         if aid:
-            items = await _arxiv_by_id(aid)
+            items, err = await _source_result(_arxiv_by_id(aid), plain=True)
+            if err is not None:
+                raise ToolError("find", f"arXiv：{_why(err)}", retryable=True)
         elif doi:
-            items = await _crossref_by_doi(doi)
+            items, err = await _source_result(_crossref_by_doi(doi), plain=True)
+            if err is not None:
+                raise ToolError("find", f"Crossref：{_why(err)}", retryable=True)
             if not items:
                 raise ToolError("find", f"Crossref 上查不到 DOI {doi}")
         else:
-            (arxiv_papers, arxiv_err), cross, (oa, oa_err), (s2, s2_err), (doaj, doaj_err), \
-                (pmc, pmc_err), (pdb, pdb_err) = await asyncio.gather(
-                _search_arxiv(en_q, limit),
-                _crossref(q, max(3, limit // 2)),
-                sources.openalex_search(en_q, limit),
-                sources.s2_search(en_q, max(3, limit // 2)),
-                sources.doaj_search(q, max(3, limit // 2)),
-                sources.europepmc_search(en_q, max(3, limit // 2)),
-                sources.pubmed_search(en_q, max(3, limit // 2)),
+            (arxiv_papers, arxiv_err), (cross, cross_err), (oa, oa_err), (s2, s2_err), (doaj, doaj_err), \
+                (pmc, pmc_err), (pdb, pdb_err), (extras, extra_notes) = await asyncio.gather(
+                _source_result(_search_arxiv(en_q, limit)),
+                _source_result(_crossref(q, max(3, limit // 2)), plain=True),
+                _source_result(sources.openalex_search(en_q, limit)),
+                _source_result(sources.s2_search(en_q, max(3, limit // 2))),
+                _source_result(sources.doaj_search(q, max(3, limit // 2))),
+                _source_result(sources.europepmc_search(en_q, max(3, limit // 2))),
+                _source_result(sources.pubmed_search(en_q, max(3, limit // 2))),
+                _expanded_search(q, limit),
             )
-            if arxiv_err is not None and not (cross or oa or s2 or doaj or pmc or pdb):
+            notes.extend(extra_notes)
+            if arxiv_err is not None and not (cross or oa or s2 or doaj or pmc or pdb or extras):
                 raise ToolError("find", f"arXiv：{_why(arxiv_err)}；其余来源这次也没有结果")
             # 每个源失败都单独说清楚：用户看到的是"少了一个源"，而不是"这个主题没有论文"
-            for name, err in (("arXiv", arxiv_err), ("OpenAlex", oa_err),
+            for name, err in (("arXiv", arxiv_err), ("Crossref", cross_err), ("OpenAlex", oa_err),
                               ("Semantic Scholar", s2_err), ("DOAJ", doaj_err),
                               ("Europe PMC", pmc_err), ("PubMed", pdb_err)):
                 if err is not None:
@@ -507,41 +561,24 @@ async def find(query: str, *, limit: int = 10, mock: bool = False) -> dict:
                     f"{'、'.join(weak)} 一条都没回（其余来源有 {others} 条），"
                     f"改用更宽的检索词「{broad}」重试了一次"
                 )
-                if "arXiv" in weak:
-                    more, _ = await _search_arxiv(broad, max(3, limit // 2))
-                    if more:
+                searches = {"arXiv": _search_arxiv, "OpenAlex": sources.openalex_search,
+                            "Semantic Scholar": sources.s2_search}
+                retried = await asyncio.gather(*(
+                    _source_result(searches[name](broad, max(3, limit // 2)),
+                                   timeout=config.FIND_EXTRA_TIMEOUT_S)
+                    for name in weak
+                ))
+                for name, (more, err) in zip(weak, retried):
+                    if err is not None:
+                        notes.append(f"{name} 放宽检索未完成（{_why(err)}）")
+                    if not more:
+                        continue
+                    if name == "arXiv":
                         arxiv_papers = more
-                if "OpenAlex" in weak:
-                    more, _ = await sources.openalex_search(broad, max(3, limit // 2))
-                    if more:
+                    elif name == "OpenAlex":
                         oa = more
-                if "Semantic Scholar" in weak:
-                    more, _ = await sources.s2_search(broad, max(3, limit // 2))
-                    if more:
+                    else:
                         s2 = more
-            # 模型参与检索：把主题改写成几条检索式，补上"关键词对不上但主题相关"的论文。
-            # 只用免费源，数量有限，失败就当没发生。
-            extras: list[dict] = []
-            if not mock and config.llm_ready():
-                try:
-                    variants = await _llm_variants(q, mock=mock)
-                    if variants:
-                        tasks = []
-                        for v in variants:
-                            tasks.append(sources.openalex_search(v, max(5, limit // 3)))
-                            tasks.append(sources.europepmc_search(v, max(5, limit // 3)))
-                        for res in await asyncio.gather(*tasks, return_exceptions=True):
-                            if isinstance(res, BaseException):
-                                continue
-                            for item in (res[0] or []):
-                                extras.append(item)
-                        if extras:
-                            notes.append(
-                                f"模型把主题改写成 {len(variants)} 条检索式（{'；'.join(variants)}），"
-                                f"额外补了 {len(extras)} 条候选"
-                            )
-                except Exception:  # noqa: BLE001
-                    extras = []
 
             title_like = len(q) > 25 and not trans_note
             items = [
@@ -582,10 +619,12 @@ async def find(query: str, *, limit: int = 10, mock: bool = False) -> dict:
     # 按编号/DOI 精确取到的论文只有 arXiv/Crossref 的字段，没有引用数与 OpenAlex id，
     # 卡片上就展不开引文网络。用题名回查一次 OpenAlex 把这两样补上——只对"单篇"补，
     # 免得每次关键词查找都多打一次接口。
-    if len(items) <= 3 and not any(i.get("openalex_id") for i in items):
+    if (aid or doi) and len(items) <= 3 and not any(i.get("openalex_id") for i in items):
         lead = items[0]
         try:
-            found, _ = await sources.openalex_search(lead["title"], 1)
+            found, _ = await _source_result(
+                sources.openalex_search(lead["title"], 1), timeout=config.FIND_EXTRA_TIMEOUT_S,
+            )
         except Exception:  # noqa: BLE001 - 补字段失败不影响查找本身
             found = []
         if found and _similarity(found[0]["title"], lead["title"]) >= 0.9:

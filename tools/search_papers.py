@@ -118,7 +118,7 @@ async def _query_arxiv(query: str, limit: int, *, phrase: bool = True) -> list[P
         "sortBy": "relevance",
         "sortOrder": "descending",
     }
-    async with httpx.AsyncClient(timeout=config.HTTP_TIMEOUT_S) as client:
+    async with httpx.AsyncClient(verify=config.HTTP_SSL_CONTEXT, timeout=config.HTTP_TIMEOUT_S) as client:
         r = await client.get(ARXIV_URL, params=params)
     if r.status_code != 200:
         raise ToolError("search_papers", f"arXiv HTTP {r.status_code}")
@@ -130,7 +130,7 @@ async def _arxiv_by_ids(ids: list[str]) -> list[Paper]:
     if not ids:
         return []
     params = {"id_list": ",".join(ids), "max_results": str(len(ids))}
-    async with httpx.AsyncClient(timeout=config.HTTP_TIMEOUT_S) as client:
+    async with httpx.AsyncClient(verify=config.HTTP_SSL_CONTEXT, timeout=config.HTTP_TIMEOUT_S) as client:
         r = await client.get(ARXIV_URL, params=params)
     if r.status_code != 200:
         raise ToolError("search_papers", f"arXiv id_list HTTP {r.status_code}")
@@ -274,65 +274,72 @@ async def search_papers(
                 pass
         pending.append((q, cache_file))
 
-    # 并发而不是串行：arXiv 单条查询 15–25 秒，三条串行就能吃掉一分钟，而它们
-    # 彼此独立。3 条并发仍在对方限流容忍范围内；真被限流时有重试兜底。
-    if pending:
-        results = await asyncio.gather(
-            *(_fetch_one(q) for q, _ in pending), return_exceptions=True
-        )
-        for (q, cache_file), res in zip(pending, results):
-            if isinstance(res, BaseException):
-                errors.append(f"{q}: {_why(res)}")
-                continue
-            if res:
+    # 检索词在进入工具前已确定：arXiv、多源和模型联网补漏可以同时启动。
+    # 每条任务的预算覆盖内部重试及多次请求，避免串行叠加 HTTP/LLM 超时。
+    import sources as _sources
+
+    async def _bounded(call):
+        try:
+            return await asyncio.wait_for(call, timeout=config.SEARCH_TIMEOUT_S)
+        except asyncio.TimeoutError:
+            return ToolError("search_papers", f"检索超过 {config.SEARCH_TIMEOUT_S:g} 秒，已跳过")
+        except Exception as exc:  # noqa: BLE001 - 单个来源故障不影响其余候选
+            return exc
+
+    query = " ".join(queries)[:300]
+    calls = [_fetch_one(q) for q, _ in pending]
+    calls.extend([
+        _sources.openalex_search(query, max(limit, 10)),
+        _sources.europepmc_search(query, max(limit, 10)),
+    ])
+    use_web = config.llm_ready()
+    if use_web:
+        calls.append(_web_discovered(queries, per_query))
+    results = await asyncio.gather(*(_bounded(call) for call in calls))
+
+    for (q, cache_file), res in zip(pending, results[:len(pending)]):
+        if isinstance(res, Exception):
+            errors.append(f"arXiv {q}: {_why(res)}")
+            continue
+        if res:
+            try:
+                cache_file.parent.mkdir(parents=True, exist_ok=True)
                 cache_file.write_text(
                     json.dumps([p.model_dump(mode="json") for p in res],
-                               ensure_ascii=False, indent=1),
-                    encoding="utf-8",
+                               ensure_ascii=False, indent=1), encoding="utf-8",
                 )
-            for p in res:
-                collected.setdefault(p.paper_id, p)
+            except OSError as exc:
+                errors.append(f"检索缓存写入失败：{_why(exc)}")
+        for p in res:
+            collected.setdefault(p.paper_id, p)
 
-    # 多源：arXiv 之外再问 OpenAlex（化学/医学/材料覆盖远好于 arXiv）与 DOAJ（中文 OA 期刊）。
-    # 两边都是免费接口、不需要 key；失败只记一句原因，不影响 arXiv 的结果。
-    extra_note = ""
-    if not mock:
-        try:
-            import sources as _sources
+    added = 0
+    for name, res in zip(("OpenAlex", "EuropePMC"), results[len(pending):len(pending) + 2]):
+        if isinstance(res, Exception):
+            errors.append(f"{name}: {_why(res)}")
+            continue
+        items, err = res
+        if err is not None:
+            errors.append(f"{name}: {_why(err)}")
+        for item in items:
+            paper = _as_paper(item)
+            if paper:
+                collected.setdefault(paper.paper_id, paper)
+                added += 1
+    extra_note = f"多源补了 {added} 篇候选" if added else ""
 
-            oa_items, oa_err = await _sources.openalex_search(" ".join(queries)[:300], max(limit, 10))
-            for item in oa_items:
-                paper = _as_paper(item)
-                if paper:
-                    collected.setdefault(paper.paper_id, paper)
-            pmc_items, pmc_err = await _sources.europepmc_search(" ".join(queries)[:300], max(limit, 10))
-            for item in pmc_items:
-                paper = _as_paper(item)
-                if paper:
-                    collected.setdefault(paper.paper_id, paper)
-            added = len(oa_items) + len(pmc_items)
-            if added:
-                extra_note = f"多源补了 {added} 篇候选"
-                if oa_err is not None or pmc_err is not None:
-                    extra_note += f"（{'OpenAlex 没回' if oa_err else ''}{'、' if oa_err and pmc_err else ''}{'EuropePMC 没回' if pmc_err else ''}）"
-            elif oa_err is not None or pmc_err is not None:
-                extra_note = f"多源这次没回（{_why(oa_err or pmc_err)}）"
-        except Exception as exc:  # noqa: BLE001 - 多源是增强，不是必需
-            extra_note = f"多源没用上（{_why(exc)}）"
-
-    # 模型联网检索：和关键词检索并行没用——它要先知道搜什么，所以放在 arXiv 之后，
-    # 只用来"补漏"（arXiv 关键词没命中、但网页上提到的论文）。失败不影响主流程。
     web_note = ""
     web_added = 0
-    if config.llm_ready():
-        try:
-            extra, web_note = await _web_discovered(queries, per_query)
+    if use_web:
+        res = results[-1]
+        if isinstance(res, Exception):
+            web_note = f"联网检索没用上（{_why(res)}）"
+        else:
+            extra, web_note = res
             for p in extra:
                 if p.paper_id not in collected:
                     collected[p.paper_id] = p
                     web_added += 1
-        except Exception as exc:  # noqa: BLE001 - 联网检索是增强，不是必需
-            web_note = f"联网检索没用上（{_why(exc)}）"
 
     if not collected:
         raise ToolError("search_papers", "; ".join(errors) or "no results", retryable=True)
@@ -368,4 +375,7 @@ async def search_papers(
         source = f"{source}+多源"
     if web_added:
         source = f"{source}+web（联网补 {web_added} 篇）"
+    notes = errors + ([web_note] if web_note else [])
+    if notes:
+        source += "；" + "；".join(notes)
     return papers, source

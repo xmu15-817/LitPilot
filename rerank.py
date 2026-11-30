@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import math
 import re
@@ -129,11 +130,12 @@ async def rerank(query: str, items: list[dict], *, mock: bool = False, top: int 
 
     cand = ranked[:max_candidates]
     try:
-        data = await llm.chat_json(
+        data = await asyncio.wait_for(llm.chat_json(
             _SYS,
             f"用户查询：{query}\n\n候选论文：\n{_candidates_block(cand)}",
             temperature=0.1,
-        )
+            retries=0,
+        ), timeout=config.FIND_LLM_TIMEOUT_S)
         order_raw = data.get("order") if isinstance(data, dict) else None
         if not isinstance(order_raw, list):
             return ranked[:top], "bm25", "模型返回的排序格式不对，已退回关键词排序"

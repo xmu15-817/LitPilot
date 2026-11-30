@@ -146,7 +146,7 @@ async def europepmc_search(query: str, limit: int) -> tuple[list[dict], Exceptio
         "resultType": "core",
     }
     try:
-        async with httpx.AsyncClient(timeout=config.HTTP_TIMEOUT_S) as client:
+        async with httpx.AsyncClient(verify=config.HTTP_SSL_CONTEXT, timeout=config.HTTP_TIMEOUT_S) as client:
             r = await client.get(EUROPEPMC, params=params)
         if r.status_code != 200:
             raise RuntimeError(f"EuropePMC HTTP {r.status_code}")
@@ -187,7 +187,7 @@ async def pubmed_search(query: str, limit: int) -> tuple[list[dict], Exception |
     对"化合物名 + 适应症"这类检索更稳，所以两个都留着。
     """
     try:
-        async with httpx.AsyncClient(timeout=config.HTTP_TIMEOUT_S) as client:
+        async with httpx.AsyncClient(verify=config.HTTP_SSL_CONTEXT, timeout=config.HTTP_TIMEOUT_S) as client:
             r = await client.get(PUBMED_ESEARCH, params={
                 "db": "pubmed", "term": query, "retmode": "json",
                 "retmax": str(max(3, min(limit, 20))), "sort": "relevance",
@@ -245,7 +245,7 @@ async def openalex_search(query: str, limit: int) -> tuple[list[dict], Exception
     }
     try:
         await _openalex_slot()
-        async with httpx.AsyncClient(timeout=config.HTTP_TIMEOUT_S, headers={"User-Agent": UA}) as client:
+        async with httpx.AsyncClient(verify=config.HTTP_SSL_CONTEXT, timeout=config.HTTP_TIMEOUT_S, headers={"User-Agent": UA}) as client:
             r = await client.get(OPENALEX_URL, params=params)
         if r.status_code != 200:
             return [], RuntimeError(f"OpenAlex HTTP {r.status_code}")
@@ -297,7 +297,7 @@ async def s2_search(query: str, limit: int) -> tuple[list[dict], Exception | Non
     if S2_API_KEY:
         headers["x-api-key"] = S2_API_KEY
     try:
-        async with httpx.AsyncClient(timeout=config.HTTP_TIMEOUT_S, headers=headers) as client:
+        async with httpx.AsyncClient(verify=config.HTTP_SSL_CONTEXT, timeout=config.HTTP_TIMEOUT_S, headers=headers) as client:
             r = await client.get(S2_URL, params=params)
         if r.status_code == 429:
             return [], RuntimeError("Semantic Scholar HTTP 429（共享池限流，未配置 S2_API_KEY）")
@@ -321,7 +321,7 @@ async def openalex_work(doi: str = "", openalex_id: str = "") -> dict | None:
     params = {"mailto": UNPAYWALL_EMAIL}
     try:
         await _openalex_slot()
-        async with httpx.AsyncClient(timeout=config.HTTP_TIMEOUT_S, headers={"User-Agent": UA}) as client:
+        async with httpx.AsyncClient(verify=config.HTTP_SSL_CONTEXT, timeout=config.HTTP_TIMEOUT_S, headers={"User-Agent": UA}) as client:
             r = await client.get(f"{OPENALEX_URL}/{key}", params=params)
         if r.status_code != 200:
             return None
@@ -344,7 +344,7 @@ async def _works_by_ids(ids: list[str], limit: int) -> list[dict]:
     }
     try:
         await _openalex_slot()
-        async with httpx.AsyncClient(timeout=config.HTTP_TIMEOUT_S, headers={"User-Agent": UA}) as client:
+        async with httpx.AsyncClient(verify=config.HTTP_SSL_CONTEXT, timeout=config.HTTP_TIMEOUT_S, headers={"User-Agent": UA}) as client:
             r = await client.get(OPENALEX_URL, params=params)
         if r.status_code != 200:
             return []
@@ -379,7 +379,7 @@ async def citations(doi: str = "", openalex_id: str = "", direction: str = "refs
                 "mailto": UNPAYWALL_EMAIL,
             }
             await _openalex_slot()
-            async with httpx.AsyncClient(timeout=config.HTTP_TIMEOUT_S, headers={"User-Agent": UA}) as client:
+            async with httpx.AsyncClient(verify=config.HTTP_SSL_CONTEXT, timeout=config.HTTP_TIMEOUT_S, headers={"User-Agent": UA}) as client:
                 r = await client.get(OPENALEX_URL, params=params)
             if r.status_code != 200:
                 return [], RuntimeError(f"OpenAlex HTTP {r.status_code}")
@@ -402,7 +402,7 @@ async def oa_pdf_for_doi(doi: str) -> str:
     if not doi:
         return ""
     try:
-        async with httpx.AsyncClient(timeout=config.HTTP_TIMEOUT_S, headers={"User-Agent": UA}) as client:
+        async with httpx.AsyncClient(verify=config.HTTP_SSL_CONTEXT, timeout=config.HTTP_TIMEOUT_S, headers={"User-Agent": UA}) as client:
             r = await client.get(f"{UNPAYWALL_URL}/{doi}", params={"email": UNPAYWALL_EMAIL})
         if r.status_code != 200:
             return ""
@@ -427,7 +427,7 @@ async def doaj_search(query: str, limit: int) -> tuple[list[dict], Exception | N
     if not q:
         return [], None
     try:
-        async with httpx.AsyncClient(timeout=config.HTTP_TIMEOUT_S, headers={"User-Agent": UA}) as client:
+        async with httpx.AsyncClient(verify=config.HTTP_SSL_CONTEXT, timeout=config.HTTP_TIMEOUT_S, headers={"User-Agent": UA}) as client:
             r = await client.get(
                 f"{DOAJ_URL}/{quote(q, safe='')}",
                 params={"pageSize": max(1, min(50, limit))},
@@ -586,7 +586,7 @@ async def github_search(title: str, *, limit: int = 3) -> tuple[list[dict], Exce
 
     params = {"q": f"{q} in:name,description", "sort": "stars", "order": "desc", "per_page": 10}
     try:
-        async with httpx.AsyncClient(timeout=config.HTTP_TIMEOUT_S, headers={
+        async with httpx.AsyncClient(verify=config.HTTP_SSL_CONTEXT, timeout=config.HTTP_TIMEOUT_S, headers={
             "User-Agent": UA, "Accept": "application/vnd.github+json",
         }) as client:
             r = await client.get(GITHUB_URL, params=params)

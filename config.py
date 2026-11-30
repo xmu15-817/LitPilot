@@ -8,13 +8,27 @@ from __future__ import annotations
 
 import json
 import os
+import ssl
 from pathlib import Path
 
+import certifi
 from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parent
 load_dotenv(ROOT / ".env")
 ENV_PATH = ROOT / ".env"
+
+
+def _http_ssl_context() -> ssl.SSLContext:
+    """证书只加载一次，避免 Windows 上并发请求逐个同步加载而阻塞超时。"""
+    if os.environ.get("SSL_CERT_FILE"):
+        return ssl.create_default_context(cafile=os.environ["SSL_CERT_FILE"])
+    if os.environ.get("SSL_CERT_DIR"):
+        return ssl.create_default_context(capath=os.environ["SSL_CERT_DIR"])
+    return ssl.create_default_context(cafile=certifi.where())
+
+
+HTTP_SSL_CONTEXT = _http_ssl_context()
 
 # ---------------------------------------------------------------- paths
 # LITPILOT_DATA points data/ somewhere else (a mounted volume, a tmpfs). On Fly.io
@@ -53,6 +67,12 @@ RECENT_YEARS = int(os.getenv("LITPILOT_RECENT_YEARS", "5"))
 # how much of a paper we hand to the extraction model, in characters
 EXTRACT_CHAR_BUDGET = int(os.getenv("LITPILOT_EXTRACT_CHARS", "14000"))
 HTTP_TIMEOUT_S = float(os.getenv("LITPILOT_HTTP_TIMEOUT", "30"))
+# 找论文的交互预算覆盖排队、重试和多次 HTTP 请求，而非单次 socket 超时。
+FIND_SOURCE_TIMEOUT_S = max(0.1, float(os.getenv("LITPILOT_FIND_SOURCE_TIMEOUT", "12")))
+FIND_LLM_TIMEOUT_S = max(0.1, float(os.getenv("LITPILOT_FIND_LLM_TIMEOUT", "6")))
+FIND_EXTRA_TIMEOUT_S = max(0.1, float(os.getenv("LITPILOT_FIND_EXTRA_TIMEOUT", "4")))
+# 写综述：arXiv、多源和模型联网补漏共用同一轮并发预算。
+SEARCH_TIMEOUT_S = max(0.1, float(os.getenv("LITPILOT_SEARCH_TIMEOUT", "20")))
 FETCH_TIMEOUT_S = float(os.getenv("LITPILOT_FETCH_TIMEOUT", "25"))
 # PDF 解析是同步的、纯 CPU 的，而且对畸形 PDF 没有上界（实测有一份 86 页的
 # arXiv PDF 让 pypdf 一直转）。不给它加墙钟上限，一份坏 PDF 就能把整轮拖死，

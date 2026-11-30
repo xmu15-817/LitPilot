@@ -38,6 +38,7 @@ import finder
 import hitl
 import llm
 import sources
+import venues
 import uploads
 import verifier
 from executor import execute
@@ -221,7 +222,11 @@ async def _seed_to_paper(seed: SeedPaper, index: int) -> Paper:
     if not pid:
         pid = finder.arxiv_id_of(seed.url) or finder.arxiv_id_of(seed.title) or f"seed-{index + 1}"
     pdf = seed.pdf_url or (f"https://arxiv.org/pdf/{pid}.pdf" if finder.arxiv_id_of(pid) else "")
-    if not pdf and seed.doi.strip():
+    # 上传论文从「找论文」带入时，按服务端生成的 id 找本地 PDF。
+    # 不采用客户端传来的任意文件路径。
+    local_pdf = config.PDF_DIR / f"{pid}.pdf" if re.fullmatch(r"up-[a-f0-9]{10}", pid) else None
+    local_path = str(local_pdf) if local_pdf and local_pdf.is_file() else None
+    if not pdf and not local_path and seed.doi.strip():
         pdf = await sources.oa_pdf_for_doi(seed.doi.strip())
     return Paper(
         paper_id=pid,
@@ -231,6 +236,7 @@ async def _seed_to_paper(seed: SeedPaper, index: int) -> Paper:
         abstract=seed.abstract,
         url=seed.url,
         pdf_url=pdf,
+        pdf_path=local_path,
     )
 
 
@@ -1016,29 +1022,72 @@ async def chat_ask(req: ChatRequest) -> dict:
 async def find_similar(request: Request, filename: str = "upload.pdf",
                        limit: int = 20, mock: bool | None = None,
                        force: bool = False) -> dict:
-    """「查找相似论文」：上传一篇 PDF，模型先归纳它的主题，再按主题去检索。
-
-    这样用户不需要自己总结关键词——他手上有一篇好论文，想找同一类工作。
-    """
+    """上传 PDF：优先匹配自身标识，原论文置顶，同时按题名查找相关工作。"""
     data = await request.body()
     if not data:
         raise HTTPException(status_code=400, detail="空文件")
     use_mock = config.DEFAULT_MOCK if mock is None else mock
     try:
-        info = await uploads.save_paper(data, filename, force=force, mock=use_mock)
+        info = await asyncio.wait_for(
+            uploads.save_paper(data, filename, force=force, mock=use_mock),
+            timeout=uploads.OCR_TIMEOUT_S + config.FIND_LLM_TIMEOUT_S + 1,
+        )
+    except asyncio.TimeoutError as exc:
+        raise HTTPException(status_code=408, detail="PDF 读取超时，请换用带文字层的 PDF") from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not info["is_paper"]:
         raise HTTPException(status_code=400, detail=f"这不像一篇论文：{info['reason']}")
 
     paper = info["paper"]
-    # 主题已由"读全文的那次判断"一并给出，不用再让模型看一遍摘要
-    topic = (info.get("topic") or paper["title"] or "").strip().splitlines()[0][:120]
-    try:
-        result = await finder.find(topic, limit=max(1, min(50, limit)), mock=use_mock)
-    except ToolError as exc:
-        raise HTTPException(status_code=502, detail=exc.reason) from exc
-    return {"topic": topic, "paper": paper, "extracted_by": info.get("extracted_by"), **result}
+    topic = paper["title"].strip()[:300]
+    limit = max(1, min(50, limit))
+
+    async def match_original():
+        if use_mock:
+            return [], None
+        if paper.get("doi"):
+            return await finder._source_result(finder._crossref_by_doi(paper["doi"]), plain=True)
+        if info.get("arxiv_id"):
+            return await finder._source_result(finder._arxiv_by_id(info["arxiv_id"]), plain=True)
+        return [], None
+
+    match, related = await asyncio.gather(
+        match_original(), finder.find(topic, limit=limit, mock=use_mock), return_exceptions=True,
+    )
+    matched = False
+    uploaded = {**paper, "source": "用户上传", "sources": ["用户上传"], "score": 1.0,
+                "why": "已读取上传 PDF，尚未匹配到在线记录"}
+    notes = []
+    if not isinstance(match, Exception):
+        records, err = match
+        if records:
+            sources.merge_extra(uploaded, records[0])
+            uploaded["title"] = records[0]["title"]
+            matched = True
+        elif err is not None:
+            notes.append(f"原论文在线匹配未完成（{finder._why(err)}），已保留上传文件")
+    if isinstance(related, Exception):
+        notes.append(f"相关论文检索未完成（{finder._why(related)}），已保留上传文件")
+        result = {"intent": "find", "query": topic, "items": [], "rerank": "bm25", "notes": []}
+    else:
+        result = related
+    others = []
+    for candidate in result["items"]:
+        same_doi = bool(uploaded.get("doi")) and uploaded["doi"].lower() == (candidate.get("doi") or "").lower()
+        same_title = finder._norm_title(uploaded["title"]) == finder._norm_title(candidate["title"])
+        if not use_mock and (same_doi or same_title):
+            sources.merge_extra(uploaded, candidate)
+            matched = True
+        else:
+            others.append(candidate)
+    if matched:
+        uploaded["why"] = "已匹配上传 PDF 对应的在线论文记录"
+    venues.annotate(uploaded)
+    result["items"] = finder._dedupe([uploaded, *others])[:limit]
+    result["notes"] = [*result.get("notes", []), *notes,
+                       "首条为上传的论文，其余为按题名检索的相关工作；在线匹配状态见首条说明"]
+    return {**result, "topic": topic, "paper": paper, "matched": matched, "extracted_by": info.get("extracted_by")}
 
 
 class VerifyRequest(BaseModel):

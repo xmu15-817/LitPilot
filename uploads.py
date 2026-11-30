@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import io
 import re
@@ -132,11 +133,17 @@ def _extract_text(data: bytes) -> tuple[str, str]:
 def _guess_meta(text: str) -> tuple[str, list[str]]:
     """题名取开头最像题名的一行（没有句末标点、长度合适），作者取它下面那行。"""
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
-    head = lines[:8]
+    head = lines[:20]
     title = ""
     for ln in head:
         low = ln.lower()
         if low.startswith(("abstract", "摘要", "references", "参考文献", "arxiv")):
+            continue
+        # 期刊页眉、页码和出版信息不能作为题名（双栏 PDF 经常先抽到这些行）。
+        if (re.search(r"\b(issn|isbn|doi|orcid|copyright)\b|©", ln, re.I)
+                or re.match(r"^(?:\d+\s+)?page\s+\d+\s+of\s+\d+", ln, re.I)
+                or re.fullmatch(r"[\d\s./-]+", ln)
+                or re.match(r"^(received|accepted|published|vol\.?|volume|journal\s+of)\b", ln, re.I)):
             continue
         if not (8 <= len(ln) <= 220):
             continue
@@ -154,6 +161,23 @@ def _guess_meta(text: str) -> tuple[str, list[str]]:
                 authors = [a.strip() for a in re.split(r"[,;，、]|\band\b", ln) if a.strip()][:8]
                 break
     return title or (lines[0][:200] if lines else "未命名上传文件"), authors
+
+
+def _paper_identifiers(text: str) -> tuple[str, str]:
+    """只认首页的标识，避免把参考文献 DOI 当成上传论文自身。"""
+    front = re.split(r"(?im)^\s*(?:references|bibliography|参考文献)\s*$", text, maxsplit=1)[0][:12000]
+    doi = re.search(r"(?:\bdoi\s*[:：]\s*|https?://(?:dx\.)?doi\.org/)"
+                    r"(10\.\d{4,9}/[^\s<>\"\u3002]+)", front, re.I)
+    arxiv = re.search(r"(?:\barxiv\s*:\s*|arxiv\.org/(?:abs|pdf)/)"
+                      r"(\d{4}\.\d{4,5})(?:v\d+)?", front, re.I)
+    return (doi.group(1).rstrip(".,;)") if doi else "", arxiv.group(1) if arxiv else "")
+
+
+def _paper_abstract(text: str) -> str:
+    match = re.search(r"(?:\babstract\b|摘要)\s*[:：—–-]?\s*(.+?)"
+                      r"(?=\n\s*(?:keywords\b|关键词|(?:1[.\s]+)?introduction\b|引言)|\Z)",
+                      text[:12000], re.I | re.S)
+    return re.sub(r"\s+", " ", match.group(1)).strip()[:800] if match else text[:400]
 
 
 def _classify(text: str) -> tuple[bool, str]:
@@ -208,11 +232,11 @@ async def _describe(text: str, *, mock: bool, guess_title: str) -> dict:
     head = (text or "").strip()
     if not mock and len(head) >= 120 and config.llm_ready():
         try:
-            out = await llm.chat_json(
+            out = await asyncio.wait_for(llm.chat_json(
                 _JUDGE_PROMPT,
                 f"以下是从 PDF 抽出的正文（可能被截断）：\n\n{head[:6000]}",
-                temperature=0.1, retries=1,
-            )
+                temperature=0.1, retries=0,
+            ), timeout=config.FIND_LLM_TIMEOUT_S)
             topic = str(out.get("topic") or "").strip()
             authors = [str(a).strip() for a in (out.get("authors") or []) if str(a).strip()][:6]
             year = out.get("year")
@@ -249,8 +273,11 @@ async def save_paper(data: bytes, filename: str, *, force: bool = False,
     if len(data) > MAX_PDF_BYTES:
         raise ValueError("文件太大（上限 30 MB）")
     pid = "up-" + hashlib.sha1(data).hexdigest()[:10]
-    text, extracted_by = _extract_text(data)
+    text, extracted_by = await asyncio.wait_for(
+        asyncio.to_thread(_extract_text, data), timeout=OCR_TIMEOUT_S,
+    )
     guess_title, guess_authors = _guess_meta(text)
+    doi, arxiv_id = _paper_identifiers(text)
     use_mock = config.DEFAULT_MOCK if mock is None else mock
     meta = await _describe(text, mock=use_mock, guess_title=guess_title)
     is_paper = meta["is_paper"]
@@ -275,14 +302,13 @@ async def save_paper(data: bytes, filename: str, *, force: bool = False,
         "paper": {
             "paper_id": pid,
             "title": title,
-            "year": None,
             "authors": authors,
             "venue": "用户上传",
             "year": meta.get("year"),
-            "abstract": text[:400],
-            "url": "",
+            "abstract": _paper_abstract(text),
+            "url": f"https://doi.org/{doi}" if doi else (f"https://arxiv.org/abs/{arxiv_id}" if arxiv_id else ""),
             "pdf_url": "",
-            "doi": "",
+            "doi": doi,
             "pdf_path": str(pdf_path),
             "origin": "用户上传",
         },
@@ -290,6 +316,7 @@ async def save_paper(data: bytes, filename: str, *, force: bool = False,
         "reason": reason,
         "chars": len(text),
         "filename": filename,
+        "arxiv_id": arxiv_id,
     }
 
 

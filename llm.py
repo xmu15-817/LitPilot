@@ -211,7 +211,7 @@ async def chat_json(
         }
         for attempt in range(retries + 1):
             try:
-                async with httpx.AsyncClient(timeout=config.LLM_TIMEOUT_S) as client:
+                async with httpx.AsyncClient(verify=config.HTTP_SSL_CONTEXT, timeout=config.LLM_TIMEOUT_S) as client:
                     r = await client.post(
                         f"{target['base_url']}/chat/completions", json=payload, headers=headers
                     )
@@ -274,7 +274,7 @@ async def web_search(query: str, *, limit: int = 6) -> list[dict]:
     }
     headers = {"Authorization": f"Bearer {target['api_key']}", "Content-Type": "application/json"}
     try:
-        async with httpx.AsyncClient(timeout=config.LLM_TIMEOUT_S) as client:
+        async with httpx.AsyncClient(verify=config.HTTP_SSL_CONTEXT, timeout=config.LLM_TIMEOUT_S) as client:
             r = await client.post(
                 f"{target['base_url']}/chat/completions", json=payload, headers=headers
             )
@@ -340,7 +340,7 @@ async def chat_text(system: str, messages: list[dict], *, temperature: float = 0
         headers = {"Authorization": f"Bearer {target['api_key']}", "Content-Type": "application/json"}
         for attempt in range(2):
             try:
-                async with httpx.AsyncClient(timeout=config.LLM_TIMEOUT_S) as client:
+                async with httpx.AsyncClient(verify=config.HTTP_SSL_CONTEXT, timeout=config.LLM_TIMEOUT_S) as client:
                     r = await client.post(
                         f"{target['base_url']}/chat/completions", json=payload, headers=headers
                     )
@@ -379,7 +379,7 @@ async def list_models(*, api_key: str | None = None, base_url: str | None = None
     if not key:
         raise LLMError("还没有可用的 key")
     try:
-        async with httpx.AsyncClient(timeout=6) as client:
+        async with httpx.AsyncClient(verify=config.HTTP_SSL_CONTEXT, timeout=6) as client:
             r = await client.get(
                 f"{base}/models",
                 headers={"Authorization": f"Bearer {key}"},
@@ -435,7 +435,7 @@ async def probe(*, api_key: str | None = None, base_url: str | None = None,
     headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
     started = time.perf_counter()
     try:
-        async with httpx.AsyncClient(timeout=config.LLM_TIMEOUT_S) as client:
+        async with httpx.AsyncClient(verify=config.HTTP_SSL_CONTEXT, timeout=config.LLM_TIMEOUT_S) as client:
             r = await client.post(f"{base}/chat/completions", json=payload, headers=headers)
     except Exception as exc:  # noqa: BLE001
         raise LLMError(f"连不上 {base}：{type(exc).__name__}: {exc}") from exc

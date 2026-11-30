@@ -509,12 +509,14 @@ function whyHttp(status) {
   return `原因：请求没被接受（HTTP ${status}）；建议：检查输入后重试`;
 }
 
-/* ---------- 找论文：上传一篇论文，按它归纳出的主题找相似工作 ---------- */
+/* ---------- 找论文：上传 PDF，匹配原论文并查找相关工作 ---------- */
 async function findSimilar(file, force) {
+  const seq = ++state.findSeq;
+  const s = activeSession();
   const st = $("findStatus");
   st.hidden = false;
   st.className = "verify-status";
-  st.textContent = `正在读《${file.name}》，让模型归纳主题…`;
+  st.textContent = `正在读取《${file.name}》的题名与标识，匹配原论文并查找相关工作…`;
   const limit = Number($("findLimit").value) || 20;
   const mock = $("mockToggle").checked;
   let d;
@@ -526,6 +528,7 @@ async function findSimilar(file, force) {
     d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.detail || whyHttp(r.status));
   } catch (e) {
+    if (seq !== state.findSeq) return;
     // 自动判定可能误杀：把理由说清楚，再给一次"就是要当论文用"的机会
     const msg = String(e.message || "");
     if (msg.includes("不像一篇论文") && confirm(`${msg}\n\n仍然按论文处理吗？`)) {
@@ -536,9 +539,12 @@ async function findSimilar(file, force) {
     st.className = "verify-status error";
     return;
   }
-  const s = activeSession();
+  if (seq !== state.findSeq) return;
+  state.findPicked.clear();
+  state.findCites = {};
   if (s) {
     s.query = d.topic;
+    s.title = d.topic;
     s.items = d.items || [];
     s.rerank = d.rerank || "bm25";
     s.notes = d.notes || [];
@@ -548,7 +554,9 @@ async function findSimilar(file, force) {
   renderFind(d);
   showStage("find");
   const how = d.extracted_by === "ocr" ? "（扫描件，已用 OCR 识别）" : "";
-  st.textContent = `按「${d.topic}」找到 ${(d.items || []).length} 篇${how}`;
+  st.textContent = d.matched
+    ? `已匹配原论文，结果共 ${(d.items || []).length} 篇${how}`
+    : `已读取上传论文，在线记录尚未匹配；结果共 ${(d.items || []).length} 篇${how}`;
 }
 
 /* ---------- 写综述：上传本地论文 ---------- */
@@ -1116,7 +1124,7 @@ async function doFind(query) {
   const st = $("findStatus");
   st.hidden = false;
   st.className = "verify-status";
-  st.textContent = "查找中…（arXiv 单次查询要十几秒，Crossref 会同时查）";
+  st.textContent = "正在并行检索多个文献来源，超时来源会自动跳过…";
 
   let data;
   try {
@@ -1166,10 +1174,10 @@ function visibleFindItems() {
   const floor = state.findYear ? new Date().getFullYear() - state.findYear : 0;
   const shown = state.findItems.map((it, i) => ({ it, i })).filter(({ it }) => {
     if (floor && (!it.year || it.year < floor)) return false;
-    if (state.findHasPdf && !it.pdf_url) return false;
+    if (state.findHasPdf && !it.pdf_url && !it.pdf_path) return false;
     if (state.findTop && it.venue_tier !== "CCF-A") return false;
     const srcs = it.sources && it.sources.length ? it.sources : [it.source];
-    return srcs.some((s) => state.findSources.has(s)) || srcs.includes("mock");
+    return srcs.some((s) => state.findSources.has(s)) || srcs.includes("mock") || srcs.includes("用户上传");
   });
   if (state.findSort === "year") shown.sort((a, b) => (b.it.year || 0) - (a.it.year || 0));
   else if (state.findSort === "cited") shown.sort((a, b) => (b.it.cited_by || 0) - (a.it.cited_by || 0));

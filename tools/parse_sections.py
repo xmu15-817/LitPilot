@@ -19,7 +19,7 @@ from pypdf import PdfReader
 import config
 import mockdata
 from schema import Paper, PaperStatus
-from tools.base import ToolError
+from tools.base import ToolError, paper_cache_name
 
 HEADINGS = [
     ("Abstract", r"^\s*(abstract|摘\s*要)\b"),
@@ -124,10 +124,14 @@ async def parse_sections(paper: Paper, *, mock: bool = False) -> dict:
     sections = split_sections(pages)
 
     if not mock:
-        out = config.TEXT_DIR / f"{paper.paper_id}.txt"
-        with out.open("w", encoding="utf-8") as fh:
-            for i, p in enumerate(pages, start=1):
-                fh.write(f"[[page {i}]]\n{p}\n\n")
+        out = config.TEXT_DIR / f"{paper_cache_name(paper.paper_id)}.txt"
+        try:
+            out.parent.mkdir(parents=True, exist_ok=True)
+            with out.open("w", encoding="utf-8") as fh:
+                for i, p in enumerate(pages, start=1):
+                    fh.write(f"[[page {i}]]\n{p}\n\n")
+        except OSError as exc:
+            raise ToolError("parse_sections", f"解析文本缓存写入失败：{exc}", retryable=False) from exc
     return {
         "paper_id": paper.paper_id,
         "pages": pages,

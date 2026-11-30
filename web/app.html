@@ -45,7 +45,7 @@
       <label class="ask-label" for="topic" id="askLabel">输入你想综述的主题，看看别人都做到了什么程度。</label>
       <div class="ask-row" id="askRow">
         <button id="similarBtn" class="in-left" type="button"
-                title="上传一篇论文，按它归纳出的主题找相似工作" hidden>点击此处上传论文并自动查找相关论文</button>
+                title="识别题名与 DOI，匹配原论文并查找相关工作" hidden>上传 PDF，匹配原论文及相关工作</button>
         <div class="ask-input">
           <input id="topic" type="text" spellcheck="false"
                  placeholder="例如：检索增强生成中的片段切分策略对比" />
@@ -83,7 +83,7 @@
       </div>
       <p class="ask-note seed-hint" id="seedHint" hidden></p>
       <input type="file" id="uploadFiles" accept=".pdf" multiple hidden />
-      <input type="file" id="findUploadFiles" accept=".pdf" multiple hidden />
+      <input type="file" id="findUploadFiles" accept=".pdf" hidden />
       <div class="upload-list" id="uploadList" hidden></div>
       <p class="stream-state" id="streamState" hidden>连接中断，正在重连…（重连后会自动补齐事件）</p>
       <p class="ask-note" id="traceEmpty" data-review-only="1">
@@ -401,6 +401,6 @@
   </footer>
 </dialog>
 
-<script src="/web/app.js?v=55"></script>
+<script src="/web/app.js?v=56"></script>
 </body>
 </html>

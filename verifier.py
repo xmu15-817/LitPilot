@@ -40,6 +40,7 @@ from schema import (
     VerifyReport,
 )
 from tools.fetch_pdf import fetch_pdf
+from tools.base import paper_cache_name
 from tools.parse_sections import parse_sections
 from tools.papercheck import extract_claims as claim_rules
 from tools.papercheck import verify_doi
@@ -221,7 +222,7 @@ async def _resolve_source(kind: str, payload: dict, mock: bool) -> tuple[str, st
 
 
 async def _source_text_by_paper(paper: Paper) -> str:
-    cached = config.TEXT_DIR / f"{paper.paper_id}.txt"
+    cached = config.TEXT_DIR / f"{paper_cache_name(paper.paper_id)}.txt"
     if cached.exists() and cached.stat().st_size > 500:
         return cached.read_text(encoding="utf-8")
     paper = await fetch_pdf(paper)
@@ -469,7 +470,7 @@ async def _crossref_lookup(query: str, hint: str = "") -> dict | None:
         return TITLE_CACHE[key]
     out: dict | None = None
     try:
-        async with httpx.AsyncClient(timeout=12.0, follow_redirects=True) as client:
+        async with httpx.AsyncClient(verify=config.HTTP_SSL_CONTEXT, timeout=12.0, follow_redirects=True) as client:
             r = await client.get(
                 "https://api.crossref.org/works",
                 params={"query.bibliographic": query[:250], "rows": 1,
@@ -743,7 +744,7 @@ async def _arxiv_meta(aid: str) -> dict | None:
     url = f"http://export.arxiv.org/api/query?id_list={urlquote(aid)}"
     out: dict | None = None
     try:
-        async with httpx.AsyncClient(timeout=15, follow_redirects=True) as client:
+        async with httpx.AsyncClient(verify=config.HTTP_SSL_CONTEXT, timeout=15, follow_redirects=True) as client:
             r = await client.get(url)
         if r.status_code == 200 and "<entry>" in r.text:
             entry = r.text.split("<entry>", 1)[1]

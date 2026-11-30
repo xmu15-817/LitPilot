@@ -23,7 +23,7 @@ import httpx
 import config
 import mockdata
 from schema import Paper, PaperStatus
-from tools.base import ToolError
+from tools.base import ToolError, paper_cache_name
 
 MIN_PDF_BYTES = 20_000
 PDF_MAGIC = b"%PDF"
@@ -62,7 +62,7 @@ async def fetch_pdf(paper: Paper, *, mock: bool = False, fault: bool = False,
         paper.pdf_path = None
         return paper
 
-    dest = config.PDF_DIR / f"{paper.paper_id}.pdf"
+    dest = config.PDF_DIR / f"{paper_cache_name(paper.paper_id)}.pdf"
     if not force and dest.exists() and _cached_pdf_is_usable(dest):
         paper.pdf_path = str(dest)
         paper.status = PaperStatus.FETCHED
@@ -74,13 +74,14 @@ async def fetch_pdf(paper: Paper, *, mock: bool = False, fault: bool = False,
 
     try:
         async with httpx.AsyncClient(
+            verify=config.HTTP_SSL_CONTEXT,
             timeout=config.FETCH_TIMEOUT_S, follow_redirects=True
         ) as client:
             r = await client.get(paper.pdf_url)
     except httpx.TimeoutException as exc:
         raise ToolError("fetch_pdf", f"下载超时：{exc}") from exc
     except Exception as exc:  # noqa: BLE001
-        raise ToolError("fetch_pdf", f"下载失败：{exc}") from exc
+        raise ToolError("fetch_pdf", f"下载失败：{type(exc).__name__}: {exc}") from exc
 
     if r.status_code != 200:
         raise ToolError("fetch_pdf", f"HTTP {r.status_code}")
@@ -90,8 +91,11 @@ async def fetch_pdf(paper: Paper, *, mock: bool = False, fault: bool = False,
     if not body.startswith(PDF_MAGIC):
         raise ToolError("fetch_pdf", "返回内容不是 PDF")
 
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(body)
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(body)
+    except OSError as exc:
+        raise ToolError("fetch_pdf", f"PDF 缓存写入失败：{exc}", retryable=False) from exc
     paper.pdf_path = str(dest)
     paper.status = PaperStatus.FETCHED
     paper.fetched_from_cache = False

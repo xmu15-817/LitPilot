@@ -8,6 +8,20 @@ failure is the one thing this project must never do.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
+import re
+
+
+def paper_cache_name(paper_id: str) -> str:
+    """论文标识不是路径：保留常用 arXiv 文件名，DOI 等标识用稳定摘要。"""
+    if (re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]{0,119}", paper_id)
+            and not paper_id.endswith(".")
+            and paper_id.split(".")[0].upper() not in {
+                "CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)),
+                *(f"LPT{i}" for i in range(1, 10)),
+            }):
+        return paper_id
+    return "paper-" + hashlib.sha256(paper_id.encode("utf-8")).hexdigest()
 
 
 class ToolError(RuntimeError):
