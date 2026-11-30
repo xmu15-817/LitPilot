@@ -211,7 +211,7 @@ async def _describe(text: str, *, mock: bool, guess_title: str) -> dict:
             out = await llm.chat_json(
                 _JUDGE_PROMPT,
                 f"以下是从 PDF 抽出的正文（可能被截断）：\n\n{head[:6000]}",
-                temperature=0.1, max_tokens=700, retries=1,
+                temperature=0.1, retries=1,
             )
             topic = str(out.get("topic") or "").strip()
             authors = [str(a).strip() for a in (out.get("authors") or []) if str(a).strip()][:6]
@@ -224,8 +224,8 @@ async def _describe(text: str, *, mock: bool, guess_title: str) -> dict:
                 "topic": topic,
                 "reason": str(out.get("reason") or "").strip() or "模型判断这是一篇论文",
             }
-        except llm.LLMError:
-            pass  # 掉到规则兜底，不因为模型抽风就拒绝用户
+        except Exception:  # noqa: BLE001 - 模型层任何问题都退回规则判断，不能让上传整体失败
+            pass
 
     ok, why = _classify(text)
     return {

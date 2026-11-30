@@ -62,9 +62,22 @@ async def _http_error(_request: Request, exc: StarletteHTTPException) -> JSONRes
 
 
 @app.exception_handler(Exception)
-async def _unhandled_error(_request: Request, exc: Exception) -> JSONResponse:
-    print(f"[unhandled] {type(exc).__name__}: {exc}")  # 终端留真实原因给开发者
-    return JSONResponse(status_code=500, content={"detail": errors.explain(exc, status=500)})
+async def _unhandled_error(request: Request, exc: Exception) -> JSONResponse:
+    """未预期异常：给人话 + 编号，真实堆栈进日志。
+
+    只显示"服务端内部故障"等于没说——上一版的 `chat_json(max_tokens=...)` 就是这样
+    藏了半小时。编号让用户能直接把日志里那一段发过来。
+    """
+    ref = uuid.uuid4().hex[:6]
+    try:
+        log.exception("未处理异常 %s %s（编号 %s）", request.method, request.url.path, ref)
+    except Exception:  # noqa: BLE001 - 日志写不进去也不能再抛
+        traceback.print_exc()
+    return JSONResponse(
+        status_code=500,
+        content={"detail": errors.explain(exc, status=500) + f"（错误编号 {ref}，详见 logs/litpilot.log）",
+                 "error_id": ref},
+    )
 
 RUNS: dict[str, dict] = {}
 
