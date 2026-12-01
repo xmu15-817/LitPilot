@@ -15,7 +15,8 @@ import json
 import config
 import llm
 import mockdata
-from schema import Claim, Evidence, EvidenceLevel, ExtractedField, Metric, Paper
+from schema import CellEvidence, Claim, Evidence, EvidenceLevel, ExtractedField, Metric, Paper
+from tools.cell_evidence import CONDITIONS
 from tools.base import ToolError
 
 SYSTEM = """你是一个严谨的科研文献抽取助手。你的输出必须是一个 JSON 对象，不要输出任何解释文字。
@@ -25,13 +26,20 @@ SYSTEM = """你是一个严谨的科研文献抽取助手。你的输出必须�
 2. 如果输入文本不足以支撑某个字段，该字段留空字符串，不要猜测。
 3. metrics 只填论文自己报告的数值，格式如 {"name": "EM", "value": "46.2 (NaturalQuestions)"}。
 4. claims 给 3-5 条，覆盖方法核心与主要结果。
+5. task/method/dataset/baseline/limitation 分别在 field_evidence 中给出独立的逐字引句。
+6. 每个指标给出 evidence（含数值和指标名的原文），以及 dataset/split/protocol/
+   metric_definition/setting/unit；条件保持原文用词，不推断、不补全。
+   context_evidence 分别保存每个已抽取条件的原文引句。未知条件留空。
+   evidence 结构为 {"quote":"逐字原文", "section":"章节", "table":"表号提示，没有就空"}。
+7. 没抽取到不等于作者未报告；limitation 不得把缺失字段当成作者的研究局限。
 
 输出 JSON 结构：
 {
   "task": "研究任务（中文一句话）",
   "method": "方法名与核心做法（中文，30字内）",
   "dataset": "数据集名，多个用逗号分隔",
-  "metrics": [{"name": "指标名", "value": "数值(数据集)"}],
+  "metrics": [{"name": "指标名", "value": "数值", "dataset":"", "split":"", "protocol":"", "metric_definition":"", "setting":"", "unit":"", "evidence":{"quote":"包含该数值和指标名的原文", "section":"Results", "table":""}, "context_evidence":{"dataset":{"quote":"数据集原文"}, "split":{"quote":"划分原文"}, "protocol":{"quote":"评测协议原文"}, "metric_definition":{"quote":"指标定义原文"}, "setting":{"quote":"训练/推理设置原文"}, "unit":{"quote":"量纲原文"}}}],
+  "field_evidence": {"method": {"quote": "原文", "section": "Method", "table": ""}},
   "baseline": "对比基线",
   "limitation": "论文自述或可推断的局限",
   "claims": [{"text": "结论（中文）", "quote": "verbatim English quote", "section": "Method|Results|..."}]
@@ -66,20 +74,45 @@ def _build_context(sections: list[dict], budget: int) -> tuple[str, list[str]]:
     return "\n\n".join(blocks), names
 
 
+def _cell(raw) -> CellEvidence:
+    raw = raw if isinstance(raw, dict) else {}
+    return CellEvidence(quote=str(raw.get("quote") or "")[:1200],
+                        section=str(raw.get("section") or "")[:80],
+                        table=str(raw.get("table") or "")[:60])
+
+
+def _text(raw, limit):
+    value = str(raw or "").strip()
+    if value.casefold() in {"未报告", "未抽取到", "未知", "unknown", "not reported", "n/a", "none", "null"}:
+        return ""
+    return value[:limit]
+
+
 def _to_models(paper: Paper, data: dict, source: str) -> tuple[ExtractedField, list[Claim]]:
     metrics = []
     for m in data.get("metrics") or []:
         if isinstance(m, dict) and m.get("name"):
-            metrics.append(Metric(name=str(m["name"])[:40], value=str(m.get("value", ""))[:60]))
+            contexts = m.get("context_evidence")
+            contexts = contexts if isinstance(contexts, dict) else {}
+            metrics.append(Metric(
+                name=_text(m["name"], 40), value=_text(m.get("value"), 120),
+                **{name: _text(m.get(name), 240) for name in CONDITIONS},
+                evidence=_cell(m.get("evidence")),
+                context_evidence={name: _cell(contexts.get(name)) for name in CONDITIONS},
+            ))
+    field_evidence = data.get("field_evidence")
+    field_evidence = field_evidence if isinstance(field_evidence, dict) else {}
     field = ExtractedField(
         paper_id=paper.paper_id,
-        task=str(data.get("task", ""))[:120],
-        method=str(data.get("method", ""))[:200],
-        dataset=str(data.get("dataset", ""))[:120],
+        task=_text(data.get("task"), 120),
+        method=_text(data.get("method"), 200),
+        dataset=_text(data.get("dataset"), 120),
         metrics=metrics,
-        baseline=str(data.get("baseline", ""))[:160],
-        limitation=str(data.get("limitation", ""))[:200],
+        baseline=_text(data.get("baseline"), 160),
+        limitation=_text(data.get("limitation"), 200),
         source=source,
+        field_evidence={name: _cell(field_evidence.get(name)) for name in
+                        ("task", "method", "dataset", "baseline", "limitation")},
     )
     field.complete = bool(field.method and field.dataset and field.metrics)
 

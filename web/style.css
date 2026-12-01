@@ -1052,3 +1052,14 @@ dialog.settings::backdrop { background: rgba(24, 28, 34, .38); }
   cursor: pointer;
 }
 .diag-link:hover { color: var(--red, #9e2a2b); }
+
+.cell-proof { min-width: 120px; max-width: 400px; margin: 0 0 8px; }
+.cell-proof > summary { cursor: pointer; line-height: 1.6; }
+.cell-state { display: block; font-size: 11px; color: var(--muted); }
+.cell-source { padding: 8px; background: #faf8f4; overflow-wrap: anywhere; }
+.cell-source blockquote { margin: 8px 0; padding-left: 9px; border-left: 3px solid var(--line); white-space: pre-wrap; }
+.cell-source p { margin: 6px 0; }
+.metric-condition { margin-top: 8px; border-top: 1px solid var(--line-soft); padding-top: 6px; }
+.comparison-check { margin: 12px 0; padding: 10px; background: #faf8f4; overflow-wrap: anywhere; }
+#comparability { margin: 12px 0; }
+#comparability > summary { cursor: pointer; }

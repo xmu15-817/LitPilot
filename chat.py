@@ -10,6 +10,8 @@ import json
 from typing import Iterable
 
 import config
+from tools.cell_evidence import metric_summary
+from tools.comparisons import comparison_summary
 from schema import EvidenceLevel, RunResult
 
 MAX_CONTEXT_CHARS = 12000
@@ -37,7 +39,10 @@ BRIEF = """\
 其他要点：
 - 设置：左下角「模型设置」，可以按 API Key 分组管理模型列表、测试连接、保存后立即生效。
 - 离线语料模式：不调用模型、不联网，用内置样例跑通全流程，适合演示。
-- 指标：引用可核对率（CCR）= A+B 级结论 / 全部结论；字段完整率 = method/dataset/metric 齐全的比例。
+- 指标：CCR 仅代表引句可定位比例，不是结论正确率；字段完整率仅表示已抽取字段齐全。
+- 单元格未核验的数字不得当作已证实数值。即使原文定位成功，数值对象与实验语境仍须复核。
+- 同名数据集/指标不代表数值可比较；检查划分、协议、定义、量纲和训练/推理设置。
+- 研究方向是待验证假设；本轮材料缺口不等于领域空白，未抽取到不等于作者未报告。
 - 数据都落在 data/（runs 是每轮的 JSON/JSONL，可回放）。
 
 回答规则：
@@ -50,7 +55,7 @@ BRIEF = """\
 
 
 def _fmt_row(i: int, row) -> str:
-    metrics = "、".join(f"{m.name}={m.value}" for m in row.metrics) or "未报告"
+    metrics = "、".join(metric_summary(m) for m in row.metrics) or "未抽取到"
     return (
         f"{i}. {row.title}（{row.year or '年份未知'}）"
         f"｜方法：{row.method or '未报告'}"
@@ -70,19 +75,24 @@ def _run_summary(run_id: str) -> str:
     except Exception:  # noqa: BLE001 - 坏文件不该让整次对话失败
         return f"- （{run_id} 的结果文件读不出来，跳过）"
     lines = [f"- 主题：{data.topic}（{data.started_at}）"]
+    lines.append("本轮材料不代表完整领域；" + comparison_summary(data.table))
     if data.table:
         lines.append("  对比表：")
         lines += [f"  {_fmt_row(i, r)}" for i, r in enumerate(data.table, 1)]
     usable = [c for c in data.claims if c.level in (EvidenceLevel.A, EvidenceLevel.B)]
     if usable:
-        lines.append("  可核对结论：")
+        lines.append("  引句可定位的结论（语义尚未核验）：")
         lines += [f"  · {c.text[:90]}" for c in usable[:8]]
     if data.judgement:
         jd = data.judgement
-        if jd.consensus:
-            lines.append("  共识：" + "；".join(x[:60] for x in jd.consensus[:3]))
-        if jd.gaps:
-            lines.append("  空白：" + "；".join(x[:60] for x in jd.gaps[:3]))
+        if jd.scope_version >= 1:
+            lines.append(jd.scope_note)
+            if jd.consensus:
+                lines.append("  本轮材料观察：" + "；".join(x[:60] for x in jd.consensus[:3]))
+            if jd.gaps:
+                lines.append("  本轮材料缺口：" + "；".join(x[:60] for x in jd.gaps[:3]))
+        else:
+            lines.append("  历史报告未完成范围校验，旧研究判断不作为已核验材料使用。")
     if data.metrics:
         m = data.metrics
         lines.append(f"  指标：CCR {m.ccr:.0%}、字段完整率 {m.field_completeness:.0%}、"

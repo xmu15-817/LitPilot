@@ -2049,7 +2049,7 @@ function claimHtml(c) {
 
 /* ---------- 指标说明 ---------- */
 const METRIC_TIPS = {
-  ccr: { title: "引用可核对率", text: "表里的结论，有多少条能翻回原文、找到那句原话。A 级是逐字对上，B 级是同一段里几乎一样；只有这两级才算\"可核对\"。括号里的 15/16 才是真相：分母是全部结论，不会因为抽不出来就少算。" },
+  ccr: { title: "引用可核对率", text: "表里的结论，有多少条能翻回原文、找到那句原话。A 级是逐字对上，B 级是同一段里几乎一样；只有这两级才算\"引句可定位\"；这不是结论正确率，也不代表表格中的每个数字均已核验。括号里的 15/16 才是真相：分母是全部结论，不会因为抽不出来就少算。" },
   coverage: { title: "结论覆盖", text: "这一轮读了几篇论文，其中几篇真的读出了结论。5/5 就是每篇都有产出；3/5 说明有 2 篇什么都没抽到——它们不会被悄悄从分母里删掉。" },
   field: { title: "字段完整率", text: "方法、数据集、指标三样都抽齐的论文占几成。分母是所有候选论文，没抽全的就算不完整。论文的数值大多藏在表格里，所以这一项通常最低。" },
   levels: { title: "证据等级", text: "每条结论的证据分四档：A 原句逐字找到；B 同一段里几乎一样；C 只核到摘要、或原句定位不到；D 根本没给出处。A、B 才能进结论，C、D 留在表里并标\"已排除\"。这里是各档的条数。" },
@@ -2194,6 +2194,48 @@ async function renderRuns() {
   box.innerHTML = runs.map((r, i) => runHtml(r, i, runs.length, data[i])).join("");
 }
 
+const comparisonLabels = { dataset: "数据集", split: "数据划分", protocol: "评测协议", metric_definition: "指标定义", setting: "训练/推理设置", unit: "单位/量纲" };
+
+function cellEvidenceHtml(value, evidence, pdfUrl, extra = "") {
+  const ev = evidence || {};
+  const status = ev.status === "located" ? "原文已定位·语境待复核" : ev.status === "mismatch" ? "引句尚未对齐·待复核" : "尚未核验";
+  const page = Number.isInteger(ev.page) && ev.page > 0 ? ev.page : null;
+  const link = pdfUrl && page ? `<a href="${esc(pdfUrl)}#page=${page}" target="_blank" rel="noopener">打开本轮 PDF 第 ${page} 页</a>` : "";
+  return `<details class="cell-proof"><summary>${esc(value || "未抽取到")} <span class="cell-state">${esc(status)}</span></summary>
+    <div class="cell-source"><p>${esc(ev.note || "本轮尚无该单元格的独立核验记录；不等于论文未报告。")}</p>
+    ${ev.quote ? `<blockquote>${esc(ev.quote)}</blockquote>` : '<p class="muted">未保存该单元格的原文引句。</p>'}
+    <p>${page ? `PDF 第 ${page} 页` : "页码未定位"}${ev.section ? ` · 章节提示：${esc(ev.section)}` : ""}${ev.table ? ` · 表号提示（未核验）：${esc(ev.table)}` : ""}</p>
+    ${ev.document_sha256 ? `<p class="muted">PDF SHA-256：${esc(ev.document_sha256)}</p>` : ""}
+    ${link}${extra}</div></details>`;
+}
+
+function metricEvidenceHtml(metric, pdfUrl) {
+  const context = Object.entries(comparisonLabels).map(([key, label]) => {
+    const value = metric[key] || "未抽取到";
+    return `<div class="metric-condition"><strong>${label}</strong>${cellEvidenceHtml(value, (metric.context_evidence || {})[key], pdfUrl)}</div>`;
+  }).join("");
+  return cellEvidenceHtml(`${metric.name}=${metric.value || "未抽取到"}`, metric.evidence, pdfUrl,
+    `<p class="hint">必须核对该数值对应的模型、数据集和表格行列，逐字定位不代表解释正确。</p>${context}`);
+}
+
+function renderComparisons(checks, papers) {
+  const box = $("comparability");
+  const names = new Map(papers.map((p) => [p.paper_id, p.title]));
+  const labels = { needs_review: "条件或证据不完整，待复核", not_comparable: "抽取条件存在差异，不宜直接比较", conditions_match: "抽取条件一致，仍须人工确认" };
+  box.innerHTML = `<summary>跨论文可比性检查（${checks.length} 组）</summary>` + (checks.length ? checks.map((check) =>
+    `<section class="comparison-check"><strong>${esc(check.metric)} · ${esc(labels[check.status] || "待复核")}</strong>
+    <p>${(check.paper_ids || []).map((id) => esc(names.get(id) || id)).join(" ↔ ")}</p>
+    <ul>${(check.reasons || []).map((reason) => `<li>${esc(reason)}</li>`).join("")}</ul></section>`).join("")
+    : '<p class="hint">尚未形成跨论文的同名指标对或历史记录缺少检查结果；不能据此直接作数值比较。</p>');
+}
+
+function researchIdeasHtml(ideas, papers) {
+  const names = new Map(papers.map((p) => [p.paper_id, p.title]));
+  return ideas.map((idea) => `<li><strong>待验证问题：${esc(idea.question)}</strong>
+    <p>${esc(idea.basis)}</p><p>对应材料：${(idea.paper_ids || []).map((id) => esc(names.get(id) || id)).join("；")}</p>
+    <p>验证前需完成：</p><ul>${(idea.verification_steps || []).map((step) => `<li>${esc(step)}</li>`).join("")}</ul></li>`).join("");
+}
+
 /* ---------- 中栏：对比表与结论 ---------- */
 function renderResults(data) {
   renderStageTimings("reviewTimings", data.timings || []);
@@ -2204,7 +2246,11 @@ function renderResults(data) {
 
   $("tbody").innerHTML = rows.map((r) => {
     const p = byId.get(r.paper_id) || {};
-    const metrics = (r.metrics || []).map((x) => `${x.name}=${x.value}`).join(" · ");
+    const index = papers.findIndex((paper) => paper.paper_id === r.paper_id);
+    const pdfUrl = p.pdf_path && index >= 0 ? `/api/runs/${encodeURIComponent(data.run_id)}/papers/${index}/pdf` : "";
+    const metrics = (r.metrics || []).map((x) => metricEvidenceHtml(x, pdfUrl)).join("");
+    const fieldEvidence = r.field_evidence || {};
+    const locatedMetrics = (r.metrics || []).filter((x) => x.evidence && x.evidence.status === "located").length;
     const tags = [r.from_cache ? "缓存" : "", r.source === "abstract" ? "仅摘要" : "",
       r.used_in_conclusion ? "" : "已排除"].filter(Boolean).join(" · ");
     const access = r.origin === "用户上传"
@@ -2214,16 +2260,20 @@ function renderResults(data) {
     return `<tr class="${r.used_in_conclusion ? "" : "excluded"}" data-paper="${esc(r.paper_id)}">
       <td><div class="ptitle">${esc(r.title)}</div><div class="pmeta">${esc(tags)}</div></td>
       <td>${r.year || "—"}</td>
-      <td>${esc(r.method || "未报告")}</td>
-      <td>${esc(r.dataset || "未报告")}</td>
-      <td>${esc(metrics || "未报告")}</td>
-      <td><span class="badge ${r.worst_level}">${r.worst_level}</span></td>
+      <td>${cellEvidenceHtml(r.method, fieldEvidence.method, pdfUrl)}</td>
+      <td>${cellEvidenceHtml(r.dataset, fieldEvidence.dataset, pdfUrl)}</td>
+      <td>${metrics || '<span class="muted">未抽取到指标</span>'}</td>
+      <td><span class="badge ${r.worst_level}" title="仅表示结论引句的定位等级，不代表结论语义或整行数值已核验">引句 ${r.worst_level}</span><p class="hint">${locatedMetrics}/${(r.metrics || []).length} 个数值原文已定位</p></td>
       <td><span class="access">${esc(access)}</span>${
         arxivId ? `<button class="mini" data-verify="${esc(arxivId)}" title="核对这篇论文的数据来源">核对</button>` : ""
       }</td>
     </tr>`;
   }).join("");
-  $("rowCounter").textContent = `${rows.length} 篇 · ${rows.filter((r) => r.used_in_conclusion).length} 篇进入结论`;
+  $("rowCounter").textContent = `${rows.length} 篇 · ${rows.filter((r) => r.used_in_conclusion).length} 篇引句可定位`;
+  renderComparisons(data.comparisons || [], papers);
+  document.querySelectorAll("#tbody .cell-proof").forEach((detail) => {
+    detail.addEventListener("click", (event) => event.stopPropagation());
+  });
 
   const claimsById = new Map();
   (data.claims || []).forEach((c) => {
@@ -2253,22 +2303,27 @@ function renderResults(data) {
   if (state.conclusion || rows.length) {
     const usable = rows.filter((r) => r.used_in_conclusion).length;
     $("conclusion").hidden = false;
-    $("conclusion").textContent = state.conclusion
-      || `${usable} 篇的结论能翻回原文；${rows.length - usable} 篇因证据不足被排除（表内保留，不静默丢弃）。`;
+    $("conclusion").textContent = `本轮 ${usable} 篇论文的结论引句可定位，${rows.length - usable} 篇仍有定位缺口。单元格需分别查看证据；定位成功不代表结论语义或实验可比性已经核验。`;
   }
 
   const jd = data.judgement || {};
   const hasJudge = (jd.consensus || []).length || (jd.divergence || []).length || (jd.gaps || []).length;
   $("judgeBlock").hidden = !hasJudge;
   if (hasJudge) {
-    fillList("jConsensus", jd.consensus);
-    fillList("jDivergence", jd.divergence);
-    fillList("jGaps", jd.gaps);
-    const insp = jd.inspiration || [];
+    const scoped = jd.scope_version >= 1;
+    const legacy = ["历史报告未完成本轮范围校验，请重新分析后查看材料观察与候选方向。"];
+    fillList("jConsensus", scoped ? jd.consensus : legacy);
+    fillList("jDivergence", scoped ? jd.divergence : legacy);
+    fillList("jGaps", scoped ? jd.gaps : legacy);
+    const ideas = scoped ? (jd.research_ideas || []) : [];
+    $("researchScope").textContent = jd.scope_note || "本轮材料不代表整个领域；缺失字段不等于作者未报告。";
+    $("hypothesisBlock").hidden = !ideas.length;
+    $("jHypotheses").innerHTML = researchIdeasHtml(ideas, papers);
+    const insp = scoped ? (jd.inspiration || []) : [];
     $("inspireBlock").hidden = !insp.length;
     if (insp.length) fillList("jInspiration", insp);
-    $("judgeSource").textContent = jd.source === "llm" ? "由模型基于对比表归纳（不得引用表外论文）" : "由规则从对比表统计得出";
-    state.followups = jd.followups || [];
+    $("judgeSource").textContent = jd.source === "rule+llm_ideas" ? "本轮观察由规则整理，候选问题由模型提出；未验证新颖性" : "本轮材料观察与待验证方向";
+    state.followups = scoped ? (jd.followups || []) : [];
     renderFollowups();
   } else {
     $("followup").hidden = true;
@@ -2277,7 +2332,7 @@ function renderResults(data) {
   $("foot").innerHTML =
     `论文 ${m.papers_total || papers.length} 篇 · 记录 ${state.events} 条事件 · ` +
     `trace 已存 <span class="trace-path">data/runs/${esc(data.run_id)}.jsonl</span><br />` +
-    `数据来自 arXiv 开放接口；取不到全文时依次回退到本地缓存、摘要。`;
+    `以本轮保存的材料和逐项证据为准；旧记录缺少单元格证据时显示尚未核验。`;
 
   // 这一轮的追问框（只针对这份结果）
   showAsk(data.run_id);

@@ -33,6 +33,8 @@ from schema import (
 from tools import build_rows, compare_paragraph, ccr, fetch_pdf, parse_sections
 from tools import extract_claims, search_papers, verify_citation
 from tools.base import ToolError
+from tools.cell_evidence import verify_cells
+from tools.comparisons import compare_metrics
 from tools.verify_citation import normalize
 from trace import Trace
 
@@ -239,9 +241,12 @@ async def _extract(st: State, tr: Trace, paper: Paper, index: int, *, from_abstr
 
 async def _verify(st: State, tr: Trace, paper: Paper, *, retry: bool = False) -> None:
     claims = st.claims.get(paper.paper_id, [])
+    pages = st.pages.get(paper.paper_id)
+    field = st.fields.get(paper.paper_id)
+    if field:
+        verify_cells(field, paper, pages)
     if not claims:
         return
-    pages = st.pages.get(paper.paper_id)
     for claim in claims:
         if claim.evidence:
             claim.evidence = verify_citation(claim.evidence, paper, pages)
@@ -464,6 +469,7 @@ def _result(run_id: str, st: State, plan: dict, metrics: Metrics, started: str,
         metrics=metrics,
         started_at=started,
         finished_at=datetime.now().astimezone().isoformat(timespec="seconds"),
+        comparisons=compare_metrics(st.rows),
         timings=list(perf.current().records) if perf.current() else [],
     )
 
@@ -689,17 +695,17 @@ async def _execute(
 
     # Synth：把表归纳成共识 / 分歧 / 空白。这一步只归纳，不外推。
     await _hold_point(st, tr)
-    tr.emit("synth", "归纳共识与空白：只基于对比表与已核对结论",
-            status="info", decision="表里没写的不写，C/D 级论文只能进空白")
+    tr.emit("synth", "整理本轮材料缺口、待验证问题与候选实验",
+            status="info", decision="未抽取到不等于作者未报告；本轮材料不能证明领域研究空白")
     await tr.pause(0.2)
     jd = await synth.judgement(st.topic, st.rows, st.all_claims(), mock=st.mock, history=recall)
     tr.emit(
         "synth",
         f"研究判断已生成：共识 {len(jd.consensus)} 条 · 分歧 {len(jd.divergence)} 条 · "
-        f"空白 {len(jd.gaps)} 条 · 开题灵感 {len(jd.inspiration)} 条",
+        f"材料缺口 {len(jd.gaps)} 条 · 待验证问题 {len(jd.research_ideas)} 条",
         status="ok",
         detail=jd.model_dump(),
-        decision=("由模型基于对比表归纳" if jd.source == "llm" else "由规则从对比表统计得出（无模型调用）"),
+        decision="材料观察由规则生成；模型只提供有本轮论文依据、尚未验证的候选问题与实验",
     )
     await tr.pause(0.2)
 

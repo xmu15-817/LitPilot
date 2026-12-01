@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>LitPilot · 工作台</title>
-<link rel="stylesheet" href="/web/style.css?v=55" />
+<link rel="stylesheet" href="/web/style.css?v=56" />
 </head>
 <body>
 <div class="workspace">
@@ -173,7 +173,7 @@
             <table id="table">
               <thead>
                 <tr>
-                  <th>论文</th><th>年份</th><th>方法</th><th>数据集</th><th>指标</th><th>证据</th><th>获取</th>
+                  <th>论文</th><th>年份</th><th>方法</th><th>数据集</th><th>指标（点击查看独立证据）</th><th>引句定位/数值证据</th><th>获取</th>
                 </tr>
               </thead>
               <tbody id="tbody"></tbody>
@@ -181,6 +181,7 @@
           </div>
           <p class="conclusion" id="conclusion" hidden></p>
           <details id="reviewTimings" hidden></details>
+          <details id="comparability"></details>
 
           <!-- 方向选择夹在表与判断中间：读完表，紧接着决定下一步聚焦哪 -->
           <section class="followup" id="followup" hidden>
@@ -193,23 +194,28 @@
           </section>
 
           <section class="judge" id="judgeBlock" hidden>
-            <h3 class="judge-title">研究判断 <span class="muted" id="judgeSource"></span></h3>
+            <h3 class="judge-title">本轮材料观察与待验证方向 <span class="muted" id="judgeSource"></span></h3>
+            <p class="hint" id="researchScope"></p>
             <div class="judge-grid">
               <div class="j-block">
-                <h4><span class="dot ok"></span>共识</h4>
+                <h4><span class="dot ok"></span>本轮材料观察</h4>
                 <ul id="jConsensus"></ul>
               </div>
               <div class="j-block">
-                <h4><span class="dot warn"></span>分歧</h4>
+                <h4><span class="dot warn"></span>可比性限制</h4>
                 <ul id="jDivergence"></ul>
               </div>
               <div class="j-block">
-                <h4><span class="dot gap"></span>空白</h4>
+                <h4><span class="dot gap"></span>本轮材料缺口</h4>
                 <ul id="jGaps"></ul>
               </div>
             </div>
+            <div class="inspire" id="hypothesisBlock" hidden>
+              <h4>待验证问题 <span class="muted">包含对应材料和扩大检索、原文核验步骤</span></h4>
+              <ul id="jHypotheses"></ul>
+            </div>
             <div class="inspire" id="inspireBlock" hidden>
-              <h4>开题灵感 <span class="muted">都落在上面这些论文的空缺上，不是泛泛而谈</span></h4>
+              <h4>候选实验 <span class="muted">尚未验证可行性与新颖性，须由导师复核</span></h4>
               <ul id="jInspiration"></ul>
             </div>
           </section>
@@ -403,6 +409,6 @@
   </footer>
 </dialog>
 
-<script src="/web/app.js?v=57"></script>
+<script src="/web/app.js?v=58"></script>
 </body>
 </html>

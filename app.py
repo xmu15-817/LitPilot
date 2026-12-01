@@ -18,6 +18,8 @@ import asyncio
 import json
 import re
 import uuid
+import hashlib
+from pathlib import Path
 from datetime import datetime
 from urllib.parse import parse_qs, urlencode
 
@@ -45,6 +47,8 @@ import verifier
 from executor import execute
 from schema import EvidenceLevel, Paper, RunResult
 from tools.base import TOOL_SPECS, ToolError
+from tools.cell_evidence import metric_summary
+from tools.comparisons import comparison_summary
 from trace import Trace, list_runs
 
 diag.setup_logging()
@@ -877,6 +881,34 @@ async def result(run_id: str) -> dict:
     return {"status": "done", **data.model_dump(mode="json")}
 
 
+@app.get("/api/runs/{run_id}/papers/{index}/pdf")
+async def evidence_pdf(run_id: str, index: int):
+    run_id = _safe_run_id(run_id)
+    result_path = config.RUNS_DIR / f"{run_id}.json"
+    if not result_path.is_file():
+        raise HTTPException(status_code=404, detail="结果记录不存在")
+    report = RunResult.model_validate_json(result_path.read_text(encoding="utf-8"))
+    if not 0 <= index < len(report.papers):
+        raise HTTPException(status_code=404, detail="论文序号不存在")
+    paper = report.papers[index]
+    if not paper.pdf_path:
+        raise HTTPException(status_code=404, detail="本轮没有保存可打开的 PDF，请查看引句或重新获取全文")
+    path = Path(paper.pdf_path).resolve()
+    try:
+        path.relative_to(config.PDF_DIR.resolve())
+    except ValueError:
+        raise HTTPException(status_code=404, detail="PDF 不在本项目缓存中") from None
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="本轮 PDF 已被清理")
+    if paper.document_sha256:
+        def digest():
+            with path.open("rb") as source:
+                return hashlib.file_digest(source, "sha256").hexdigest()
+        if await asyncio.to_thread(digest) != paper.document_sha256:
+            raise HTTPException(status_code=409, detail="PDF 内容与本轮核验版本不同，请重新分析")
+    return FileResponse(path, media_type="application/pdf", content_disposition_type="inline")
+
+
 @app.get("/api/runs")
 async def runs() -> dict:
     return {"runs": list_runs()}
@@ -888,9 +920,10 @@ def ask_context(result: RunResult, claim_limit: int = 12) -> str:
     只放本轮看过的东西：桌子上的表格 + A/B 级结论 + 被排除的弱证据。
     追问的答案如果越出这份材料，就是编造，所以材料边界要写死。
     """
-    lines = [f"研究主题：{result.topic}", "", "## 对比表（本轮读过的论文）"]
+    lines = [f"研究主题：{result.topic}", "本轮材料不代表领域完整；未抽取到不等于作者未报告。",
+             comparison_summary(result.table), "", "## 对比表（本轮读过的论文）"]
     for i, row in enumerate(result.table, 1):
-        metrics = "、".join(f"{m.name}={m.value}" for m in row.metrics) or "未报告"
+        metrics = "、".join(metric_summary(m) for m in row.metrics) or "未抽取到"
         tail = "" if row.used_in_conclusion else "（因证据不足未进入结论）"
         lines.append(
             f"{i}. {row.title}（{row.year or '年份未知'}）"
@@ -901,7 +934,7 @@ def ask_context(result: RunResult, claim_limit: int = 12) -> str:
         )
     usable = [c for c in result.claims if c.level in (EvidenceLevel.A, EvidenceLevel.B)]
     if usable:
-        lines.append("\n## 已核对结论（每条都能在原文找到）")
+        lines.append("\n## 引句已定位的结论（结论语义尚未核验，不能直接断言正确）")
         for c in usable[:claim_limit]:
             lines.append(f"- {c.text[:100]}")
     weak = [c for c in result.claims if c.level not in (EvidenceLevel.A, EvidenceLevel.B)]

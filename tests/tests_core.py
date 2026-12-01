@@ -600,7 +600,8 @@ class MergedFlows(unittest.TestCase):
         self.assertIn("可核对的结论", ctx)
         # 弱证据要单独归到"不能当证据"那一节，而不是混在已核对结论里
         self.assertIn("未核对的结论", ctx)
-        self.assertLess(ctx.index("已核对结论"), ctx.index("未核对的结论"))
+        self.assertLess(ctx.index("引句已定位的结论"), ctx.index("未核对的结论"))
+        self.assertIn("结论语义尚未核验", ctx)
         self.assertIn("因证据不足未进入结论", ctx)
 
 

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 
-from schema import Claim, Evidence, EvidenceLevel, ExtractedField, Metric, Paper, PaperStatus
+from schema import CellEvidence, Claim, Evidence, EvidenceLevel, ExtractedField, Metric, Paper, PaperStatus
 
 # --------------------------------------------------------------------------- corpus
 
@@ -324,6 +324,21 @@ def extract(paper: Paper, *, from_abstract: bool) -> tuple[ExtractedField, list[
         source="abstract" if from_abstract else "full_text",
     )
     field.complete = bool(field.method and field.dataset and field.metrics)
+
+    if not from_abstract:
+        # Attach quotations from the existing fixture text, without inventing evaluation conditions.
+        sentences = [s.strip() for page in body_text(paper)
+                     for s in re.split(r"(?<=[.!?])\s+", page) if s.strip()]
+        for metric in field.metrics:
+            number = re.search(r"\d+(?:\.\d+)?", metric.value)
+            quote = next((s for s in sentences if number and number.group() in s
+                          and metric.name.casefold() in s.casefold()), "")
+            metric.evidence = CellEvidence(quote=quote, section="Results")
+        method = next((quote for _, quote, section in BODY_CLAIMS[paper.paper_id] if section == "Method"), "")
+        first_dataset = field.dataset.split(",")[0].strip()
+        dataset = next((s for s in sentences if first_dataset and first_dataset in s), "")
+        field.field_evidence = {"method": CellEvidence(quote=method, section="Method"),
+                                "dataset": CellEvidence(quote=dataset, section="Experiments")}
 
     raw = ABSTRACT_CLAIMS[paper.paper_id] if from_abstract else BODY_CLAIMS[paper.paper_id]
     claims: list[Claim] = []

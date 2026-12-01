@@ -8,6 +8,7 @@ If you need a new field, add it here first, then implement it.
 from __future__ import annotations
 
 from enum import Enum
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -20,7 +21,7 @@ class PaperStatus(str, Enum):
 
 
 class EvidenceLevel(str, Enum):
-    """A > B > C > D. This ladder is the product's core claim."""
+    """Quotation location only; not semantic correctness or per-cell verification."""
 
     A = "A"  # quote found verbatim in full text (after normalization)
     B = "B"  # fuzzy match, same paragraph, ratio >= 0.95
@@ -44,11 +45,32 @@ class Paper(BaseModel):
     pdf_path: str | None = None
     status: PaperStatus = PaperStatus.PENDING
     fetched_from_cache: bool = False
+    document_sha256: str = ""
+
+
+class CellEvidence(BaseModel):
+    quote: str = ""
+    section: str = ""
+    table: str = ""  # extracted locator hint; the server does not infer table geometry
+    page: int | None = None
+    level: EvidenceLevel = EvidenceLevel.D
+    status: Literal["unverified", "located", "mismatch"] = "unverified"
+    match_ratio: float = 0.0
+    note: str = "尚未核验"
+    document_sha256: str = ""
 
 
 class Metric(BaseModel):
     name: str
     value: str
+    dataset: str = ""
+    split: str = ""
+    protocol: str = ""
+    metric_definition: str = ""
+    setting: str = ""
+    unit: str = ""
+    evidence: CellEvidence = Field(default_factory=CellEvidence)
+    context_evidence: dict[str, CellEvidence] = Field(default_factory=dict)
 
 
 class ExtractedField(BaseModel):
@@ -63,6 +85,7 @@ class ExtractedField(BaseModel):
     limitation: str = ""
     source: str = "full_text"  # full_text | abstract
     complete: bool = False  # method + dataset + metrics all present
+    field_evidence: dict[str, CellEvidence] = Field(default_factory=dict)
 
 
 class Evidence(BaseModel):
@@ -112,8 +135,26 @@ class TableRow(BaseModel):
     status: PaperStatus = PaperStatus.PENDING
     source: str = "full_text"
     origin: str = ""          # 空 = 检索所得；"用户上传" = 用户自己传的那篇
-    used_in_conclusion: bool = False
+    used_in_conclusion: bool = False  # legacy claim-location eligibility; cells require their own evidence
     from_cache: bool = False
+    field_evidence: dict[str, CellEvidence] = Field(default_factory=dict)
+
+
+class ComparisonCheck(BaseModel):
+    paper_ids: list[str]
+    metric: str
+    status: Literal["needs_review", "not_comparable", "conditions_match"]
+    reasons: list[str] = Field(default_factory=list)
+    conditions: dict[str, list[str]] = Field(default_factory=dict)
+
+
+class ResearchIdea(BaseModel):
+    question: str
+    experiment: str
+    paper_ids: list[str]
+    basis: str
+    verification_steps: list[str]
+    status: Literal["unverified"] = "unverified"
 
 
 class Metrics(BaseModel):
@@ -160,6 +201,9 @@ class Judgement(BaseModel):
     # 仍然受同一条纪律约束：只能从表里的论文与空白推出来，不能引入表外知识。
     inspiration: list[str] = Field(default_factory=list)
     source: str = "rule"  # rule | llm
+    scope_note: str = "仅描述本轮材料；材料缺口不代表领域研究空白，候选方向尚未验证新颖性。"
+    research_ideas: list[ResearchIdea] = Field(default_factory=list)
+    scope_version: int = 0  # legacy reports have not passed the new scope boundary
 
 
 class RunResult(BaseModel):
@@ -178,6 +222,7 @@ class RunResult(BaseModel):
     started_at: str = ""
     finished_at: str = ""
     timings: list[dict] = Field(default_factory=list)
+    comparisons: list[ComparisonCheck] = Field(default_factory=list)
 
 
 class TraceEvent(BaseModel):

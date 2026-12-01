@@ -14,6 +14,7 @@ from __future__ import annotations
 from schema import (
     Claim, EvidenceLevel, ExtractedField, Paper, PaperStatus, TableRow,
 )
+from tools.comparisons import comparison_summary, shared_datasets
 
 LEVEL_ORDER = [EvidenceLevel.A, EvidenceLevel.B, EvidenceLevel.C, EvidenceLevel.D]
 
@@ -53,6 +54,7 @@ def build_rows(
                 source=field.source if field else "none",
                 used_in_conclusion=level in (EvidenceLevel.A, EvidenceLevel.B),
                 from_cache=paper.fetched_from_cache,
+                field_evidence=dict(field.field_evidence) if field else {},
             )
         )
     return rows
@@ -64,9 +66,10 @@ def compare_paragraph(rows: list[TableRow]) -> str:
     if not usable:
         return "本轮没有达到可引用等级的证据，无法生成对比结论。详见 trace 中的失败与降级记录。"
     methods = "；".join(f"{r.method}（{r.year}，{r.worst_level.value} 级）" for r in usable if r.method)
-    datasets = sorted({d.strip() for r in usable for d in r.dataset.split(",") if d.strip()})
+    datasets = shared_datasets(usable)
     return (
-        f"在 {len(usable)} 篇可引用工作中，方法路线可归为：{methods}。"
-        f"共用数据集包括：{'、'.join(datasets[:6]) if datasets else '各篇差异较大'}。"
+        f"本轮 {len(usable)} 篇论文的结论引句可定位（不代表结论语义已核验），抽取的方法包括：{methods}。"
+        f"这些论文全部共同列出的数据集：{'、'.join(datasets[:6]) if datasets else '未识别到共同项'}。"
+        f"{comparison_summary(rows)}"
         f"另有 {len(rows) - len(usable)} 篇因证据等级不足未进入结论。"
     )

@@ -12,7 +12,9 @@ harder to defend in a 3-minute demo.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import re
+from pathlib import Path
 
 from pypdf import PdfReader
 
@@ -122,6 +124,15 @@ async def parse_sections(paper: Paper, *, mock: bool = False) -> dict:
             retryable=False,
         ) from exc
     sections = split_sections(pages)
+
+    if not mock and paper.pdf_path and Path(paper.pdf_path).is_file():
+        def digest():
+            with Path(paper.pdf_path).open("rb") as pdf:
+                return hashlib.file_digest(pdf, "sha256").hexdigest()
+        try:
+            paper.document_sha256 = await asyncio.to_thread(digest)
+        except OSError as exc:
+            raise ToolError("parse_sections", f"PDF 版本记录失败：{exc}", retryable=False) from exc
 
     if not mock:
         out = config.TEXT_DIR / f"{paper_cache_name(paper.paper_id)}.txt"
