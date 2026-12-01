@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import difflib
 import re
+import math
 
 from schema import Evidence, EvidenceLevel, Paper, PaperStatus
 
@@ -35,39 +36,55 @@ def normalize(text: str) -> str:
     return text.strip().lower()
 
 
-def _best_match(haystack: str, needle: str) -> tuple[float, int, bool]:
-    """Return (coverage, offset, exact).
-
-    Coverage is matched characters / len(quote), not difflib's symmetric ratio:
-    the quote is the thing we are checking, and a quote embedded in a longer
-    sentence must not be punished for the sentence's extra words.
-
-    ``exact`` is what separates A from B. A quote whose every character is present
-    can still be inexact — "fusion weight" inside "fusion weights" covers 100% of
-    the quote, yet it is not verbatim. Only a plain substring hit earns level A.
-    """
+def _span_match(haystack: str, needle: str) -> tuple[float, int, int, bool]:
+    """Match a single bounded span; distant fragments can never earn grade B."""
     if not needle:
-        return 0.0, -1, False
+        return 0.0, -1, -1, False
     idx = haystack.find(needle)
     if idx != -1:
-        return 1.0, idx, True
-    if len(haystack) < len(needle):
-        return 0.0, -1, False
-    sm = difflib.SequenceMatcher(None, haystack, needle, autojunk=False)
-    blocks = sm.get_matching_blocks()
-    matched = sum(b.size for b in blocks)
-    if matched == 0:
-        return 0.0, -1, False
-    coverage = min(1.0, matched / len(needle))
-    first = blocks[0]
-    start = max(0, first.a - first.b)
-    return coverage, start, False
+        return 1.0, idx, idx + len(needle), True
+    n = len(needle)
+    slack = max(2, min(30, math.ceil(n * .05)))
+    seeds = sorted(difflib.SequenceMatcher(None, needle, haystack, autojunk=False).get_matching_blocks(),
+                   key=lambda block: block.size, reverse=True)[:8]
+    starts = {max(0, block.b - block.a - slack) for block in seeds if block.size >= min(8, n)}
+    best = (0.0, -1, -1, False)
+    for start in starts:
+        window = haystack[start:start + n + 3 * slack]
+        blocks = [b for b in difflib.SequenceMatcher(None, needle, window, autojunk=False).get_matching_blocks() if b.size]
+        if not blocks:
+            continue
+        lo, hi = blocks[0].b, blocks[-1].b + blocks[-1].size
+        span = window[lo:hi]
+        if abs(len(span) - n) > slack:
+            continue
+        if any(max(b.b - (a.b + a.size), b.a - (a.a + a.size)) > max(2, min(8, math.ceil(n * .02)))
+               for a, b in zip(blocks, blocks[1:])):
+            continue
+        # Fuzzy matching must not silently change numbers or negate the statement.
+        number = r"(?<!\w)[+-]?\d+(?:\.\d+)?(?:%|[eE][+-]?\d+)?"
+        polarity = r"\b(?:not|no|never|without|cannot|can't|increase|decrease|higher|lower)\b|不|未|无"
+        if re.findall(number, needle) != re.findall(number, span) or re.findall(polarity, needle) != re.findall(polarity, span):
+            continue
+        matched = sum(b.size for b in blocks)
+        ratio = matched / max(n, len(span))
+        if ratio > best[0]:
+            best = (ratio, start + lo, start + hi, False)
+    return best
+
+
+def _best_match(haystack: str, needle: str) -> tuple[float, int, bool]:
+    ratio, start, _, exact = _span_match(haystack, needle)
+    return ratio, start, exact
 
 
 def verify_citation(claim_evidence: Evidence, paper: Paper, pages: list[str] | None) -> Evidence:
     ev = claim_evidence.model_copy(deep=True)
     ev.level = EvidenceLevel.C
     ev.match_ratio = 0.0
+    ev.page = ev.char_start = ev.char_end = None
+    ev.matched_text = ""
+    ev.matching_version = 2
 
     if paper.status != PaperStatus.FETCHED or not pages:
         ev.note = "未取到全文，仅能依据摘要 —— 不进入最终结论"
@@ -79,28 +96,33 @@ def verify_citation(claim_evidence: Evidence, paper: Paper, pages: list[str] | N
         return ev
 
     needle = normalize(ev.quote)
-    best_ratio, best_page, best_offset, best_exact = 0.0, None, None, False
+    best_ratio, best_page, best_offset, best_end, best_exact = 0.0, None, None, None, False
 
     for page_no, page_text in enumerate(pages, start=1):
         hay = normalize(page_text)
-        ratio, offset, exact = _best_match(hay, needle)
+        ratio, offset, end, exact = _span_match(hay, needle)
         if exact or ratio > best_ratio:
-            best_ratio, best_page, best_offset, best_exact = ratio, page_no, offset, exact
+            best_ratio, best_page, best_offset, best_end, best_exact = ratio, page_no, offset, end, exact
+            ev.matched_text = hay[offset:end] if offset >= 0 else ""
+        if exact:
+            break
 
     ev.match_ratio = round(best_ratio, 4)
     ev.page = best_page
     if best_exact:
         ev.level = EvidenceLevel.A
         ev.char_start = best_offset
-        ev.char_end = best_offset + len(needle) if best_offset is not None else None
+        ev.char_end = best_end
         ev.note = f"全文第 {best_page} 页逐字命中"
     elif best_ratio >= FUZZY_THRESHOLD:
         ev.level = EvidenceLevel.B
         ev.char_start = best_offset
-        ev.char_end = best_offset + len(needle) if best_offset is not None else None
-        ev.note = f"第 {best_page} 页近似命中（覆盖度 {best_ratio:.3f}），需人工复核"
+        ev.char_end = best_end
+        ev.note = f"第 {best_page} 页连续片段近似命中（相似度 {best_ratio:.3f}），需人工复核"
     else:
         ev.level = EvidenceLevel.C if ev.quote else EvidenceLevel.D
+        ev.page = None
+        ev.matched_text = ""
         ev.note = f"全文未定位到该引句（最高覆盖度 {best_ratio:.2f}）"
     return ev
 

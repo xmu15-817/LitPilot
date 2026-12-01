@@ -64,6 +64,7 @@ class CellEvidence(BaseModel):
     match_ratio: float = 0.0
     note: str = "尚未核验"
     document_sha256: str = ""
+    matched_text: str = ""
 
 
 class Metric(BaseModel):
@@ -124,6 +125,8 @@ class Evidence(BaseModel):
     char_end: int | None = None
     match_ratio: float = 0.0
     note: str = ""
+    matched_text: str = ""
+    matching_version: int = 0
 
 
 class Claim(BaseModel):
@@ -260,6 +263,9 @@ class RunResult(BaseModel):
     comparisons: list[ComparisonCheck] = Field(default_factory=list)
     search_screening: dict = Field(default_factory=dict)
     review_mode: Literal["overview", "empirical"] = "overview"
+    research_brief: dict = Field(default_factory=dict)
+    include_foundations: bool = False
+    evaluation: dict = Field(default_factory=dict)
 
 
 class TraceEvent(BaseModel):

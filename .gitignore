@@ -19,3 +19,8 @@ docs/
 # 服务端日志与诊断包（本地排障用，不进仓库）
 logs/
 data/diagnostics/
+# 人工批注、学生修订稿和盲评原文材料仅保存在本机
+data/reviews/
+data/annotations/
+**/variant-key.private.json
+**/blinded-packets.json

@@ -95,6 +95,7 @@ test('result rendering routes survey rows to the background table with their own
   context.document = { querySelectorAll: () => [] };
   context.renderStageTimings = () => {};
   context.showAsk = () => {};
+  context.loadStudyGuide = () => {};
   vm.runInContext(resultCode, context);
   context.renderResults({ run_id: 'test', papers: [], table: [
     { paper_id: 's', title: 'Survey paper', paper_type: 'survey', review_scope: 'Scope marker', taxonomy: 'Taxonomy marker', key_findings: 'Finding marker', metrics: [], worst_level: 'D' },

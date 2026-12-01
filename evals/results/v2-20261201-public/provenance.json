@@ -1,0 +1,22 @@
+{
+  "generated_at": "2026-12-01T06:19:45.419704+00:00",
+  "git_commit": "a26e5051ea0995617010e62a9856fc391b103ed9",
+  "working_tree_dirty": true,
+  "source_sha256": "f71ec436a3c19df184249179a379ba3973a4f3e6ab2612a3f98577c52f66f91d",
+  "model": "deepseek-chat",
+  "backup_model": "deepseek-chat",
+  "paper_limit": 5,
+  "recent_years": 5,
+  "extract_char_budget": 14000,
+  "timeouts": {
+    "search": 20.0,
+    "model": 90.0,
+    "download": 25.0,
+    "parse": 90.0
+  },
+  "metric_definition_version": 2,
+  "mock": false,
+  "controls": true,
+  "cache_condition": "真实网络与已有评测缓存混合，缓存命中逐轮记录，不宣称冷启动性能",
+  "human_validation": "未完成独立人工标注，指标不表示语义正确率"
+}

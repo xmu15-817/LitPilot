@@ -1,156 +1,99 @@
-# -*- coding: utf-8 -*-
-"""跑评测集，产出可写进技术报告的数字 —— 跑的是真正的产品链路。
-
-    python tools/run_eval.py --limit 6          # 前 6 条，先看链路通不通
-    python tools/run_eval.py --limit 20         # 全量
-    python tools/run_eval.py --mock --limit 3   # 离线冒烟：不联网、不调模型
-
-为什么重写：旧版 import 的是 agent.core（本地旧引擎），它按正则抽字段、用
-source_level=="fulltext" 当"引用可核对"，两个指标因此恒等，评出来的 100% 说明不了
-任何事。这里直接调用 executor.execute，指标全部来自 A/B/C/D 逐条核对的结果：
-
-    ccr              A/B 级结论 / 全部结论
-    papers_with_claims / papers_total   有多少篇真的产出了结论（分母不缩水）
-    field_completeness  method+dataset+metrics 齐全的篇数 / 候选篇数
-"""
+"""Versioned evaluation with paired no-Critic and ordinary one-prompt controls."""
 import argparse
 import asyncio
 import json
-import os
-import sys
-import uuid
-from datetime import datetime
 from pathlib import Path
+import sys
+import time
+import uuid
 
 BASE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE))
 sys.path.append(str(BASE / ".packages"))
 
-import executor  # noqa: E402
-from schema import EvidenceLevel  # noqa: E402
+import config
+import executor
+import evaluation
+from schema import RunResult
+from tools.eval_baselines import single_prompt
+from trace import Trace
 
-TASKS = json.loads((BASE / "evals" / "tasks.json").read_text(encoding="utf-8"))["tasks"]
-OUT = BASE / "evals" / "results"
-OUT.mkdir(exist_ok=True)
-
-
-def _row(task: dict, result, error: str) -> dict:
-    m = result.metrics if result else None
-    papers = m.papers_total if m else 0
-    fulltext = sum(1 for p in result.papers if p.status.value == "fetched") if result else 0
-    ds_ok = mt_ok = 0
-    if result:
-        for f in result.fields:
-            ds_ok += bool(f.dataset and f.dataset not in ("未抽取到", "未报告"))
-            mt_ok += bool(f.metrics)
-    weak = sum(
-        1 for c in (result.claims if result else [])
-        if c.level not in (EvidenceLevel.A, EvidenceLevel.B)
-    )
-    return {
-        "id": task["id"], "topic": task["topic"], "level": task.get("level"),
-        "papers": papers,
-        "fulltext": fulltext,
-        "fulltext_rate": round(fulltext / papers, 3) if papers else 0.0,
-        "claims": m.claims_total if m else 0,
-        "claims_verified": m.claims_verified if m else 0,
-        "papers_with_claims": m.papers_with_claims if m else 0,
-        "cite_rate": m.ccr if m else 0.0,
-        "dataset_rate": round(ds_ok / papers, 3) if papers else 0.0,
-        "metric_rate": round(mt_ok / papers, 3) if papers else 0.0,
-        "field_completeness": m.field_completeness if m else 0.0,
-        "weak_claims": weak,
-        "retries": m.extract_retries if m else 0,
-        "failures": m.failures if m else 0,
-        "seconds": m.duration_s if m else 0.0,
-        "paused_s": m.paused_s if m else 0.0,
-        "llm_calls": m.llm_calls if m else 0,
-        "cost_usd": m.cost_usd if m else 0.0,
-        "ok": bool(papers) and not error,
-        "error": error,
-    }
+TASKS = json.loads((BASE / "evals/tasks.json").read_text(encoding="utf-8"))["tasks"]
+_row = evaluation.score
 
 
-async def run_one(task: dict, mock: bool) -> dict:
-    run_id = f"eval-{task['id']}-{uuid.uuid4().hex[:6]}"
-    error = ""
-    result = None
+async def run_one(task, mock=False, *, controls=False, timeout=900, output=None):
+    run_id = f"eval-v2-{task['id']}-{uuid.uuid4().hex[:6]}"
+    started = time.perf_counter()
+    result, error = None, ""
+    tr = Trace(run_id)
+    async def no_pause(_):
+        return None
+    tr.pause = no_pause
     try:
-        result = await executor.execute(
-            run_id, task["topic"], mock=mock, inject_fault=False
-        )
-    except Exception as exc:  # 一条失败不影响整体统计
-        error = f"{type(exc).__name__}: {exc}"
-    if not error and not (result and result.papers):
-        error = "没有检索到论文（原因见 trace 的 search 事件）"
-    return _row(task, result, error)
+        result = await asyncio.wait_for(executor.execute(run_id, task["topic"], mock=mock, inject_fault=False,
+                                                        trace=tr, capture_evaluation=controls), timeout=timeout)
+    except Exception as exc:
+        error = type(exc).__name__
+    finally:
+        tr.close()
+        executor.drop_hold(run_id)
+    full = evaluation.score(task, result, error)
+    full["seconds"] = round(time.perf_counter() - started, 3)
+    full["run_id"] = run_id
+    row = {"full": full}
+    if result and controls:
+        before = result.evaluation.get("no_critic")
+        if before:
+            row["no_critic"] = evaluation.score(task, RunResult.model_validate(before))
+            row["no_critic"]["control_note"] = "同一批论文、同一次首轮抽取，在执行 Critic 前保存的配对快照"
+        if not mock and result.papers:
+            try:
+                baseline = await asyncio.wait_for(single_prompt(result), timeout=min(300, timeout))
+                row["single_prompt"] = evaluation.score(task, baseline)
+                (config.RUNS_DIR / f"{baseline.run_id}.json").write_text(baseline.model_dump_json(indent=2), encoding="utf-8")
+            except Exception as exc:
+                row["single_prompt"] = evaluation.score(task, None, type(exc).__name__)
+    if output:
+        (output / f"{task['id']}.json").write_text(json.dumps(row, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(json.dumps({"task": task["id"], "usable": full["usable_result"], "papers": full["papers"],
+                      "claims": full["claims"], "located": full["claims_verified"], "seconds": full["seconds"], "error": error}), flush=True)
+    return row
 
 
-async def main() -> None:
+async def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--limit", type=int, default=5)
-    ap.add_argument("--mock", action="store_true", help="离线语料，不联网不调模型")
-    ap.add_argument("--offline", action="store_true", help="只用已缓存的检索结果")
+    ap.add_argument("--mock", action="store_true")
+    ap.add_argument("--controls", action="store_true")
+    ap.add_argument("--concurrency", type=int, default=2)
+    ap.add_argument("--timeout", type=int, default=900)
+    ap.add_argument("--output", type=Path)
     args = ap.parse_args()
-    if args.offline:
-        os.environ["LITPILOT_OFFLINE"] = "1"
-
-    picked = TASKS[: args.limit]
-    results = []
-    for i, task in enumerate(picked, 1):
-        print(f"[{i}/{len(picked)}] {task['id']} {task['topic']}", flush=True)
-        row = await run_one(task, args.mock)
-        results.append(row)
-        print(
-            f"    论文 {row['papers']} | 全文 {row['fulltext']} | "
-            f"CCR {row['cite_rate']:.0%}（{row['claims_verified']}/{row['claims']}，"
-            f"覆盖 {row['papers_with_claims']}/{row['papers']}） | "
-            f"字段 {row['field_completeness']:.0%} | {row['seconds']}s | "
-            f"{'OK' if row['ok'] else row['error']}",
-            flush=True,
-        )
-
-    ok = [r for r in results if r["ok"]]
-
-    def avg(key: str) -> float:
-        return round(sum(r[key] for r in ok) / len(ok), 3) if ok else 0.0
-
-    total_claims = sum(r["claims"] for r in ok)
-    total_verified = sum(r["claims_verified"] for r in ok)
-    stats = {
-        "generatedAt": datetime.now().isoformat(timespec="seconds"),
-        "engine": "executor.execute (A/B/C/D claim-level)",
-        "mock": bool(args.mock),
-        "tasks": len(results),
-        "completed": len(ok),
-        "completionRate": round(len(ok) / len(results), 3) if results else 0,
-        "avgCcr": avg("cite_rate"),
-        "microCcr": round(total_verified / total_claims, 3) if total_claims else 0.0,
-        "avgFieldCompleteness": avg("field_completeness"),
-        "avgFulltextRate": avg("fulltext_rate"),
-        "avgDatasetRate": avg("dataset_rate"),
-        "avgMetricRate": avg("metric_rate"),
-        "avgSeconds": round(sum(r["seconds"] for r in ok) / len(ok), 1) if ok else 0,
-        "totalCostUsd": round(sum(r["cost_usd"] for r in ok), 4),
-        "totalClaims": total_claims,
-        "totalVerified": total_verified,
-    }
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    (OUT / f"results-{stamp}.json").write_text(
-        json.dumps({"stats": stats, "rows": results}, ensure_ascii=False, indent=2), encoding="utf-8")
-    (OUT / f"summary-{stamp}.md").write_text(
-        "| 任务 | 主题 | 论文 | 全文 | CCR | 覆盖(有结论/候选) | 字段完整率 | 耗时(s) |\n"
-        "|---|---|---|---|---|---|---|---|\n"
-        + "\n".join(
-            f"| {r['id']} | {r['topic'][:26]} | {r['papers']} | {r['fulltext']} | "
-            f"{r['cite_rate']:.0%} | {r['papers_with_claims']}/{r['papers']} | "
-            f"{r['field_completeness']:.0%} | {r['seconds']} |"
-            for r in results
-        )
-        + "\n\n" + json.dumps(stats, ensure_ascii=False, indent=2),
-        encoding="utf-8")
-    print("\n=== 汇总 ===")
-    print(json.dumps(stats, ensure_ascii=False, indent=2))
+    output = args.output or BASE / "evals/results" / ("v2-" + time.strftime("%Y%m%d-%H%M%S"))
+    output.mkdir(parents=True, exist_ok=True)
+    meta = {**evaluation.provenance(), "mock": args.mock, "controls": args.controls,
+            "cache_condition": "真实网络与已有评测缓存混合，缓存命中逐轮记录，不宣称冷启动性能",
+            "human_validation": "未完成独立人工标注，指标不表示语义正确率"}
+    (output / "provenance.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    sem = asyncio.Semaphore(max(1, min(3, args.concurrency)))
+    async def work(task):
+        async with sem:
+            return await run_one(task, args.mock, controls=args.controls, timeout=args.timeout, output=output)
+    rows = await asyncio.gather(*(work(task) for task in TASKS[:args.limit]))
+    variants = {name: evaluation.aggregate([row.get(name, evaluation.score(TASKS[i], None, "control unavailable"))
+                                          for i, row in enumerate(rows)])
+                for name in ("full", "no_critic", "single_prompt") if name == "full" or args.controls}
+    (output / "results.json").write_text(json.dumps({"provenance": meta, "variants": variants, "rows": rows}, ensure_ascii=False, indent=2), encoding="utf-8")
+    lines = ["# 最新版本配对评测", "", "人工正确率尚未标注；下列数字仅衡量产出和原文定位。", "",
+             "| 流程 | 任务数 | 流程完成率 | 可用结果率 | 引句定位率 | 平均秒 | P95秒 |", "|---|---:|---:|---:|---:|---:|---:|"]
+    for name, stats in variants.items():
+        lines.append(f"| {name} | {stats['tasks']} | {stats['pipeline_completion_rate']:.1%} | {stats['usable_result_rate']:.1%} | {stats['microCcr']:.1%} | {stats['avgSeconds']} | {stats['p95Seconds']} |")
+    lines += ["", "no_critic 使用同一次首轮结果快照；single_prompt 使用相同论文与同样的首轮文本预算，不进行定向补抽或 Critic。",
+              "输出条数与任务耗时不同，不能仅以定位率判断流程优劣。失败任务保留在分母；全为背景材料时实验字段指标不适用。",
+              "源码、模型、超时、缓存条件见 provenance.json；逐任务结果及失败原因见 results.json。"]
+    (output / "report.md").write_text("\n".join(lines), encoding="utf-8")
+    print(json.dumps(variants), flush=True)
 
 
 if __name__ == "__main__":

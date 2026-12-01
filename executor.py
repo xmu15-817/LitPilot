@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+import copy
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -61,6 +62,9 @@ class State:
     uploads: set[str] = field(default_factory=set)
     # 暂停闸门：set=正常跑，clear=用户点了「暂停任务」，执行流会在下一个检查点停住
     hold: asyncio.Event | None = None
+    research_brief: dict = field(default_factory=dict)
+    include_foundations: bool = False
+    evaluation: dict = field(default_factory=dict)
 
     def all_claims(self) -> list[Claim]:
         return [c for cs in self.claims.values() for c in cs]
@@ -359,10 +363,8 @@ async def _critic(st: State, tr: Trace) -> None:
     suspects = []
     for i, paper in enumerate(st.papers):
         claims = st.claims.get(paper.paper_id, [])
-        if not claims:
-            continue
         weak = [c for c in claims if c.level not in (EvidenceLevel.A, EvidenceLevel.B)]
-        if weak:
+        if weak or not claims:
             suspects.append((paper, weak, i))
 
     if not suspects:
@@ -374,6 +376,7 @@ async def _critic(st: State, tr: Trace) -> None:
     for paper, weak, idx in suspects:
         tag = _short(paper.title)
         before = _level_counts(st.claims.get(paper.paper_id, []))
+        original = copy.deepcopy(st.claims.get(paper.paper_id, []))
         before_weak = len(weak)
         needs_text = paper.status != PaperStatus.FETCHED
 
@@ -400,7 +403,7 @@ async def _critic(st: State, tr: Trace) -> None:
             await _parse_and_extract(st, tr, paper, idx, retry=True)
         else:
             tr.emit(
-                "critic", f"复核《{tag}》：{before_weak} 条结论的引句未能在全文中定位",
+                "critic", f"复核《{tag}》：" + (f"{before_weak} 条结论的引句未能在全文中定位" if original else "首轮没有产出结论，重试抽取"),
                 status="warn",
                 detail={"paper_id": paper.paper_id, "weak_claims": before_weak,
                         "reason": "全文已在本地，问题在引句而不是下载"},
@@ -417,22 +420,25 @@ async def _critic(st: State, tr: Trace) -> None:
 
         after = _level_counts(st.claims.get(paper.paper_id, []))
         after_weak = after["C"] + after["D"]
-        if after_weak < before_weak:
+        before_ok, after_ok = before["A"] + before["B"], after["A"] + after["B"]
+        removed = len({normalize(c.text) for c in original} - {normalize(c.text) for c in st.claims.get(paper.paper_id, [])})
+        audit = {"paper_id": paper.paper_id, "before": before, "after": after,
+                 "before_weak": before_weak, "after_weak": after_weak, "removed_claims": removed, "located_gain": after_ok - before_ok}
+        st.evaluation.setdefault("critic_actions", []).append(audit)
+        if after_ok > before_ok:
             tr.emit(
                 "critic",
-                f"复核通过《{tag}》：证据不足的结论 {before_weak} 条 → {after_weak} 条",
+                f"复核获得新定位《{tag}》：可定位结论 {before_ok} 条 → {after_ok} 条",
                 status="ok",
-                detail={"paper_id": paper.paper_id, "before": before, "after": after,
-                        "before_weak": before_weak, "after_weak": after_weak},
-                decision="该篇结论重新进入比较表",
+                detail=audit,
+                decision=f"新增定位与内容变化分别记录；删除或改写 {removed} 条不计作原结论核验成功",
             )
         else:
             tr.emit(
-                "critic", f"复核未通过《{tag}》：重试后仍无法定位出处（{after_weak} 条）",
+                "critic", f"复核未新增定位《{tag}》：仍有 {after_weak} 条待核验，删除或改写 {removed} 条",
                 status="error",
-                detail={"paper_id": paper.paper_id, "before": before, "after": after,
-                        "before_weak": before_weak, "after_weak": after_weak},
-                decision="标为 C 级，不进入最终结论（失败保留在表内可见）",
+                detail=audit,
+                decision="输出减少不能算核验成功；保留逐条证据等级与失败记录",
             )
         await tr.pause(0.2)
 
@@ -493,6 +499,7 @@ def _result(run_id: str, st: State, plan: dict, metrics: Metrics, started: str,
         comparisons=compare_metrics(st.rows),
         timings=list(perf.current().records) if perf.current() else [],
         review_mode=st.review_mode,
+        research_brief=st.research_brief, include_foundations=st.include_foundations, evaluation=st.evaluation,
         search_screening=next((r for r in reversed(perf.current().records) if r["stage"] == "screening"), {}) if perf.current() else {},
     )
 
@@ -520,6 +527,10 @@ async def _execute(
     limit: int | None = None,
     confirm_queries: bool = False,
     review_mode: str = "overview",
+    research_brief: dict | None = None,
+    include_foundations: bool = False,
+    capture_evaluation: bool = False,
+    enable_critic: bool = True,
 ) -> RunResult:
     started = datetime.now().astimezone().isoformat(timespec="seconds")
     t0 = time.perf_counter()
@@ -542,13 +553,17 @@ async def _execute(
     else:
         cap = max(1, limit)
     st = State(topic=topic, mock=mock, inject_fault=inject_fault, hold=hold_for(run_id), review_mode=review_mode,
-               uploads={p.paper_id for p in uploads})
+               uploads={p.paper_id for p in uploads}, research_brief=research_brief or {}, include_foundations=include_foundations)
 
     tr.emit("planner", f"开始：「{_short(topic, 40)}」", status="info",
             detail={"mode": "mock（离线演示语料）" if mock else "live（arXiv + DeepSeek）",
                     "llm": "ready" if config.llm_ready() else "missing key",
                     "inject_fault": "第 3 篇模拟下载超时（演示用，非真实网络故障）" if inject_fault else None})
-    plan = await planner.make_plan(topic, mock=mock)
+    brief_text = "；".join(f"{key}：{value}" for key, value in st.research_brief.items() if value)
+    plan = await planner.make_plan(topic + (f"；研究问题资料：{brief_text}" if brief_text else ""), mock=mock)
+    plan["research_brief"] = st.research_brief
+    if include_foundations:
+        plan["scope"] = f"较早基础文献候选与近 {config.RECENT_YEARS} 年进展，经典地位须人工确认"
     # query_source 一定要露在标题里：拆题从模型降级到规则时，用户看到的检索词
     # 会明显变差（中文原句直接当检索式），这件事必须可见，不能只埋在 detail 里。
     # 步数直接从 plan 里数，不写死：以后加/减一步，trace 和界面不会各说各话。
@@ -639,7 +654,7 @@ async def _execute(
             await _hold_point(st, tr)
             # 检索这一侧仍给 50 的上限：外部源一次最多也就回这么多，再要也没有
             papers, source = await search_papers(plan["queries"], mock=mock, limit=cap or 50,
-                                                  topic=topic, mode=review_mode)
+                                                  topic=topic, mode=review_mode, include_foundations=include_foundations)
         except ToolError as exc:
             st.failures += 1
             tr.emit("search", f"检索失败：{errors.explain(exc.reason)}", tool="search_papers", status="error",
@@ -666,7 +681,8 @@ async def _execute(
             head = f"使用你勾选的 {len(st.papers)} 篇论文（{source}）"
             decision = "跳过主题检索，直接精读勾选的论文"
     else:
-        head = f"检索到 {len(st.papers)} 篇候选（{source}，近 {config.RECENT_YEARS} 年）"
+        window = "基础候选与近年进展" if include_foundations else f"近 {config.RECENT_YEARS} 年"
+        head = f"检索到 {len(st.papers)} 篇候选（{source}，{window}）"
         decision = f"取前 {len(st.papers)} 篇进入抽取流程"
     tr.emit(
         "search", head,
@@ -700,7 +716,12 @@ async def _execute(
     )
     await tr.pause(0.25)
 
-    await _critic(st, tr)
+    if capture_evaluation:
+        first = _result(run_id, st, plan, _metrics(st, time.perf_counter() - t0, tr, usage_bucket), started)
+        first.evaluation = {}
+        st.evaluation["no_critic"] = first.model_dump(mode="json")
+    if enable_critic:
+        await _critic(st, tr)
     _build(st, tr, final=True)
 
     # 聚类：5 篇论文往往在谈三四件不同的事。分组只是阅读导航，不参与结论与指标——

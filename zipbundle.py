@@ -55,6 +55,8 @@ INCLUDE_FILES = [
 # 按相对路径排除：发布脚本、以及必须配合 evals/ 才能跑的评测脚本。
 EXCLUDE_FILES = {
     "tools/run_eval.py", "tools/run_find_eval.py",
+    "tools/prepare_annotations.py", "tools/run_evidence_eval.py",
+    "tools/finalize_eval.py",
     "scripts/publish_github.py", "scripts/hf_space_export.py",
     "scripts/push_github.cmd", "scripts/push_space.cmd", "scripts/push_space.ps1",
     "scripts/probe_judgement.py",

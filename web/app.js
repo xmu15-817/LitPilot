@@ -123,7 +123,7 @@ function sessionTitle(module, payload) {
 
 function createSession(module) {
   const s = { id: newId(), module, at: Date.now(), title: "新会话", view: "steps" };
-  if (module === "review") { s.topic = ""; s.runs = []; s.uploads = []; s.reviewMode = "overview"; }
+  if (module === "review") { s.topic = ""; s.runs = []; s.uploads = []; }
   if (module === "find") { s.query = ""; s.items = []; s.rerank = ""; s.notes = []; }
   if (module === "verify") { s.arxiv = ""; s.text = ""; s.report = null; }
   if (module === "chat") {
@@ -409,6 +409,7 @@ function applySession() {
   // 「找论文」只要输入框、篇数、上传；下载超时/确认检索词/运行提示都属于写综述
   const finding = module === "find";
   $("reviewOpts").hidden = finding;
+  $("researchGuide").hidden = module !== "review";
   $("findOpts").hidden = !finding;
   $("similarBtn").hidden = !finding;
   if ($("seedHint")) {
@@ -438,7 +439,9 @@ function applySession() {
     $("hintBtn").textContent = MODE_UI.review.button;
     $("topic").placeholder = MODE_UI.review.placeholder;
     $("topic").value = s ? s.topic || "" : "";
-    $("reviewMode").value = s?.reviewMode === "empirical" ? "empirical" : "overview";
+    const brief = s?.researchBrief || {};
+    for (const [key, id] of Object.entries({ object: "briefObject", task: "briefTask", boundaries: "briefBoundaries", question: "briefQuestion" })) $(id).value = brief[key] || "";
+    $("includeFoundations").checked = !!s?.includeFoundations;
     renderUploads();
     openReviewSession();
   } else if (module === "find") {
@@ -962,9 +965,19 @@ async function boot() {
     if (file) await findSimilar(file);
   };
   const savedLimit = localStorage.getItem("litpilot.limit");
-  $("reviewMode").onchange = () => {
-    const s = activeSession();
-    if (s && state.module === "review") { s.reviewMode = $("reviewMode").value; saveSessions(); }
+  const saveBrief = () => {
+    const session = activeSession();
+    if (session && state.module === "review") {
+      session.researchBrief = readResearchBrief();
+      session.includeFoundations = $("includeFoundations").checked;
+      saveSessions();
+    }
+  };
+  for (const id of ["briefObject", "briefTask", "briefBoundaries", "briefQuestion", "includeFoundations"]) $(id).onchange = saveBrief;
+  $("composeBrief").onclick = () => {
+    const brief = readResearchBrief();
+    const topic = [brief.object, brief.task].filter(Boolean).join("：") || brief.question;
+    if (topic) { $("topic").value = topic; saveBrief(); activeSession().topic = topic; saveSessions(); }
   };
   if (savedLimit) $("limitSel").value = savedLimit;
   $("limitSel").onchange = () => {
@@ -1633,7 +1646,8 @@ async function startRun(topic, seeds) {
         topic,
         mock: $("mockToggle").checked,
         inject_fault: $("faultToggle").checked,
-        review_mode: $("reviewMode").value,
+        research_brief: readResearchBrief(),
+        include_foundations: $("includeFoundations").checked,
         seed: seeds && seeds.length ? seeds : undefined,
         // 用户上传的论文：和检索结果一起进入分析，表格里会标「用户上传」
         uploads: (activeSession()?.uploads || []).map((u) => u.paper),
@@ -1869,6 +1883,8 @@ function resetStage() {
   renderStepGroups();
   $("traceEmpty").hidden = false;
   $("tbody").innerHTML = "";
+  learningSequence += 1;
+  $("studyGuide").hidden = true;
   $("backgroundBody").innerHTML = "";
   $("backgroundPanel").hidden = true;
   $("searchScreening").hidden = true;
@@ -2054,6 +2070,7 @@ function claimHtml(c) {
   return `<div class="claim lv-${lv}">
     <div class="ct">${esc(c.text || "")}</div>
     ${c.quote ? `<blockquote>${esc(c.quote)}</blockquote>` : ""}
+      ${c.matched_text ? `<p class="hint">实际定位的连续片段（格式已归一化）：</p><blockquote>${esc(c.matched_text)}</blockquote>` : ""}
     <div class="meta">${meta}</div>
   </div>`;
 }
@@ -2216,6 +2233,7 @@ function cellEvidenceHtml(value, evidence, pdfUrl, extra = "") {
   return `<details class="cell-proof"><summary>${esc(value || "未抽取到")} <span class="cell-state">${esc(status)}</span></summary>
     <div class="cell-source"><p>${esc(ev.note || "本轮尚无该单元格的独立核验记录；不等于论文未报告。")}</p>
     ${ev.quote ? `<blockquote>${esc(ev.quote)}</blockquote>` : '<p class="muted">未保存该单元格的原文引句。</p>'}
+    ${ev.matched_text ? `<p class="hint">实际定位的连续片段：</p><blockquote>${esc(ev.matched_text)}</blockquote>` : ""}
     <p>${page ? `PDF 第 ${page} 页` : "页码未定位"}${ev.section ? ` · 章节提示：${esc(ev.section)}` : ""}${ev.table ? ` · 表号提示（未核验）：${esc(ev.table)}` : ""}</p>
     ${ev.document_sha256 ? `<p class="muted">PDF SHA-256：${esc(ev.document_sha256)}</p>` : ""}
     ${link}${extra}</div></details>`;
@@ -2330,7 +2348,7 @@ function renderResults(data) {
   $("backgroundBody").innerHTML = background.map(renderRow).join("");
   $("backgroundPanel").hidden = !background.length;
   $("backgroundCount").textContent = `${background.length} 篇`;
-  $("experimentHint").textContent = experiments.length ? `实验 / 数据集 / 类型待确认材料 ${experiments.length} 篇；数值归属与评测条件须逐项核对。` : "本轮没有可列入实验表的材料；可选择「准备实验」并扩大检索。";
+  $("experimentHint").textContent = experiments.length ? `实验 / 数据集 / 类型待确认材料 ${experiments.length} 篇；数值归属与评测条件须逐项核对。` : "本轮没有可列入实验表的材料；可细化研究问题或扩大检索。";
   $("table").hidden = !experiments.length;
   renderScreening(data.search_screening || {}, rows);
   $("rowCounter").textContent = `${rows.length} 篇 · ${rows.filter((r) => r.used_in_conclusion).length} 篇引句可定位`;
@@ -2400,6 +2418,7 @@ function renderResults(data) {
 
   // 这一轮的追问框（只针对这份结果）
   showAsk(data.run_id);
+  loadStudyGuide(data);
 }
 
 function fillList(id, items) {
@@ -2421,7 +2440,7 @@ function toggleRowDetail(tr, claims) {
 function toClaimView(c) {
   const e = c.evidence || {};
   return { text: c.text, quote: e.quote || "", level: e.level || "D", page: e.page,
-    ratio: e.match_ratio, note: e.note || "", section: c.section || "" };
+    ratio: e.match_ratio, note: e.note || "", section: c.section || "", matched_text: e.matched_text || "" };
 }
 
 function renderFollowups() {
@@ -2961,6 +2980,39 @@ async function clearSettings() {
     switchSettingsTab("models");
   } catch (e) {
     settingsStatus(`清除失败：${e.message}`, true);
+  }
+}
+
+/* ---------- 学生阅读任务 ---------- */
+let learningSequence = 0;
+
+function readResearchBrief() {
+  return Object.fromEntries(Object.entries({ object: "briefObject", task: "briefTask", boundaries: "briefBoundaries", question: "briefQuestion" })
+    .map(([key, id]) => [key, $(id).value.trim()]));
+}
+
+function studyGuideHtml(guide) {
+  return `<p><strong>本轮研究问题：</strong>${esc(guide.research_question)}</p>
+    <ol>${guide.actions.filter((action) => !/导师复核区|已确认材料导出|项尚未确认/.test(action)).map((action) => `<li>${esc(action)}</li>`).join("")}</ol>
+    <details><summary>逐篇阅读任务（基础候选与近年进展）</summary>${guide.readings.map((paper) =>
+      `<p><strong>${esc(paper.title)}</strong> · ${esc(paper.role)}<br>${esc(paper.task)}</p>`).join("")}</details>
+    <details><summary>用已核对材料组织综述</summary><ol>${guide.outline.map((item) => `<li>${esc(item)}</li>`).join("")}</ol></details>
+    <p class="hint">${esc(guide.note)}</p>`;
+}
+
+async function loadStudyGuide(data) {
+  const sequence = ++learningSequence;
+  $("studyGuide").hidden = false;
+  $("studyGuideBody").textContent = "正在整理本轮阅读任务…";
+  try {
+    const response = await fetch(`/api/runs/${encodeURIComponent(data.run_id)}/study-guide`);
+    if (!response.ok) throw new Error("阅读任务读取失败");
+    const guide = await response.json();
+    if (sequence !== learningSequence) return;
+    $("studyGuideBody").innerHTML = studyGuideHtml(guide);
+  } catch (error) {
+    if (sequence !== learningSequence) return;
+    $("studyGuideBody").textContent = "阅读任务暂不可用，请刷新本轮结果。";
   }
 }
 

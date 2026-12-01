@@ -1,0 +1,80 @@
+{
+  "kind": "synthetic_reference_not_human_field_study",
+  "note": "预先指定的合成原文与位置标准答案，只检验定位鲁棒性；不代表真实论文语义准确率。",
+  "passed": 12,
+  "total": 12,
+  "cases": [
+    {
+      "id": "exact",
+      "expected": "A",
+      "actual": "A",
+      "pass": true
+    },
+    {
+      "id": "whitespace",
+      "expected": "A",
+      "actual": "A",
+      "pass": true
+    },
+    {
+      "id": "hyphenation",
+      "expected": "A",
+      "actual": "A",
+      "pass": true
+    },
+    {
+      "id": "late_page",
+      "expected": "A",
+      "actual": "A",
+      "pass": true
+    },
+    {
+      "id": "small_plural",
+      "expected": "B",
+      "actual": "B",
+      "pass": true
+    },
+    {
+      "id": "wrong_number",
+      "expected": "C",
+      "actual": "C",
+      "pass": true
+    },
+    {
+      "id": "dropped_negation",
+      "expected": "C",
+      "actual": "C",
+      "pass": true
+    },
+    {
+      "id": "wrong_direction",
+      "expected": "C",
+      "actual": "C",
+      "pass": true
+    },
+    {
+      "id": "different_page_fragments",
+      "expected": "C",
+      "actual": "C",
+      "pass": true
+    },
+    {
+      "id": "long_gap",
+      "expected": "C",
+      "actual": "C",
+      "pass": true
+    },
+    {
+      "id": "no_quote",
+      "expected": "D",
+      "actual": "D",
+      "pass": true
+    },
+    {
+      "id": "unrelated",
+      "expected": "C",
+      "actual": "C",
+      "pass": true
+    }
+  ]
+}

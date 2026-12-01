@@ -233,6 +233,7 @@ async def search_papers(
     mock: bool = False,
     topic: str = "",
     mode: str = "overview",
+    include_foundations: bool = False,
 ) -> tuple[list[Paper], str]:
     """Returns (papers, source) where source is arxiv | cache | mock."""
     # limit=None → 用配置的默认值；正整数 → 上限；0 → 不设上限（下游已按 50 兜底）
@@ -360,7 +361,7 @@ async def search_papers(
         raise ToolError("search_papers", "; ".join(errors) or "no results", retryable=True)
 
     min_year = date.today().year - config.RECENT_YEARS
-    fresh = [p for p in collected.values() if p.year is None or p.year >= min_year]
+    fresh = [p for p in collected.values() if include_foundations or p.year is None or p.year >= min_year]
     # No fallback to the unfiltered set: "近五年" is a promise the run makes in its
     # own trace, and quietly widening it to keep the table full breaks that promise.
     if not fresh:
@@ -408,7 +409,15 @@ async def search_papers(
     if mode == "empirical":
         priority = {"empirical": 0, "dataset": 0, "unknown": 1, "survey": 2, "theory": 2}
         ranked.sort(key=lambda p: priority[p.paper_type])
-    papers = ranked[:take]
+    if include_foundations:
+        older = [p for p in ranked if p.year and p.year < min_year]
+        recent = [p for p in ranked if not p.year or p.year >= min_year]
+        foundations = older[:min(2, max(1, take // 3))]
+        papers = recent[:take - len(foundations)] + foundations
+        for p in foundations:
+            p.relevance_note += "；较早的基础候选，是否具有经典地位须人工确认"
+    else:
+        papers = ranked[:take]
     if recorder:
         recorder.record("screening", 0, "ok", source="相关性筛选", **screening,
                         selected=len(papers), requested=take, source_errors=errors,

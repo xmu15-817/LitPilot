@@ -10,6 +10,7 @@ import json
 from typing import Iterable
 
 import config
+import reviewing
 from tools.cell_evidence import metric_summary
 from tools.comparisons import comparison_summary
 from schema import EvidenceLevel, RunResult
@@ -77,7 +78,7 @@ def _run_summary(run_id: str) -> str:
         data = RunResult.model_validate_json(path.read_text(encoding="utf-8"))
     except Exception:  # noqa: BLE001 - 坏文件不该让整次对话失败
         return f"- （{run_id} 的结果文件读不出来，跳过）"
-    lines = [f"- 主题：{data.topic}（{data.started_at}）"]
+    lines = [f"- 主题：{data.topic}（{data.started_at}）", reviewing.context_note(run_id)]
     lines.append("本轮材料不代表完整领域；" + comparison_summary(data.table))
     if data.table:
         lines.append("  对比表：")

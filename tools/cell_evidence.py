@@ -28,6 +28,7 @@ def locate(evidence: CellEvidence, paper: Paper, pages, *, required=()) -> CellE
     located = verify_citation(Evidence(evid_id="cell", paper_id=paper.paper_id, claim_id="cell",
                                       quote=cell.quote, level=EvidenceLevel.D), paper, pages)
     cell.level, cell.match_ratio, cell.note = located.level, located.match_ratio, located.note
+    cell.matched_text = located.matched_text
     if located.level != EvidenceLevel.A:
         cell.note += "；该单元格尚未完成逐字定位"
         return cell

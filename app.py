@@ -29,7 +29,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.responses import HTMLResponse, JSONResponse, Response
 
 import config
@@ -45,6 +45,8 @@ import sources
 import venues
 import uploads
 import verifier
+import reviewing
+import student_guide
 from executor import execute
 from schema import EvidenceLevel, Paper, RunResult
 from tools.base import TOOL_SPECS, ToolError
@@ -169,6 +171,13 @@ class SeedPaper(BaseModel):
     origin: str = ""
 
 
+class ResearchBrief(BaseModel):
+    object: str = Field(default="", max_length=200)
+    task: str = Field(default="", max_length=200)
+    boundaries: str = Field(default="", max_length=300)
+    question: str = Field(default="", max_length=300)
+
+
 class RunRequest(BaseModel):
     topic: str
     mock: bool | None = None
@@ -178,6 +187,25 @@ class RunRequest(BaseModel):
     limit: int | None = None
     confirm_queries: bool = False
     review_mode: Literal["overview", "empirical"] = "overview"
+    research_brief: ResearchBrief = Field(default_factory=ResearchBrief)
+    include_foundations: bool = False
+
+
+class ReviewRequest(BaseModel):
+    target_id: str = Field(max_length=300)
+    fingerprint: str = Field(min_length=64, max_length=64)
+    revision: int = Field(ge=0)
+    action: Literal["review", "revise"] = "review"
+    status: Literal["pending", "approved", "needs_revision", "rejected"] = "pending"
+    reviewer: str = Field(default="", max_length=80)
+    note: str = Field(default="", max_length=2000)
+    proposed_text: str = Field(default="", max_length=4000)
+    semantic_checked: bool = False
+    location_checked: bool = False
+    attribution_checked: bool = False
+    manual_quote: str = Field(default="", max_length=1200)
+    manual_origin_quote: str = Field(default="", max_length=1200)
+    manual_conditions_note: str = Field(default="", max_length=1000)
 
 
 class AnswerRequest(BaseModel):
@@ -677,7 +705,8 @@ async def create_run(req: RunRequest) -> dict:
             await execute(run_id, topic, mock=mock, inject_fault=inject, trace=tr,
                           seeds=seeds or None, uploads=up or None,
                           limit=(0 if req.limit == 0 else max(1, min(20, req.limit or config.PAPER_LIMIT))),
-                          confirm_queries=req.confirm_queries, review_mode=req.review_mode)
+                          confirm_queries=req.confirm_queries, review_mode=req.review_mode,
+                          research_brief=req.research_brief.model_dump(), include_foundations=req.include_foundations)
             log.info("run %s 正常结束", run_id)
         except asyncio.CancelledError:
             # 用户点了取消：不是故障，但在 trace 里要留一行，回放时能看出这轮为什么断在这
@@ -883,6 +912,43 @@ async def result(run_id: str) -> dict:
     return {"status": "done", **data.model_dump(mode="json")}
 
 
+def _review_call(fn, *args):
+    try:
+        return fn(*args)
+    except reviewing.ReviewError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+
+
+@app.get("/api/runs/{run_id}/review")
+async def review_snapshot(run_id: str):
+    return _review_call(reviewing.snapshot, _safe_run_id(run_id))
+
+
+@app.post("/api/runs/{run_id}/review")
+async def review_save(run_id: str, req: ReviewRequest):
+    run_id = _safe_run_id(run_id)
+    data = req.model_dump()
+    try:
+        data["verified_manual_evidence"] = await reviewing.verify_manual(run_id, data)
+    except reviewing.ReviewError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+    return _review_call(reviewing.save, run_id, data)
+
+
+@app.get("/api/runs/{run_id}/review/export.md")
+async def review_export(run_id: str):
+    content = _review_call(reviewing.writing_export, _safe_run_id(run_id))
+    return Response(content, media_type="text/markdown; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="reviewed-materials.md"'})
+
+
+@app.get("/api/runs/{run_id}/study-guide")
+async def study_guide(run_id: str):
+    run_id = _safe_run_id(run_id)
+    report = _review_call(reviewing.report, run_id)
+    return student_guide.guide(report)
+
+
 @app.get("/api/runs/{run_id}/papers/{index}/pdf")
 async def evidence_pdf(run_id: str, index: int):
     run_id = _safe_run_id(run_id)
@@ -922,7 +988,7 @@ def ask_context(result: RunResult, claim_limit: int = 12) -> str:
     只放本轮看过的东西：桌子上的表格 + A/B 级结论 + 被排除的弱证据。
     追问的答案如果越出这份材料，就是编造，所以材料边界要写死。
     """
-    lines = [f"研究主题：{result.topic}", "本轮材料不代表领域完整；未抽取到不等于作者未报告。",
+    lines = [f"研究主题：{result.topic}", reviewing.context_note(result.run_id), "本轮材料不代表领域完整；未抽取到不等于作者未报告。",
              comparison_summary(result.table), "", "## 对比表（本轮读过的论文）"]
     for i, row in enumerate(result.table, 1):
         metrics = "、".join(metric_summary(m) for m in row.metrics) or "未抽取到"

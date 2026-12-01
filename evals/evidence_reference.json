@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kind": "synthetic_reference_not_human_field_study",
+  "note": "预先指定的合成原文与位置标准答案，只检验定位鲁棒性；不代表真实论文语义准确率。",
+  "cases": [
+    {"id":"exact","quote":"We report 95.0 accuracy.","pages":["We report 95.0 accuracy."],"expected":"A"},
+    {"id":"whitespace","quote":"We report 95.0 accuracy.","pages":["We\nreport 95.0   accuracy."],"expected":"A"},
+    {"id":"hyphenation","quote":"The method is computationally efficient.","pages":["The method is computa-\ntionally efficient."],"expected":"A"},
+    {"id":"late_page","quote":"We report 95.0 accuracy.","pages":["Introduction","Methods","We report 95.0 accuracy."],"expected":"A","page":3},
+    {"id":"small_plural","quote":"combined by learned fusion weight trained on domain pairs","pages":["combined by learned fusion weights trained on domain pairs"],"expected":"B"},
+    {"id":"wrong_number","quote":"Our model reports 96.0 accuracy on the external test cohort.","pages":["Our model reports 95.0 accuracy on the external test cohort."],"expected":"C"},
+    {"id":"dropped_negation","quote":"Our carefully evaluated method does improve accuracy on the independent test cohort.","pages":["Our carefully evaluated method does not improve accuracy on the independent test cohort."],"expected":"C"},
+    {"id":"wrong_direction","quote":"The model has higher accuracy than the baseline on the external cohort.","pages":["The model has lower accuracy than the baseline on the external cohort."],"expected":"C"},
+    {"id":"different_page_fragments","quote":"Our method achieves 95.0 accuracy on the external cohort.","pages":["Our method achieves", "95.0 accuracy on the external cohort."],"expected":"C"},
+    {"id":"long_gap","quote":"Our method achieves 95.0 accuracy on the external cohort.","parts":["Our method achieves ","95.0 accuracy on the external cohort."],"gap_text":"Unrelated discussion about measurement limitations. ","gap_repeat":40,"expected":"C"},
+    {"id":"no_quote","quote":"","pages":["We report 95.0 accuracy."],"expected":"D"},
+    {"id":"unrelated","quote":"Our model reports 95.0 accuracy.","pages":["There is no experimental evaluation in this paragraph."],"expected":"C"}
+  ]
+}

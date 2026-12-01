@@ -265,12 +265,12 @@ body {
   display: inline-flex; align-items: center; gap: 4px; flex: none;
   font-size: 12px; color: var(--muted); white-space: nowrap;
 }
-/* 写综述/找论文这一行的所有下拉框共用一套外观：用途、最多 N 篇必须长得一样 */
-#limitSel, #findLimit, #reviewMode {
+/* 写综述与找论文的篇数下拉框共用外观。 */
+#limitSel, #findLimit {
   font: inherit; font-size: 12px; color: var(--text); cursor: pointer;
   border: 1px solid var(--line); border-radius: 7px; background: #fff; padding: 3px 4px;
 }
-#limitSel:focus, #findLimit:focus, #reviewMode:focus {
+#limitSel:focus, #findLimit:focus {
   outline: none; border-color: var(--accent);
 }
 
@@ -1073,3 +1073,11 @@ dialog.settings::backdrop { background: rgba(24, 28, 34, .38); }
 #backgroundPanel, #searchScreening { margin: 12px 0; }
 #backgroundPanel > summary, #searchScreening > summary { cursor: pointer; font-weight: 600; padding: 8px 0; }
 #backgroundPanel table { width: 100%; }
+.research-guide, .learning-panel { margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+.research-guide > summary, .learning-panel > summary { cursor: pointer; font-weight: 600; }
+.brief-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 12px 0; }
+.brief-grid label { display: block; font-size: 13px; }
+.brief-grid input { display: block; width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; background: var(--paper); color: var(--text); box-sizing: border-box; }
+.brief-scope { display: block; margin: 10px 0; font-size: 13px; }
+#studyGuideBody li { margin: 8px 0; }
+@media (max-width: 1000px) { .brief-grid { grid-template-columns: 1fr; } }
