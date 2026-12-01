@@ -1054,8 +1054,10 @@ async function boot() {
 
   // 从开场页带过来的意图：/app?mode=find
   const params = new URLSearchParams(location.search);
+  // 合法模块以 MODULE_UI 为准：MODE_UI 只描述输入框文案，里面没有 chat，
+  // 拿它做校验会把 ?mode=chat 静默退回「写综述」——点了「在线问AI」却停在别处。
   const want = params.get("mode");
-  setModule(MODE_UI[want] ? want : "review");
+  setModule(MODULE_UI[want] ? want : "review");
 
   // 深链接回放某一轮：/app?replay=<run_id>（归到"写综述"的一个临时会话里）
   const replay = params.get("replay");
