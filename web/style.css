@@ -265,11 +265,14 @@ body {
   display: inline-flex; align-items: center; gap: 4px; flex: none;
   font-size: 12px; color: var(--muted); white-space: nowrap;
 }
-#limitSel, #findLimit {
+/* 写综述/找论文这一行的所有下拉框共用一套外观：用途、最多 N 篇必须长得一样 */
+#limitSel, #findLimit, #reviewMode {
   font: inherit; font-size: 12px; color: var(--text); cursor: pointer;
   border: 1px solid var(--line); border-radius: 7px; background: #fff; padding: 3px 4px;
 }
-#limitSel:focus, #findLimit:focus { outline: none; border-color: var(--accent); }
+#limitSel:focus, #findLimit:focus, #reviewMode:focus {
+  outline: none; border-color: var(--accent);
+}
 
 /* 输入框外壳：上传/运行都嵌在框里，边框只画一圈 */
 .ask-input {
