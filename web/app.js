@@ -123,7 +123,7 @@ function sessionTitle(module, payload) {
 
 function createSession(module) {
   const s = { id: newId(), module, at: Date.now(), title: "新会话", view: "steps" };
-  if (module === "review") { s.topic = ""; s.runs = []; s.uploads = []; }
+  if (module === "review") { s.topic = ""; s.runs = []; s.uploads = []; s.reviewMode = "overview"; }
   if (module === "find") { s.query = ""; s.items = []; s.rerank = ""; s.notes = []; }
   if (module === "verify") { s.arxiv = ""; s.text = ""; s.report = null; }
   if (module === "chat") {
@@ -438,6 +438,7 @@ function applySession() {
     $("hintBtn").textContent = MODE_UI.review.button;
     $("topic").placeholder = MODE_UI.review.placeholder;
     $("topic").value = s ? s.topic || "" : "";
+    $("reviewMode").value = s?.reviewMode === "empirical" ? "empirical" : "overview";
     renderUploads();
     openReviewSession();
   } else if (module === "find") {
@@ -961,6 +962,10 @@ async function boot() {
     if (file) await findSimilar(file);
   };
   const savedLimit = localStorage.getItem("litpilot.limit");
+  $("reviewMode").onchange = () => {
+    const s = activeSession();
+    if (s && state.module === "review") { s.reviewMode = $("reviewMode").value; saveSessions(); }
+  };
   if (savedLimit) $("limitSel").value = savedLimit;
   $("limitSel").onchange = () => {
     localStorage.setItem("litpilot.limit", $("limitSel").value);
@@ -1270,7 +1275,7 @@ function renderStageTimings(id, rows) {
   const summary = document.createElement("summary");
   summary.textContent = "分阶段耗时";
   node.appendChild(summary);
-  const names = { translation: "翻译", query_expansion: "模型扩词", database: "数据库查询", rerank: "模型排序", download: "全文下载", web_search: "模型联网补搜" };
+  const names = { translation: "翻译", query_expansion: "模型扩词", database: "数据库查询", rerank: "模型排序", download: "全文下载", web_search: "模型联网补搜", targeted_extraction: "定向补抽", screening: "相关性筛选" };
   for (const row of rows) {
     const line = document.createElement("p");
     line.className = "hint";
@@ -1626,6 +1631,7 @@ async function startRun(topic, seeds) {
         topic,
         mock: $("mockToggle").checked,
         inject_fault: $("faultToggle").checked,
+        review_mode: $("reviewMode").value,
         seed: seeds && seeds.length ? seeds : undefined,
         // 用户上传的论文：和检索结果一起进入分析，表格里会标「用户上传」
         uploads: (activeSession()?.uploads || []).map((u) => u.paper),
@@ -1861,6 +1867,9 @@ function resetStage() {
   renderStepGroups();
   $("traceEmpty").hidden = false;
   $("tbody").innerHTML = "";
+  $("backgroundBody").innerHTML = "";
+  $("backgroundPanel").hidden = true;
+  $("searchScreening").hidden = true;
   $("conclusion").hidden = true;
   $("judgeBlock").hidden = true;
   $("followup").hidden = true;
@@ -2051,7 +2060,7 @@ function claimHtml(c) {
 const METRIC_TIPS = {
   ccr: { title: "引用可核对率", text: "表里的结论，有多少条能翻回原文、找到那句原话。A 级是逐字对上，B 级是同一段里几乎一样；只有这两级才算\"引句可定位\"；这不是结论正确率，也不代表表格中的每个数字均已核验。括号里的 15/16 才是真相：分母是全部结论，不会因为抽不出来就少算。" },
   coverage: { title: "结论覆盖", text: "这一轮读了几篇论文，其中几篇真的读出了结论。5/5 就是每篇都有产出；3/5 说明有 2 篇什么都没抽到——它们不会被悄悄从分母里删掉。" },
-  field: { title: "字段完整率", text: "方法、数据集、指标三样都抽齐的论文占几成。分母是所有候选论文，没抽全的就算不完整。论文的数值大多藏在表格里，所以这一项通常最低。" },
+  field: { title: "实验字段完整率", text: "实验、数据集及类型待确认材料中，同时抽取到方法、作者实验数据集和作者实验指标的比例。综述/理论材料单独整理，不计入分母；抽取失败仍计入。仅表示字段存在，不代表含义或实验可比性已经核验。历史报告沿用原口径。" },
   levels: { title: "证据等级", text: "每条结论的证据分四档：A 原句逐字找到；B 同一段里几乎一样；C 只核到摘要、或原句定位不到；D 根本没给出处。A、B 才能进结论，C、D 留在表里并标\"已排除\"。这里是各档的条数。" },
   fail: { title: "失败 / 重试", text: "左边是工具失败的次数（下载超时、解析失败、模型没响应……），右边是系统自动重试的次数。每一次失败都写在执行步骤里，不会被藏起来。" },
 };
@@ -2107,7 +2116,8 @@ function metricsRows(m) {
   return `
     <div class="kv-row"><dt>引用可核对率<button class="tip-btn" data-tip="ccr">?</button></dt><dd>${Math.round((m.ccr || 0) * 100)}% (${m.claims_verified || 0}/${m.claims_total || 0})</dd></div>
     <div class="kv-row"><dt>结论覆盖<button class="tip-btn" data-tip="coverage">?</button></dt><dd>${m.papers_with_claims || 0}/${m.papers_total || 0} 篇</dd></div>
-    <div class="kv-row"><dt>字段完整率<button class="tip-btn" data-tip="field">?</button></dt><dd>${Math.round((m.field_completeness || 0) * 100)}%</dd></div>
+    <div class="kv-row"><dt>实验字段完整率<button class="tip-btn" data-tip="field">?</button></dt><dd>${m.field_papers_total === 0 ? "不适用" : `${Math.round((m.field_completeness || 0) * 100)}%`}</dd></div>
+    ${m.background_papers ? `<div class="kv-row"><dt>综述 / 理论材料</dt><dd>${m.background_papers} 篇（单独整理）</dd></div>` : ""}
     <div class="kv-row"><dt>证据等级<button class="tip-btn" data-tip="levels">?</button></dt><dd>${["A", "B", "C", "D"].map((k) => k + ((m.level_dist || {})[k] || 0)).join(" ")}</dd></div>
     <div class="kv-row"><dt>失败 / 重试<button class="tip-btn" data-tip="fail">?</button></dt><dd>${m.failures || 0} / ${m.extract_retries || 0}</dd></div>`;
 }
@@ -2214,8 +2224,46 @@ function metricEvidenceHtml(metric, pdfUrl) {
     const value = metric[key] || "未抽取到";
     return `<div class="metric-condition"><strong>${label}</strong>${cellEvidenceHtml(value, (metric.context_evidence || {})[key], pdfUrl)}</div>`;
   }).join("");
-  return cellEvidenceHtml(`${metric.name}=${metric.value || "未抽取到"}`, metric.evidence, pdfUrl,
-    `<p class="hint">必须核对该数值对应的模型、数据集和表格行列，逐字定位不代表解释正确。</p>${context}`);
+  const origin = { own_experiment: "作者实验·归属待复核", cited_work: "引用他人成果", unknown: "归属待确认" }[metric.result_origin] || "归属待确认";
+  return `<div class="metric-origin">${esc(origin)}</div>` + cellEvidenceHtml(`${metric.name}=${metric.value || "未抽取到"}`, metric.evidence, pdfUrl,
+    `<p class="hint">必须核对该数值对应的模型、数据集和表格行列，逐字定位不代表解释正确。</p>
+    ${metric.cited_source ? `<p>引用来源（待复核）：${esc(metric.cited_source)}</p>` : ""}
+    <div>结果归属依据${cellEvidenceHtml(origin, metric.origin_evidence, pdfUrl)}</div>${context}`);
+}
+
+function isBackground(row) { return ["survey", "theory"].includes(row.paper_type); }
+
+function paperTypeHtml(row) {
+  const label = { empirical: "实验研究", survey: "综述", theory: "理论 / 观点", dataset: "数据集 / 基准", unknown: "类型待确认" }[row.paper_type] || "类型待确认";
+  return `<span class="paper-type" title="${esc(row.type_reason || '类型尚未确认')}">${label}</span>`;
+}
+
+function missingFieldHtml(row, name) {
+  const reason = (row.missing_reasons || {})[name];
+  const supplements = { completed: "已完成一次定向补抽", no_passages: "未找到新的补抽片段", failed: "补抽失败，保留首轮结果", abstract_only: "仅摘要" };
+  return `<div class="missing-field"><strong>${name === "metrics" ? "未建立原创实验指标" : "尚未抽取完整"}</strong>
+    <p>${esc(reason?.message || "本轮未抽取到完整信息，不等于作者未报告。")}</p>
+    ${supplements[row.supplement_status] ? `<p>${esc(supplements[row.supplement_status])}</p>` : ""}</div>`;
+}
+
+function metricsHtml(row, pdfUrl) {
+  const all = row.metrics || [];
+  const own = all.filter((m) => m.result_origin === "own_experiment");
+  const other = all.filter((m) => m.result_origin !== "own_experiment");
+  return (own.length ? own.map((m) => metricEvidenceHtml(m, pdfUrl)).join("") : missingFieldHtml(row, "metrics")) +
+    (other.length ? `<details class="cell-proof metric-clues"><summary>引用或归属待确认的数值线索（${other.length}）</summary>
+    <p class="hint">不参加作者原创实验的直接比较。</p>${other.map((m) => metricEvidenceHtml(m, pdfUrl)).join("")}</details>` : "");
+}
+
+function renderScreening(screening, rows) {
+  const box = $("searchScreening");
+  box.hidden = !Number.isInteger(screening.candidates);
+  if (box.hidden) return;
+  box.innerHTML = `<summary>检索覆盖：${screening.candidates} 篇候选 → ${screening.kept} 篇满足主题 → ${screening.selected ?? rows.length} 篇入选</summary>
+    <p class="hint">先检查核心研究对象，再统一排序；相关论文不足时保留较少结果。类型与相关性基于题名/摘要，仍需全文复核。</p>
+    ${screening.coverage_note ? `<p>${esc(screening.coverage_note)}</p>` : ""}
+    ${(screening.source_errors || []).map((s) => `<p class="hint">${esc(s)}</p>`).join("")}
+    ${(screening.excluded || []).map((p) => `<p>${esc(p.title)}：${esc(p.reason)}</p>`).join("")}`;
 }
 
 function renderComparisons(checks, papers) {
@@ -2244,11 +2292,11 @@ function renderResults(data) {
   const rows = data.table || [];
   const byId = new Map(papers.map((p) => [p.paper_id, p]));
 
-  $("tbody").innerHTML = rows.map((r) => {
+  const renderRow = (r) => {
     const p = byId.get(r.paper_id) || {};
     const index = papers.findIndex((paper) => paper.paper_id === r.paper_id);
     const pdfUrl = p.pdf_path && index >= 0 ? `/api/runs/${encodeURIComponent(data.run_id)}/papers/${index}/pdf` : "";
-    const metrics = (r.metrics || []).map((x) => metricEvidenceHtml(x, pdfUrl)).join("");
+    const metrics = metricsHtml(r, pdfUrl);
     const fieldEvidence = r.field_evidence || {};
     const locatedMetrics = (r.metrics || []).filter((x) => x.evidence && x.evidence.status === "located").length;
     const tags = [r.from_cache ? "缓存" : "", r.source === "abstract" ? "仅摘要" : "",
@@ -2258,20 +2306,34 @@ function renderResults(data) {
       : (p.url || "").includes("arxiv") ? "开放获取 (arXiv)" : (p.pdf_url ? "本地 PDF" : "—");
     const arxivId = ((p.url || "").match(/arxiv\.org\/abs\/([\d.]+)/i) || [])[1] || "";
     return `<tr class="${r.used_in_conclusion ? "" : "excluded"}" data-paper="${esc(r.paper_id)}">
-      <td><div class="ptitle">${esc(r.title)}</div><div class="pmeta">${esc(tags)}</div></td>
+      <td><div class="ptitle">${esc(r.title)}</div>${paperTypeHtml(r)}<div class="pmeta">${esc(tags)}</div></td>
       <td>${r.year || "—"}</td>
-      <td>${cellEvidenceHtml(r.method, fieldEvidence.method, pdfUrl)}</td>
-      <td>${cellEvidenceHtml(r.dataset, fieldEvidence.dataset, pdfUrl)}</td>
-      <td>${metrics || '<span class="muted">未抽取到指标</span>'}</td>
+      ${isBackground(r) ? `<td>${cellEvidenceHtml(r.review_scope, fieldEvidence.review_scope, pdfUrl)}</td>
+      <td>${cellEvidenceHtml(r.taxonomy, fieldEvidence.taxonomy, pdfUrl)}</td>
+      <td>${cellEvidenceHtml(r.key_findings || r.method, r.key_findings ? fieldEvidence.key_findings : fieldEvidence.method, pdfUrl)}
+      ${(r.literature_datasets || []).length ? `<p>文中提及的数据集（他人研究线索）：${esc(r.literature_datasets.join("、"))}</p>` : ""}
+      ${(r.metrics || []).length ? metrics : ""}</td>` :
+      `<td>${r.method ? cellEvidenceHtml(r.method, fieldEvidence.method, pdfUrl) : missingFieldHtml(r, "method")}</td>
+      <td>${r.dataset ? cellEvidenceHtml(r.dataset, fieldEvidence.dataset, pdfUrl) : missingFieldHtml(r, "dataset")}</td>
+      <td>${metrics}</td>`}
       <td><span class="badge ${r.worst_level}" title="仅表示结论引句的定位等级，不代表结论语义或整行数值已核验">引句 ${r.worst_level}</span><p class="hint">${locatedMetrics}/${(r.metrics || []).length} 个数值原文已定位</p></td>
       <td><span class="access">${esc(access)}</span>${
         arxivId ? `<button class="mini" data-verify="${esc(arxivId)}" title="核对这篇论文的数据来源">核对</button>` : ""
       }</td>
     </tr>`;
-  }).join("");
+  };
+  const experiments = rows.filter((r) => !isBackground(r));
+  const background = rows.filter(isBackground);
+  $("tbody").innerHTML = experiments.map(renderRow).join("");
+  $("backgroundBody").innerHTML = background.map(renderRow).join("");
+  $("backgroundPanel").hidden = !background.length;
+  $("backgroundCount").textContent = `${background.length} 篇`;
+  $("experimentHint").textContent = experiments.length ? `实验 / 数据集 / 类型待确认材料 ${experiments.length} 篇；数值归属与评测条件须逐项核对。` : "本轮没有可列入实验表的材料；可选择「准备实验」并扩大检索。";
+  $("table").hidden = !experiments.length;
+  renderScreening(data.search_screening || {}, rows);
   $("rowCounter").textContent = `${rows.length} 篇 · ${rows.filter((r) => r.used_in_conclusion).length} 篇引句可定位`;
   renderComparisons(data.comparisons || [], papers);
-  document.querySelectorAll("#tbody .cell-proof").forEach((detail) => {
+  document.querySelectorAll("#tbody .cell-proof, #backgroundBody .cell-proof").forEach((detail) => {
     detail.addEventListener("click", (event) => event.stopPropagation());
   });
 
@@ -2280,10 +2342,10 @@ function renderResults(data) {
     if (!claimsById.has(c.paper_id)) claimsById.set(c.paper_id, []);
     claimsById.get(c.paper_id).push(c);
   });
-  [...document.querySelectorAll("#tbody tr")].forEach((tr) => {
+  [...document.querySelectorAll("#tbody tr, #backgroundBody tr")].forEach((tr) => {
     tr.onclick = () => toggleRowDetail(tr, (claimsById.get(tr.dataset.paper) || []).map(toClaimView));
   });
-  [...document.querySelectorAll("#tbody [data-verify]")].forEach((b) => {
+  [...document.querySelectorAll("#tbody [data-verify], #backgroundBody [data-verify]")].forEach((b) => {
     b.onclick = (e) => {
       e.stopPropagation();
       // 从对比表的行点「核对」：开一个核对会话，切到核对模块再看结果

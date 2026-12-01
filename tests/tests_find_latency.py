@@ -100,7 +100,8 @@ class SearchLatency(unittest.IsolatedAsyncioTestCase):
                 return [], None
             return search
 
-        with patch.object(finder, "_crossref", AsyncMock(return_value=[item(i) for i in range(5)])), \
+        matching = [{**item(i), "title": f"Neural retrieval query expansion study {i}"} for i in range(5)]
+        with patch.object(finder, "_crossref", AsyncMock(return_value=matching)), \
              patch.object(finder, "_search_arxiv", retry("arxiv")), \
              patch.object(finder.sources, "openalex_search", retry("oa")), \
              patch.object(finder.sources, "s2_search", retry("s2")):

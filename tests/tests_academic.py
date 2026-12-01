@@ -27,9 +27,10 @@ def paper():
 
 def observation(value="80.1", **changes):
     data = dict(name="EM", value=value, dataset="SQuAD", split="test", protocol="official evaluation",
-                metric_definition="Exact Match", setting="zero-shot", unit="percent")
+                metric_definition="Exact Match", setting="zero-shot", unit="percent", result_origin="own_experiment")
     data.update(changes)
     return Metric(**data, evidence=CellEvidence(quote=f"On SQuAD we report {value} EM."),
+                  origin_evidence=CellEvidence(quote=f"On SQuAD we report {value} EM."),
                   context_evidence={name: CellEvidence(quote=f"{name}: {data[name]}.") for name in CONDITIONS})
 
 

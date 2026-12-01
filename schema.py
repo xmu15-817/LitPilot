@@ -30,6 +30,7 @@ class EvidenceLevel(str, Enum):
 
 
 ELIGIBLE_LEVELS = {EvidenceLevel.A, EvidenceLevel.B}
+PaperType = Literal["empirical", "survey", "theory", "dataset", "unknown"]
 
 
 class Paper(BaseModel):
@@ -46,6 +47,11 @@ class Paper(BaseModel):
     status: PaperStatus = PaperStatus.PENDING
     fetched_from_cache: bool = False
     document_sha256: str = ""
+    doi: str = ""
+    paper_type: PaperType = "unknown"
+    type_reason: str = "类型尚未确认"
+    relevance_note: str = ""
+    search_score: float = 0.0
 
 
 class CellEvidence(BaseModel):
@@ -71,6 +77,15 @@ class Metric(BaseModel):
     unit: str = ""
     evidence: CellEvidence = Field(default_factory=CellEvidence)
     context_evidence: dict[str, CellEvidence] = Field(default_factory=dict)
+    result_origin: Literal["own_experiment", "cited_work", "unknown"] = "unknown"
+    cited_source: str = ""
+    origin_evidence: CellEvidence = Field(default_factory=CellEvidence)
+
+
+class MissingReason(BaseModel):
+    code: Literal["abstract_only", "paper_type_background", "context_incomplete", "no_target_passages",
+                  "targeted_failed", "not_extracted", "origin_unconfirmed", "parse_failed", "extraction_failed"]
+    message: str
 
 
 class ExtractedField(BaseModel):
@@ -84,8 +99,18 @@ class ExtractedField(BaseModel):
     baseline: str = ""
     limitation: str = ""
     source: str = "full_text"  # full_text | abstract
-    complete: bool = False  # method + dataset + metrics all present
+    complete: bool = False  # method + dataset + author-origin metrics all present
     field_evidence: dict[str, CellEvidence] = Field(default_factory=dict)
+    paper_type: PaperType = "unknown"
+    type_reason: str = "类型尚未确认"
+    review_scope: str = ""
+    taxonomy: str = ""
+    key_findings: str = ""
+    literature_datasets: list[str] = Field(default_factory=list)
+    missing_reasons: dict[str, MissingReason] = Field(default_factory=dict)
+    supplement_status: Literal["not_needed", "completed", "no_passages", "failed", "abstract_only"] = "not_needed"
+    targeted_passages: list[dict] = Field(default_factory=list)
+    extraction_chars: int = 0
 
 
 class Evidence(BaseModel):
@@ -138,6 +163,14 @@ class TableRow(BaseModel):
     used_in_conclusion: bool = False  # legacy claim-location eligibility; cells require their own evidence
     from_cache: bool = False
     field_evidence: dict[str, CellEvidence] = Field(default_factory=dict)
+    paper_type: PaperType = "unknown"
+    type_reason: str = "类型尚未确认"
+    review_scope: str = ""
+    taxonomy: str = ""
+    key_findings: str = ""
+    literature_datasets: list[str] = Field(default_factory=list)
+    missing_reasons: dict[str, MissingReason] = Field(default_factory=dict)
+    supplement_status: str = "not_needed"
 
 
 class ComparisonCheck(BaseModel):
@@ -169,6 +202,8 @@ class Metrics(BaseModel):
     # complete / papers_total (NOT complete / papers-that-produced-a-field):
     # a paper whose extraction failed is a missing row, not a neutral one.
     field_completeness: float = 0.0
+    field_papers_total: int | None = None  # legacy reports did not distinguish background papers
+    background_papers: int = 0
     level_dist: dict[str, int] = Field(default_factory=dict)
     extract_retries: int = 0
     failures: int = 0
@@ -223,6 +258,8 @@ class RunResult(BaseModel):
     finished_at: str = ""
     timings: list[dict] = Field(default_factory=list)
     comparisons: list[ComparisonCheck] = Field(default_factory=list)
+    search_screening: dict = Field(default_factory=dict)
+    review_mode: Literal["overview", "empirical"] = "overview"
 
 
 class TraceEvent(BaseModel):

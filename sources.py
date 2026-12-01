@@ -117,7 +117,7 @@ def _openalex_item(work: dict) -> dict | None:
             if isinstance(a, dict)
         ][:6],
         "venue": venue,
-        "abstract": _abstract_from_inverted(work.get("abstract_inverted_index"))[:400],
+        "abstract": _abstract_from_inverted(work.get("abstract_inverted_index"))[:5000],
         "url": work.get("doi") or (f"https://openalex.org/{oid}" if oid else ""),
         "pdf_url": oa_pdf,
         "doi": doi,
@@ -168,7 +168,7 @@ async def europepmc_search(query: str, limit: int) -> tuple[list[dict], Exceptio
             "year": int(year) if str(year).isdigit() else None,
             "authors": [a.strip() for a in (rec.get("authorString") or "").split(",") if a.strip()][:6],
             "venue": journal or (rec.get("bookOrReportDetails") or {}).get("publisher") or "",
-            "abstract": (rec.get("abstractText") or "")[:400],
+            "abstract": (rec.get("abstractText") or "")[:5000],
             "url": f"https://doi.org/{doi}" if doi else
                    f"https://europepmc.org/article/{rec.get('source', 'MED')}/{rec.get('id', '')}",
             "pdf_url": "", "doi": doi, "source": "EuropePMC", "score": 0.5,
@@ -275,7 +275,7 @@ def _s2_item(paper: dict) -> dict | None:
             (a.get("name") or "").strip() for a in (paper.get("authors") or []) if isinstance(a, dict)
         ][:6],
         "venue": (paper.get("venue") or "").strip(),
-        "abstract": (paper.get("abstract") or "")[:400],
+        "abstract": (paper.get("abstract") or "")[:5000],
         "url": paper.get("url") or (f"https://doi.org/{doi}" if doi else ""),
         "pdf_url": (oa.get("url") or "").strip() if isinstance(oa, dict) else "",
         "doi": doi,

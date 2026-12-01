@@ -58,9 +58,12 @@ def _fmt_row(i: int, row) -> str:
     metrics = "、".join(metric_summary(m) for m in row.metrics) or "未抽取到"
     return (
         f"{i}. {row.title}（{row.year or '年份未知'}）"
-        f"｜方法：{row.method or '未报告'}"
-        f"｜数据集：{row.dataset or '未报告'}"
+        f"｜类型：{row.paper_type}（{row.type_reason}）"
+        f"｜方法：{row.method or '未抽取到'}"
+        f"｜作者实验数据集：{row.dataset or '未抽取到'}"
         f"｜指标：{metrics}"
+        f"｜综述范围：{row.review_scope}｜分类框架：{row.taxonomy}｜观点：{row.key_findings}"
+        f"｜缺失原因：{'；'.join(r.message for r in row.missing_reasons.values())}"
         f"｜最弱证据：{row.worst_level.value}"
     )
 

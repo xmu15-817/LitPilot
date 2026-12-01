@@ -56,3 +56,54 @@ test('quotation, title and model text are HTML escaped', () => {
   assert.match(html, /&lt;script&gt;/);
   assert.match(html, /&lt;img/);
 });
+
+test('cited and unattributed values are clues and missing fields have explicit reasons', () => {
+  const html = context.metricsHtml({ supplement_status: 'completed',
+    missing_reasons: { metrics: { message: '只有引用成果，不等于作者未报告' } },
+    metrics: [{ name: 'accuracy', value: '95', result_origin: 'cited_work', cited_source: '<Smith>', origin_evidence: { quote: 'Smith reports 95 accuracy.' } }] }, '');
+  assert.match(html, /引用他人成果/);
+  assert.match(html, /数值线索/);
+  assert.match(html, /不参加作者原创实验的直接比较/);
+  assert.match(html, /已完成一次定向补抽/);
+  assert.match(html, /不等于作者未报告/);
+  assert.match(html, /&lt;Smith&gt;/);
+});
+
+test('background material is separated from empirical and unknown papers', () => {
+  assert.equal(context.isBackground({ paper_type: 'survey' }), true);
+  assert.equal(context.isBackground({ paper_type: 'theory' }), true);
+  assert.equal(context.isBackground({ paper_type: 'empirical' }), false);
+  assert.equal(context.isBackground({}), false);
+  assert.match(context.paperTypeHtml({ paper_type: 'unknown' }), /类型待确认/);
+});
+
+test('screening shows underfilled coverage and escapes exclusion reasons', () => {
+  context.renderScreening({ candidates: 15, kept: 2, selected: 2, coverage_note: '不足 5 篇',
+    excluded: [{ title: '<AGI>', reason: '缺少视觉分析研究对象' }], source_errors: ['arXiv 超时'] }, []);
+  const html = nodes.get('searchScreening').innerHTML;
+  assert.match(html, /15 篇候选 → 2 篇满足主题 → 2 篇入选/);
+  assert.match(html, /不足 5 篇/);
+  assert.match(html, /arXiv 超时/);
+  assert.match(html, /&lt;AGI&gt;/);
+  context.renderScreening({}, []);
+  assert.equal(nodes.get('searchScreening').hidden, true);
+});
+
+test('result rendering routes survey rows to the background table with their own fields', () => {
+  const resultCode = source.slice(source.indexOf('function renderResults('), source.indexOf('function fillList('));
+  context.state = { events: 0 };
+  context.document = { querySelectorAll: () => [] };
+  context.renderStageTimings = () => {};
+  context.showAsk = () => {};
+  vm.runInContext(resultCode, context);
+  context.renderResults({ run_id: 'test', papers: [], table: [
+    { paper_id: 's', title: 'Survey paper', paper_type: 'survey', review_scope: 'Scope marker', taxonomy: 'Taxonomy marker', key_findings: 'Finding marker', metrics: [], worst_level: 'D' },
+    { paper_id: 'e', title: 'Experimental paper', paper_type: 'empirical', method: 'Method marker', metrics: [], worst_level: 'D' },
+  ] });
+  assert.match(nodes.get('backgroundBody').innerHTML, /Survey paper/);
+  assert.match(nodes.get('backgroundBody').innerHTML, /Scope marker/);
+  assert.match(nodes.get('backgroundBody').innerHTML, /Taxonomy marker/);
+  assert.doesNotMatch(nodes.get('tbody').innerHTML, /Survey paper/);
+  assert.match(nodes.get('tbody').innerHTML, /Experimental paper/);
+  assert.equal(nodes.get('backgroundPanel').hidden, false);
+});

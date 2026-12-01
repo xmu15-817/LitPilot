@@ -20,6 +20,7 @@ import re
 import uuid
 import hashlib
 from pathlib import Path
+from typing import Literal
 from datetime import datetime
 from urllib.parse import parse_qs, urlencode
 
@@ -176,6 +177,7 @@ class RunRequest(BaseModel):
     uploads: list[SeedPaper] | None = None
     limit: int | None = None
     confirm_queries: bool = False
+    review_mode: Literal["overview", "empirical"] = "overview"
 
 
 class AnswerRequest(BaseModel):
@@ -675,7 +677,7 @@ async def create_run(req: RunRequest) -> dict:
             await execute(run_id, topic, mock=mock, inject_fault=inject, trace=tr,
                           seeds=seeds or None, uploads=up or None,
                           limit=(0 if req.limit == 0 else max(1, min(20, req.limit or config.PAPER_LIMIT))),
-                          confirm_queries=req.confirm_queries)
+                          confirm_queries=req.confirm_queries, review_mode=req.review_mode)
             log.info("run %s 正常结束", run_id)
         except asyncio.CancelledError:
             # 用户点了取消：不是故障，但在 trace 里要留一行，回放时能看出这轮为什么断在这
@@ -927,9 +929,13 @@ def ask_context(result: RunResult, claim_limit: int = 12) -> str:
         tail = "" if row.used_in_conclusion else "（因证据不足未进入结论）"
         lines.append(
             f"{i}. {row.title}（{row.year or '年份未知'}）"
-            f"｜方法：{row.method or '未报告'}"
-            f"｜数据集：{row.dataset or '未报告'}"
+            f"｜类型：{row.paper_type}（{row.type_reason}）"
+            f"｜方法：{row.method or '未抽取到'}"
+            f"｜作者实验数据集：{row.dataset or '未抽取到'}"
             f"｜指标：{metrics}"
+            f"｜综述范围：{row.review_scope}｜分类框架：{row.taxonomy}｜观点：{row.key_findings}"
+            f"｜他人数据集线索：{', '.join(row.literature_datasets)}"
+            f"｜缺失原因：{'；'.join(reason.message for reason in row.missing_reasons.values())}"
             f"｜最弱证据：{row.worst_level.value}{tail}"
         )
     usable = [c for c in result.claims if c.level in (EvidenceLevel.A, EvidenceLevel.B)]

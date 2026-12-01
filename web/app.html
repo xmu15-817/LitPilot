@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>LitPilot · 工作台</title>
-<link rel="stylesheet" href="/web/style.css?v=56" />
+<link rel="stylesheet" href="/web/style.css?v=57" />
 </head>
 <body>
 <div class="workspace">
@@ -52,6 +52,9 @@
           <button id="runBtn" class="primary in-right ask-btn">运行</button>
         </div>
         <span class="ask-inline" id="reviewOpts">
+          <label class="limit-pick">用途
+            <select id="reviewMode"><option value="overview">了解领域</option><option value="empirical">准备实验</option></select>
+          </label>
           <label class="limit-pick" title="每轮最多读几篇（越多越慢）">
             最多
             <select id="limitSel">
@@ -169,6 +172,8 @@
           <h2>对比表与结论 <span class="muted" id="rowCounter">0 篇</span></h2>
         </div>
         <div class="stage-body">
+          <details id="searchScreening" hidden></details>
+          <p class="hint" id="experimentHint"></p>
           <div class="table-scroll">
             <table id="table">
               <thead>
@@ -179,6 +184,14 @@
               <tbody id="tbody"></tbody>
             </table>
           </div>
+          <details id="backgroundPanel" hidden open>
+            <summary>综述与理论背景材料 <span id="backgroundCount"></span></summary>
+            <p class="hint">用于理解研究范围与分类框架；引用的数字和数据集仅作线索，不强填为本文原创实验。</p>
+            <div class="table-scroll"><table>
+              <thead><tr><th>论文 / 类型</th><th>年份</th><th>覆盖范围</th><th>分类框架</th><th>主要观点 / 文献线索</th><th>引句定位</th><th>获取</th></tr></thead>
+              <tbody id="backgroundBody"></tbody>
+            </table></div>
+          </details>
           <p class="conclusion" id="conclusion" hidden></p>
           <details id="reviewTimings" hidden></details>
           <details id="comparability"></details>
@@ -409,6 +422,6 @@
   </footer>
 </dialog>
 
-<script src="/web/app.js?v=58"></script>
+<script src="/web/app.js?v=59"></script>
 </body>
 </html>

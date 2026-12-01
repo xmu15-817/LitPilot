@@ -3,6 +3,7 @@ import re
 
 from schema import CellEvidence, Evidence, EvidenceLevel, ExtractedField, Paper
 from tools.verify_citation import normalize, verify_citation
+from tools.paper_profile import missing_reasons
 
 CONDITIONS = ("dataset", "split", "protocol", "metric_definition", "setting", "unit")
 CONDITION_LABELS = {"dataset": "数据集", "split": "数据划分", "protocol": "评测协议",
@@ -43,13 +44,22 @@ def locate(evidence: CellEvidence, paper: Paper, pages, *, required=()) -> CellE
 
 
 def verify_cells(field: ExtractedField, paper: Paper, pages) -> None:
-    for name in ("task", "method", "dataset", "baseline", "limitation"):
+    for name in ("task", "method", "dataset", "baseline", "limitation", "review_scope", "taxonomy", "key_findings"):
         raw = field.field_evidence.get(name, CellEvidence())
         field.field_evidence[name] = locate(raw, paper, pages)
     for metric in field.metrics:
         numbers = re.findall(r"(?<![\w.])[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?(?![\w.])", metric.value)
         required = [metric.name, *numbers] if numbers else [metric.name, metric.value]
         metric.evidence = locate(metric.evidence, paper, pages, required=required)
+        metric.origin_evidence = locate(metric.origin_evidence, paper, pages)
+        if metric.result_origin == "own_experiment":
+            attribution = metric.origin_evidence.quote
+            own = re.search(r"\b(we|our|this study|this work)\b|本研究|我们", attribution, re.I)
+            action = re.search(r"evaluat|experiment|achiev|test|measur|collect|train|result|propos|observ|report|\buse\b|实验|评测", attribution, re.I)
+            cited = re.search(r"\bet al\b|reported by|according to|previous (study|work)|\[\d+\]", attribution, re.I)
+            linked = any(_contains(attribution, anchor) for anchor in (metric.name, metric.value, metric.dataset) if anchor)
+            if not numbers or field.paper_type in {"survey", "theory"} or metric.origin_evidence.status != "located" or not own or not action or cited or not linked:
+                metric.result_origin = "unknown"
         for name in CONDITIONS:
             evidence = metric.context_evidence.get(name, CellEvidence())
             metric.context_evidence[name] = locate(evidence, paper, pages,
@@ -57,8 +67,10 @@ def verify_cells(field: ExtractedField, paper: Paper, pages) -> None:
             if not getattr(metric, name):
                 metric.context_evidence[name].status = "unverified"
                 metric.context_evidence[name].note = "本轮未抽取到该条件，不等于论文未报告"
+    missing_reasons(field, paper)
 
 
 def metric_summary(metric) -> str:
     label = "数值引句已定位，语境待复核" if metric.evidence.status == "located" else "尚未核验"
-    return f"{metric.name}={metric.value}（{label}）"
+    origin = {"own_experiment": "作者原创实验（归属仍需复核）", "cited_work": "引用的他人成果", "unknown": "结果归属尚未确认"}[metric.result_origin]
+    return f"{metric.name}={metric.value}（{origin}；{label}）"

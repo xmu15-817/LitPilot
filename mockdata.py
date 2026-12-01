@@ -247,6 +247,7 @@ def make_paper(paper_id: str) -> Paper:
         url=f"https://arxiv.org/abs/{paper_id}",
         pdf_url=f"https://arxiv.org/pdf/{paper_id}.pdf",
         status=PaperStatus.PENDING,
+        paper_type="empirical", type_reason="离线合成实验语料（演示数据）",
     )
 
 
@@ -322,6 +323,7 @@ def extract(paper: Paper, *, from_abstract: bool) -> tuple[ExtractedField, list[
         baseline=f["baseline"],
         limitation=f["limitation"],
         source="abstract" if from_abstract else "full_text",
+        paper_type="empirical", type_reason="离线合成实验语料（演示数据）",
     )
     field.complete = bool(field.method and field.dataset and field.metrics)
 
@@ -334,6 +336,10 @@ def extract(paper: Paper, *, from_abstract: bool) -> tuple[ExtractedField, list[
             quote = next((s for s in sentences if number and number.group() in s
                           and metric.name.casefold() in s.casefold()), "")
             metric.evidence = CellEvidence(quote=quote, section="Results")
+            origin = next((page for page in body_text(paper) if quote and quote in page
+                           and re.search(r"\bwe (evaluate|report|test)\b", page, re.I)), "")
+            metric.result_origin = "own_experiment" if origin else "unknown"
+            metric.origin_evidence = CellEvidence(quote=origin, section="Experiments")
         method = next((quote for _, quote, section in BODY_CLAIMS[paper.paper_id] if section == "Method"), "")
         first_dataset = field.dataset.split(",")[0].strip()
         dataset = next((s for s in sentences if first_dataset and first_dataset in s), "")

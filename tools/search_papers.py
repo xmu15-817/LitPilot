@@ -23,6 +23,9 @@ import llm
 import mockdata
 from schema import Paper, PaperStatus
 from tools.base import ToolError
+from tools.relevance import Gate, conjunctive_query
+from tools.paper_profile import classify_paper
+import rerank as ranker
 
 ATOM = "{http://www.w3.org/2005/Atom}"
 ARXIV_NS = "{http://arxiv.org/schemas/atom}"
@@ -34,7 +37,7 @@ ARXIV_ATTEMPTS = 2
 
 # bump when the query construction or ranking changes: cached results produced by
 # the old rules must not be served as if they came from the new ones
-CACHE_VERSION = 2
+CACHE_VERSION = 3
 
 
 def _why(exc: Exception) -> str:
@@ -45,11 +48,11 @@ def _why(exc: Exception) -> str:
     return f"{type(exc).__name__}: {text}" if text else type(exc).__name__
 
 
-def _cache_path(query: str) -> Path:
+def _cache_path(query: str, fetch_limit: int | None = None) -> Path:
     # the year window is part of the key: changing RECENT_YEARS must change results,
     # otherwise the setting silently keeps serving papers outside the new window
     key = hashlib.sha1(
-        f"v{CACHE_VERSION}|{query}|{config.PAPER_LIMIT}|{config.RECENT_YEARS}".encode()
+        f"v{CACHE_VERSION}|{query}|{fetch_limit or config.PAPER_LIMIT}|{config.RECENT_YEARS}".encode()
     ).hexdigest()[:16]
     return config.SEARCH_DIR / f"{key}.json"
 
@@ -113,7 +116,7 @@ def _arxiv_query_string(query: str) -> str:
 
 async def _query_arxiv(query: str, limit: int, *, phrase: bool = True) -> list[Paper]:
     params = {
-        "search_query": f"all:{_arxiv_query_string(query) if phrase else query.strip()}",
+        "search_query": f"all:{_arxiv_query_string(query)}" if phrase else conjunctive_query(query),
         "start": 0,
         "max_results": str(limit),
         "sortBy": "relevance",
@@ -213,14 +216,14 @@ def _keep_relevant(papers: list[Paper], queries: list[str]) -> tuple[list[Paper]
 
     返回 (保留, 剔除)。查询里没有可用词时不做过滤（不要凭空拦掉搜索）。
     """
-    tokens = _distinctive_tokens(queries)
-    if not tokens:
-        return papers, []
+    gate = Gate(queries)
     kept, dropped = [], []
-    for p in papers:
-        blob = f"{p.title} {p.abstract or ''}".lower()
-        (kept if any(t in blob for t in tokens) else dropped).append(p)
+    for paper in papers:
+        reason = gate.reason(paper.title, paper.abstract)
+        paper.relevance_note = reason or "题名/摘要满足核心主题约束"
+        (dropped if reason else kept).append(paper)
     return kept, dropped
+
 
 
 async def search_papers(
@@ -228,11 +231,13 @@ async def search_papers(
     *,
     limit: int | None = None,
     mock: bool = False,
+    topic: str = "",
+    mode: str = "overview",
 ) -> tuple[list[Paper], str]:
     """Returns (papers, source) where source is arxiv | cache | mock."""
     # limit=None → 用配置的默认值；正整数 → 上限；0 → 不设上限（下游已按 50 兜底）
     limit = config.PAPER_LIMIT if limit is None else max(0, limit)
-    per_query = limit or 10          # 不限篇数时，每条查询仍要一个合理的抓取量
+    per_query = min(50, max(15, (limit or 10) * 3))          # 不限篇数时，每条查询仍要一个合理的抓取量
     take = limit or 50
 
     if mock:
@@ -249,7 +254,7 @@ async def search_papers(
             try:
                 got = await _query_arxiv(q, per_query)
                 if not got and _arxiv_query_string(q) != q.strip():
-                    # the phrase was too narrow: widen to the bag of words once
+                    # Widen aliases while retaining conjunctions between core concepts.
                     got = await _query_arxiv(q, per_query, phrase=False)
                 return got
             except Exception as exc:  # noqa: BLE001
@@ -261,7 +266,7 @@ async def search_papers(
 
     pending: list[tuple[str, Path]] = []
     for q in queries:
-        cache_file = _cache_path(q)
+        cache_file = _cache_path(q, per_query)
         if cache_file.exists():
             try:
                 cached = json.loads(cache_file.read_text(encoding="utf-8"))
@@ -287,11 +292,13 @@ async def search_papers(
         except Exception as exc:  # noqa: BLE001 - 单个来源故障不影响其余候选
             return exc
 
-    query = " ".join(queries)[:300]
+    # Repeating three variants in one provider query diluted the core object.
+    query = (queries[0] if queries else topic)[:300]
+    pmc_query = re.sub(r"\ball:", "", conjunctive_query(query)) or query
     calls = [_fetch_one(q) for q, _ in pending]
     calls.extend([
-        _sources.openalex_search(query, max(limit, 10)),
-        _sources.europepmc_search(query, max(limit, 10)),
+        _sources.openalex_search(query, per_query),
+        _sources.europepmc_search(pmc_query, per_query),
     ])
     use_web = config.llm_ready()
     if use_web:
@@ -365,25 +372,56 @@ async def search_papers(
 
     # 相关性闸：arXiv 在"罕见词查不到"时会**丢掉那个词**，只用剩下的通用词去匹配。
     # 例如 delgocitinib synthesis 会退化成 synthesis，返回一堆图像/语音合成论文。
-    # 所以每篇候选必须至少命中一个"有信息量"的查询词，否则不进精读。
-    kept, dropped = _keep_relevant(fresh, queries)
+    # 每篇候选先满足核心研究对象/主题组合，再统一排序后进入精读。
+    gate = Gate(queries, topic)
+    kept, dropped = [], []
+    for paper in fresh:
+        reason = gate.reason(paper.title, paper.abstract)
+        paper.relevance_note = reason or "题名/摘要满足核心主题约束"
+        (dropped if reason else kept).append(paper)
+    recorder = perf.current()
+    screening = {"candidates": len(fresh), "kept": len(kept), "mode": mode,
+                 "excluded": [{"paper_id": p.paper_id, "title": p.title, "reason": p.relevance_note} for p in dropped]}
     if dropped and not kept:
+        if recorder:
+            recorder.record("screening", 0, "error", source="相关性筛选", **screening, selected=0, source_errors=errors)
         names = "、".join(x.title[:36] for x in dropped[:3])
         raise ToolError(
             "search_papers",
             f"检索到的 {len(dropped)} 篇都和主题词无关（只在通用词上命中，如《{names}》），已全部剔除。"
-            f"arXiv 对罕见术语/化合物名覆盖很差，可以换英文主题名，或直接在输入框旁「上传论文」把 PDF 带进来。",
+            "请核对核心研究对象与同义词，扩大数据库或引文检索，也可上传已确认相关的论文；不使用偏题材料补足篇数。",
             retryable=True,
         )
     fresh = kept
 
-    papers = fresh[:take]
+    unique, seen = [], set()
+    for paper in fresh:
+        key = re.sub(r"\W+", "", paper.title.casefold())
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(classify_paper(paper))
+    order = ranker.bm25_order(" ".join(queries), [p.model_dump() for p in unique])
+    ranked = [unique[i] for i, _ in order]
+    for i, score in order:
+        unique[i].search_score = round(score, 4)
+    if mode == "empirical":
+        priority = {"empirical": 0, "dataset": 0, "unknown": 1, "survey": 2, "theory": 2}
+        ranked.sort(key=lambda p: priority[p.paper_type])
+    papers = ranked[:take]
+    if recorder:
+        recorder.record("screening", 0, "ok", source="相关性筛选", **screening,
+                        selected=len(papers), requested=take, source_errors=errors,
+                        coverage_note=f"符合当前约束的论文不足 {take} 篇，保留 {len(papers)} 篇，不用偏题材料补足" if len(papers) < take else "")
     source = "cache" if papers and all(p.fetched_from_cache for p in papers) else "arxiv"
     if extra_note and "补了" in extra_note:
         source = f"{source}+多源"
     if web_added:
         source = f"{source}+web（联网补 {web_added} 篇）"
     notes = errors + ([web_note] if web_note else [])
+    notes.append(f"候选 {len(fresh) + len(dropped)} 篇，核心主题筛除 {len(dropped)} 篇，统一排序后选入 {len(papers)} 篇")
+    if len(papers) < take:
+        notes.append(f"符合当前约束的论文不足 {take} 篇，保留 {len(papers)} 篇，不用偏题材料补足；来源失败时覆盖可能不完整")
     if notes:
         source += "；" + "；".join(notes)
     return papers, source

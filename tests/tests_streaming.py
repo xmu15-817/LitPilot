@@ -233,8 +233,10 @@ class StageTimings(unittest.IsolatedAsyncioTestCase):
              patch.object(sources, "europepmc_search", provider("pmc", ([], None))), \
              patch.object(search, "_web_discovered", provider("web", ([], ""))), perf.scope() as recorder:
             await asyncio.wait_for(search.search_papers(["HotpotQA"]), 1)
-        self.assertEqual(len(recorder.records), 4)
-        self.assertEqual({t["stage"] for t in recorder.records}, {"database", "web_search"})
+        timings = [r for r in recorder.records if r["stage"] != "screening"]
+        self.assertEqual(len(timings), 4)
+        self.assertEqual({t["stage"] for t in timings}, {"database", "web_search"})
+        self.assertEqual(recorder.records[-1]["stage"], "screening")
 
 
 if __name__ == "__main__":

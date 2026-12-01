@@ -33,6 +33,7 @@ import llm
 import rerank as rerank_mod
 import sources
 import venues
+from tools.relevance import Gate
 from schema import Paper
 from tools.base import ToolError
 from tools.search_papers import _arxiv_query_string, _parse_atom, _query_arxiv
@@ -46,7 +47,7 @@ FIND_CACHE_DIR = config.DATA_DIR / "cache" / "find"
 FIND_CACHE_TTL_S = 6 * 3600
 # 检索逻辑（源、排序、判重）一变，旧缓存就不再代表"现在的答案"。版本进 key，
 # 免得改了代码之后还要手动删 data/cache —— 也免得演示时端出一份昨天的错误结果。
-FIND_CACHE_VERSION = 7  # 检索调度和超时策略变化，旧结果不再复用
+FIND_CACHE_VERSION = 8  # 核心主题筛选规则变化，旧结果不再复用
 
 ARXIV_ID_RE = re.compile(r"(?:arxiv[:/\s]*)?\b(\d{4}\.\d{4,5})(?:v\d+)?\b", re.I)
 DOI_RE = re.compile(r"\b(10\.\d{4,9}/[^\s\"'<>]+)")
@@ -118,7 +119,7 @@ def _item(paper: Paper, *, source: str, score: float, why: str, doi: str = "") -
         "authors": paper.authors[:6],
         "venue": paper.venue,
         "comment": paper.comment,
-        "abstract": (paper.abstract or "")[:400],
+        "abstract": (paper.abstract or "")[:5000],
         "url": paper.url,
         "pdf_url": paper.pdf_url,
         "doi": doi,
@@ -489,6 +490,7 @@ async def _expanded_search(query: str, limit: int) -> tuple[list[dict], list[str
 
 
 _PROGRESS = ContextVar("find_progress", default=None)
+_FOCUS = ContextVar("find_focus", default=None)
 
 
 def _publish(event):
@@ -501,6 +503,9 @@ async def _reported_source(source, call, *, timeout=None, plain=False, phase="pr
     rows, err = await perf.measured("database", _source_result(call, timeout=timeout, plain=plain),
                                     source=source, phase=phase)
     items = [_item(p, source="arXiv", score=0.9, why="arXiv 相关度") for p in rows] if source == "arXiv" and rows and isinstance(rows[0], Paper) else rows
+    gate = _FOCUS.get()
+    if gate:
+        items = [item for item in items if not gate.reason(item["title"], item.get("abstract", ""))]
     _publish({"type": "source", "source": source, "phase": phase, "items": items,
               "error": _why(err) if err else ""})
     return rows, err
@@ -508,12 +513,14 @@ async def _reported_source(source, call, *, timeout=None, plain=False, phase="pr
 
 async def find(query: str, *, limit: int = 10, mock: bool = False, on_event=None) -> dict:
     token = _PROGRESS.set(on_event)
+    focus_token = _FOCUS.set(None)
     try:
         with perf.scope(lambda row: _publish({"type": "timing", **row})) as timings:
             result = await _find(query, limit=limit, mock=mock)
             return {**result, "timings": list(timings.records)}
     finally:
         _PROGRESS.reset(token)
+        _FOCUS.reset(focus_token)
 
 
 async def _find(query: str, *, limit: int = 10, mock: bool = False) -> dict:
@@ -547,6 +554,8 @@ async def _find(query: str, *, limit: int = 10, mock: bool = False) -> dict:
     en_q, trans_note = (q, "") if aid or doi else await perf.measured("translation", _english_query(q, mock=mock))
     if trans_note:
         notes.append(trans_note)
+    if not aid and not doi:
+        _FOCUS.set(Gate([en_q], q))
     try:
         if aid:
             items, err = await _reported_source("arXiv", _arxiv_by_id(aid), plain=True)
@@ -637,8 +646,14 @@ async def _find(query: str, *, limit: int = 10, mock: bool = False) -> dict:
     except Exception as exc:  # noqa: BLE001
         raise ToolError("find", f"{type(exc).__name__}: {exc}") from exc
 
+    if not aid and not doi:
+        gate = _FOCUS.get()
+        relevant = [item for item in items if not gate.reason(item["title"], item.get("abstract", ""))]
+        if len(relevant) < len(items):
+            notes.append(f"核心主题约束筛除了 {len(items) - len(relevant)} 条偏题候选")
+        items = relevant
     if not items:
-        raise ToolError("find", "没有找到匹配的论文；换个说法、给英文题名，或直接给 arXiv 编号/DOI", retryable=True)
+        raise ToolError("find", "没有找到满足核心主题的论文；可细化研究对象，或直接给题名、arXiv 编号/DOI", retryable=True)
 
     items, merged = _dedupe_counted(items)
     if merged:

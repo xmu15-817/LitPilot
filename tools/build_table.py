@@ -12,7 +12,7 @@ research assistant does.
 from __future__ import annotations
 
 from schema import (
-    Claim, EvidenceLevel, ExtractedField, Paper, PaperStatus, TableRow,
+    Claim, EvidenceLevel, ExtractedField, MissingReason, Paper, PaperStatus, TableRow,
 )
 from tools.comparisons import comparison_summary, shared_datasets
 
@@ -55,6 +55,16 @@ def build_rows(
                 used_in_conclusion=level in (EvidenceLevel.A, EvidenceLevel.B),
                 from_cache=paper.fetched_from_cache,
                 field_evidence=dict(field.field_evidence) if field else {},
+                paper_type=field.paper_type if field else paper.paper_type,
+                type_reason=field.type_reason if field else paper.type_reason,
+                review_scope=field.review_scope if field else "",
+                taxonomy=field.taxonomy if field else "",
+                key_findings=field.key_findings if field else "",
+                literature_datasets=list(field.literature_datasets) if field else [],
+                missing_reasons=dict(field.missing_reasons) if field else {
+                    name: MissingReason(code="extraction_failed", message="本轮未生成抽取记录，请查看执行步骤中的失败原因并核对原文")
+                    for name in ("method", "dataset", "metrics")},
+                supplement_status=field.supplement_status if field else "not_needed",
             )
         )
     return rows

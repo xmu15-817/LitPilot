@@ -34,7 +34,9 @@ from tools import build_rows, compare_paragraph, ccr, fetch_pdf, parse_sections
 from tools import extract_claims, search_papers, verify_citation
 from tools.base import ToolError
 from tools.cell_evidence import verify_cells
+from tools.extract_claims import _merge_supplement
 from tools.comparisons import compare_metrics
+from tools.paper_profile import missing_reasons
 from tools.verify_citation import normalize
 from trace import Trace
 
@@ -46,6 +48,7 @@ class State:
     topic: str
     mock: bool
     inject_fault: bool
+    review_mode: str = "overview"
     papers: list[Paper] = field(default_factory=list)
     pages: dict[str, list[str]] = field(default_factory=dict)
     sections: dict[str, list[dict]] = field(default_factory=dict)
@@ -196,10 +199,14 @@ async def _extract(st: State, tr: Trace, paper: Paper, index: int, *, from_abstr
     status = "retry" if retry else "ok"
 
     attempt = 0
+    previous = st.fields.get(paper.paper_id)
+    allow_supplement = previous is None or previous.supplement_status in {"not_needed", "abstract_only"}
     while True:
         try:
             field, claims, label = await extract_claims(
-                paper, sections, mock=st.mock, from_abstract=from_abstract, hint=hint
+                paper, sections, mock=st.mock, from_abstract=from_abstract, hint=hint,
+                pages=st.pages.get(paper.paper_id),
+                allow_supplement=allow_supplement,
             )
             break
         except ToolError as exc:
@@ -220,6 +227,11 @@ async def _extract(st: State, tr: Trace, paper: Paper, index: int, *, from_abstr
             )
             await tr.pause(0.25)
 
+    if previous and not allow_supplement:
+        _merge_supplement(field, previous)
+        field.supplement_status = previous.supplement_status
+        field.targeted_passages = previous.targeted_passages
+        missing_reasons(field)
     st.fields[paper.paper_id] = field
     st.claims[paper.paper_id] = claims
     tr.emit(
@@ -232,6 +244,10 @@ async def _extract(st: State, tr: Trace, paper: Paper, index: int, *, from_abstr
             "dataset": field.dataset,
             "metrics": [f"{m.name}={m.value}" for m in field.metrics],
             "complete": field.complete,
+            "paper_type": field.paper_type,
+            "supplement_status": field.supplement_status,
+            "targeted_passages": field.targeted_passages,
+            "missing_reasons": {name: reason.model_dump() for name, reason in field.missing_reasons.items()},
         },
         decision="进入证据校验" if not retry else "重试结果进入证据校验",
     )
@@ -426,8 +442,11 @@ def _metrics(st: State, duration: float, tr: Trace | None = None,
     all_claims = st.all_claims()
     rate, ok, total = ccr(all_claims)
     extracted = [f for f in st.fields.values()]
-    complete = sum(1 for f in extracted if f.complete)
+    complete = sum(1 for f in extracted if f.complete and f.paper_type not in {"survey", "theory"})
     papers = len(st.papers)
+    background = sum(1 for p in st.papers
+                     if (st.fields[p.paper_id].paper_type if p.paper_id in st.fields else p.paper_type) in {"survey", "theory"})
+    experimental = papers - background
     paused = tr.paused_s if tr else 0.0
     u = llm.usage_of(usage_bucket)
     return Metrics(
@@ -435,9 +454,11 @@ def _metrics(st: State, duration: float, tr: Trace | None = None,
         claims_total=total,
         claims_verified=ok,
         papers_with_claims=sum(1 for p in st.papers if st.claims.get(p.paper_id)),
-        # denominator is every candidate paper, not only the ones that yielded a
-        # field: a run where 3 of 5 papers died must not look "85% complete".
-        field_completeness=round(complete / papers, 3) if papers else 0.0,
+        # Background material has its own fields. Failed experimental/unknown
+        # candidates still count in the denominator; they are not silently dropped.
+        field_completeness=round(complete / experimental, 3) if experimental else 0.0,
+        field_papers_total=experimental,
+        background_papers=background,
         level_dist=_level_counts(all_claims),
         extract_retries=st.retries,
         failures=st.failures,
@@ -471,6 +492,8 @@ def _result(run_id: str, st: State, plan: dict, metrics: Metrics, started: str,
         finished_at=datetime.now().astimezone().isoformat(timespec="seconds"),
         comparisons=compare_metrics(st.rows),
         timings=list(perf.current().records) if perf.current() else [],
+        review_mode=st.review_mode,
+        search_screening=next((r for r in reversed(perf.current().records) if r["stage"] == "screening"), {}) if perf.current() else {},
     )
 
 
@@ -496,6 +519,7 @@ async def _execute(
     uploads: list[Paper] | None = None,
     limit: int | None = None,
     confirm_queries: bool = False,
+    review_mode: str = "overview",
 ) -> RunResult:
     started = datetime.now().astimezone().isoformat(timespec="seconds")
     t0 = time.perf_counter()
@@ -503,7 +527,7 @@ async def _execute(
     recorder = perf.current()
     if recorder:
         def record_timing(row):
-            node = "fetch" if row["stage"] == "download" else "search"
+            node = {"download": "fetch", "targeted_extraction": "extract"}.get(row["stage"], "search")
             label = row.get("source") or row.get("paper_id") or row["stage"]
             tr.emit(node, f"耗时：{label} {row['seconds']:.2f} 秒", status="info",
                     tool="timing", detail=row)
@@ -517,7 +541,7 @@ async def _execute(
         cap = None
     else:
         cap = max(1, limit)
-    st = State(topic=topic, mock=mock, inject_fault=inject_fault, hold=hold_for(run_id),
+    st = State(topic=topic, mock=mock, inject_fault=inject_fault, hold=hold_for(run_id), review_mode=review_mode,
                uploads={p.paper_id for p in uploads})
 
     tr.emit("planner", f"开始：「{_short(topic, 40)}」", status="info",
@@ -614,7 +638,8 @@ async def _execute(
         try:
             await _hold_point(st, tr)
             # 检索这一侧仍给 50 的上限：外部源一次最多也就回这么多，再要也没有
-            papers, source = await search_papers(plan["queries"], mock=mock, limit=cap or 50)
+            papers, source = await search_papers(plan["queries"], mock=mock, limit=cap or 50,
+                                                  topic=topic, mode=review_mode)
         except ToolError as exc:
             st.failures += 1
             tr.emit("search", f"检索失败：{errors.explain(exc.reason)}", tool="search_papers", status="error",

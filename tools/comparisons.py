@@ -28,11 +28,15 @@ def shared_datasets(rows):
 def compare_metrics(rows):
     checks = []
     for left, right in combinations(rows, 2):
+        if left.paper_type in {"survey", "theory"} or right.paper_type in {"survey", "theory"}:
+            continue
         for a in left.metrics:
             for b in right.metrics:
                 if not a.name.strip() or _norm(a.name) != _norm(b.name):
                     continue
                 missing, differences, conditions = [], [], {}
+                if any(m.result_origin != "own_experiment" or m.origin_evidence.status != "located" for m in (a, b)):
+                    missing.append("包含引用成果或归属未确认的数值，不纳入作者原创实验的直接比较")
                 for name in CONDITIONS:
                     x, y = getattr(a, name).strip(), getattr(b, name).strip()
                     label = CONDITION_LABELS[name]

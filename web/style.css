@@ -1063,3 +1063,10 @@ dialog.settings::backdrop { background: rgba(24, 28, 34, .38); }
 .comparison-check { margin: 12px 0; padding: 10px; background: #faf8f4; overflow-wrap: anywhere; }
 #comparability { margin: 12px 0; }
 #comparability > summary { cursor: pointer; }
+.paper-type, .metric-origin { display: inline-block; padding: 2px 7px; margin: 4px 0; border-radius: 5px; background: #edf2f7; color: #344963; font-size: 12px; }
+.missing-field { color: #6b7280; font-size: 12px; line-height: 1.6; }
+.missing-field p { margin: 5px 0; }
+.metric-clues { margin-top: 10px; }
+#backgroundPanel, #searchScreening { margin: 12px 0; }
+#backgroundPanel > summary, #searchScreening > summary { cursor: pointer; font-weight: 600; padding: 8px 0; }
+#backgroundPanel table { width: 100%; }

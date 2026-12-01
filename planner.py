@@ -68,8 +68,8 @@ def _heuristic_queries(topic: str) -> list[str]:
     words = [w for w in base.split(" ") if w]
     queries = [base]
     if len(words) >= 2:
-        queries.append(" ".join(words[:2]))
-    queries.append(f"{base} survey")
+        queries.append(f"{base} evaluation")
+    queries.append(f"{base} experiments")
     seen, out = set(), []
     for q in queries:
         key = q.lower()
@@ -82,7 +82,7 @@ def _heuristic_queries(topic: str) -> list[str]:
 async def _llm_queries(topic: str) -> list[str]:
     system = (
         "你是文献检索助手。把用户的研究题目转成 3 条 arXiv 英文检索式，"
-        '只输出 JSON：{"queries": ["...", "...", "..."]}。检索式要短，2-6 个关键词。'
+        '只输出 JSON：{"queries": ["...", "...", "..."]}。每条保留核心研究对象，不能只剩 AI 等泛词；检索式要短，2-6 个关键词。'
     )
     data = await llm.chat_json(system, f"研究题目：{topic}", temperature=0.0)
     queries = [str(q).strip() for q in (data.get("queries") or []) if str(q).strip()]
