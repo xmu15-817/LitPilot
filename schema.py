@@ -281,7 +281,7 @@ class TraceEvent(BaseModel):
 
 # ---------- 论文核对（Paper Source Verifier） ----------
 # 与 RunResult 分开：核对是"对外部来源的取证"，不产出综述结论。
-# 判定标签沿用 workbuddy skill 的六个，外加 SELF（本文自身实验数据，不适用外部核对）。
+# 判定标签沿用内部核对脚本的六个，外加 SELF（本文自身实验数据，不适用外部核对）。
 
 class ClaimVerdict(str, Enum):
     VERIFIED = "VERIFIED"          # 来源可访问且原文含该数值，口径一致

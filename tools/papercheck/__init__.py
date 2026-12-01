@@ -1,7 +1,7 @@
 """论文核对三件套（vendored）。
 
-来源：`C:\\Users\\lkj15\\WorkBuddy\\2026-11-23-19-08-57\\paper-source-verifier\\scripts`
-（author: 本人的 workbuddy skill「paper-source-verifier」，2026-11-23 复制）。
+来源：团队内部的论文核对脚本，2026-11-23 整理为 vendored 副本随本项目发布。
+只依赖标准库；对外接口在 ``tools/papercheck/__init__.py`` 里，许可与归属见文末。
 
 原样复制、未改逻辑，理由有两条：
 1. 它们只用标准库，直接 import 比再实现一遍单位换算/DOI 解析可靠；

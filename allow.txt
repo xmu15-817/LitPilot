@@ -1,0 +1,16 @@
+# 公开性检查的白名单：每行一个"相对仓库根的路径"（不是行号）。
+#
+# 只放两类：
+#   1) 检查器自身（规则文本会自命中，已在脚本内跳过，这里不重复）；
+#   2) 明确的待办：文件暂时留在仓库里，但已记录问题，等决策后处理。
+#
+# 目前挂在这里的 4 个文件都涉及"部署源还没统一"（见 README 的部署说明）：
+#   render.yaml            还写着从个人 HF Space 拉代码
+#   scripts/push_space.ps1 本机 Git 路径 + HF 地址 + 私钥文件名
+#   scripts/push_space.cmd 同上
+#   scripts/push_github.cmd 示例 URL 里带个人账号
+# 处理方式二选一：改成从 GitHub 拉取并脱敏，或从仓库移除（本地保留）。
+render.yaml
+scripts/push_space.ps1
+scripts/push_space.cmd
+scripts/push_github.cmd

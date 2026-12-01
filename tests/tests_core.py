@@ -447,11 +447,11 @@ class Settings(unittest.TestCase):
     def test_masked_key_never_leaks_the_middle(self):
         import config
 
-        with mock.patch.object(config, "DEEPSEEK_API_KEY", "sk-abcdefghijklmnop1234"):
+        with mock.patch.object(config, "DEEPSEEK_API_KEY", "sk-test-0000000000000000"):
             hint = config.masked_key()
-        self.assertTrue(hint.startswith("sk-abc"))
-        self.assertTrue(hint.endswith("1234"))
-        self.assertNotIn("defghijklmnop", hint)
+        self.assertTrue(hint.startswith("sk-tes"))
+        self.assertTrue(hint.endswith("0000"))
+        self.assertNotIn("est-000", hint[3:])
 
     def test_placeholder_key_is_not_a_key(self):
         import config

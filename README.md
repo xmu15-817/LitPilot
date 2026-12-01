@@ -254,6 +254,16 @@ DEEPSEEK_API_KEY=sk-你的key
 
 ## 评测
 
+提交前先跑一次公开性检查，拦住本机路径、私钥文件名和 Key：
+
+```powershell
+.\.venv\Scripts\python.exe scripts\check_public.py        # 检查已跟踪文件
+.\.venv\Scripts\python.exe scripts\check_public.py --all  # 连未跟踪的也算上
+```
+
+它扫的是本机用户目录路径、用户目录环境变量、私钥块、`sk-…` 形式的 Key、个人 HF 空间这些
+不该出现在公开仓库里的东西。误报在该行写 `public-check: allow`，或把文件写进 `allow.txt`。
+
 评测集 `evals/tasks.json`：20 条任务（中英混合，easy/medium/hard 三级）。
 
 ```powershell
