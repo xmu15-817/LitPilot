@@ -932,6 +932,22 @@ dialog.settings::backdrop { background: rgba(24, 28, 34, .38); }
 .key-row { display: flex; gap: 8px; }
 .key-row input { flex: 1; min-width: 0; }
 .key-row .mini { margin: 0; flex: none; }
+
+/* API Key：眼睛按钮嵌在输入框里，替代原来那句「显示/隐藏」文字按钮 */
+.key-input { position: relative; display: flex; flex: 1; min-width: 0; }
+.key-input input { flex: 1; min-width: 0; padding-right: 34px; }
+.key-eye {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  width: 28px; height: 26px; padding: 0; border: 0; border-radius: 6px;
+  background: transparent; color: var(--muted); cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.key-eye svg { width: 17px; height: 17px; }
+.key-eye:hover { color: var(--accent); background: #f1f4f9; }
+.key-eye.on { color: var(--accent); }
+/* Edge/IE 自带一个"显示密码"的眼睛，会和我们的重复：藏掉系统的 */
+.key-input input::-ms-reveal,
+.key-input input::-ms-clear { display: none; }
 .settings-status { margin: 0 16px 10px; font-size: 12px; line-height: 1.6; color: var(--muted); }
 .settings-status.ok { color: var(--a); }
 .settings-status.error { color: var(--d); }

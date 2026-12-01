@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>LitPilot · 工作台</title>
-<link rel="stylesheet" href="/web/style.css?v=60" />
+<link rel="stylesheet" href="/web/style.css?v=64" />
 </head>
 <body>
 <div class="workspace">
@@ -395,8 +395,12 @@
     <label class="settings-field">
       <span>API Key</span>
       <span class="key-row">
-        <input id="setKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…" />
-        <button class="mini" id="setKeyToggle" type="button">显示</button>
+        <div class="key-input">
+          <input id="setKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…" />
+          <button class="key-eye" id="setKeyToggle" type="button" aria-label="显示 Key" title="显示 Key">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+        </div>
       </span>
     </label>
     <label class="settings-field">
@@ -431,6 +435,6 @@
   </footer>
 </dialog>
 
-<script src="/web/app.js?v=63"></script>
+<script src="/web/app.js?v=64"></script>
 </body>
 </html>

@@ -2760,8 +2760,7 @@ function fillSettingsForm(s) {
   // 保存完 / 每次打开都是空表单：当前配置只在上面的绿色提醒条里显示。
   // 之前会把已保存的地址回填进来，容易被当成"还没保存的编辑内容"。
   $("setKey").value = "";
-  $("setKey").type = "password";
-  $("setKeyToggle").textContent = "显示";
+  setKeyRevealed(false);
   $("setKey").placeholder = "sk-…";
   $("setBase").value = "";
   $("setClear").hidden = !(s && s.has_key);
@@ -2894,11 +2893,24 @@ function settingsStatus(msg, isError) {
   el.className = "settings-status " + (isError ? "error" : "ok");
 }
 
-function toggleKeyVisibility() {
+const EYE_ON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18"/><path d="M10.6 6.1A10.4 10.4 0 0 1 12 6c6.4 0 10 6 10 6a17 17 0 0 1-3.2 3.7"/><path d="M6.1 8.3A17.4 17.4 0 0 0 2 12s3.6 6 10 6a10 10 0 0 0 3.6-.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
+
+/* 只留眼睛：睁眼 = 明文可见，闭眼 = 已隐藏（按钮文字会破坏这个形态，统一走这个函数） */
+function setKeyRevealed(shown) {
   const input = $("setKey");
-  const nowShown = input.type === "text";
-  input.type = nowShown ? "password" : "text";
-  $("setKeyToggle").textContent = nowShown ? "显示" : "隐藏";
+  const btn = $("setKeyToggle");
+  if (!input || !btn) return;
+  input.type = shown ? "text" : "password";
+  btn.innerHTML = shown ? EYE_ON : EYE_OFF;
+  btn.classList.toggle("on", shown);
+  const label = shown ? "隐藏 Key" : "显示 Key";
+  btn.setAttribute("aria-label", label);
+  btn.title = label;
+}
+
+function toggleKeyVisibility() {
+  setKeyRevealed($("setKey").type !== "text");
 }
 
 async function saveSettings() {
