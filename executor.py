@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 import config
+import perf
 import errors
 import hitl
 import llm
@@ -463,6 +464,7 @@ def _result(run_id: str, st: State, plan: dict, metrics: Metrics, started: str,
         metrics=metrics,
         started_at=started,
         finished_at=datetime.now().astimezone().isoformat(timespec="seconds"),
+        timings=list(perf.current().records) if perf.current() else [],
     )
 
 
@@ -472,7 +474,7 @@ async def execute(run_id: str, topic: str, **kwargs) -> RunResult:
     以前是"每轮开头清空全局计数器"，一旦同进程里有 chat / 追问在跑，
     它们的花费就会被算进这一轮的成本——答辩时那个 $0.0x 就成了假数。
     """
-    with llm.usage_scope() as bucket:
+    with llm.usage_scope() as bucket, perf.scope():
         return await _execute(run_id, topic, usage_bucket=bucket, **kwargs)
 
 
@@ -492,6 +494,14 @@ async def _execute(
     started = datetime.now().astimezone().isoformat(timespec="seconds")
     t0 = time.perf_counter()
     tr = trace or Trace(run_id)
+    recorder = perf.current()
+    if recorder:
+        def record_timing(row):
+            node = "fetch" if row["stage"] == "download" else "search"
+            label = row.get("source") or row.get("paper_id") or row["stage"]
+            tr.emit(node, f"耗时：{label} {row['seconds']:.2f} 秒", status="info",
+                    tool="timing", detail=row)
+        recorder.callback = record_timing
     uploads = list(uploads or [])
     # limit 的语义要精确：None = 默认 5 篇；0 = 不设上限（带进来多少读多少）；N = 取前 N 篇。
     # 不在这里偷偷改成 50 或 20——界面写「无上限」就得真的没有上限。

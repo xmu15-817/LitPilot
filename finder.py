@@ -21,6 +21,9 @@ import hashlib
 import json
 import re
 import time
+from contextvars import ContextVar
+
+import perf
 from datetime import date
 
 import httpx
@@ -221,7 +224,9 @@ def _dedupe_counted(items: list[dict]) -> tuple[list[dict], int]:
         norm = _norm_title(item["title"])
         dup = next(
             (k for k in kept
-             if _norm_title(k["title"]) == norm or _similarity(k["title"], item["title"]) >= 0.94),
+             if (item.get("doi") and (k.get("doi") or "").casefold() == item["doi"].casefold())
+             or (item.get("paper_id") and k.get("paper_id") == item["paper_id"])
+             or _norm_title(k["title"]) == norm or _similarity(k["title"], item["title"]) >= 0.94),
             None,
         )
         if dup is None:
@@ -461,17 +466,17 @@ async def _expanded_search(query: str, limit: int) -> tuple[list[dict], list[str
         return [], []
     deadline = asyncio.get_running_loop().time() + config.FIND_SOURCE_TIMEOUT_S
     try:
-        variants = await asyncio.wait_for(_llm_variants(query, mock=False),
-                                         timeout=config.FIND_SOURCE_TIMEOUT_S)
+        variants = await perf.measured("query_expansion", asyncio.wait_for(_llm_variants(query, mock=False),
+                                         timeout=config.FIND_SOURCE_TIMEOUT_S))
     except asyncio.TimeoutError:
         return [], ["模型扩展检索超时，已使用原查询的结果"]
     if not variants:
         return [], []
     remaining = max(0.001, deadline - asyncio.get_running_loop().time())
     results = await asyncio.gather(*(
-        _source_result(search(v, max(5, limit // 3)), timeout=remaining)
+        _reported_source(name, search(v, max(5, limit // 3)), timeout=remaining, phase="expanded")
         for v in variants
-        for search in (sources.openalex_search, sources.europepmc_search)
+        for name, search in (("OpenAlex", sources.openalex_search), ("Europe PMC", sources.europepmc_search))
     ))
     extras = [item for items, _ in results for item in items]
     notes = []
@@ -483,7 +488,35 @@ async def _expanded_search(query: str, limit: int) -> tuple[list[dict], list[str
     return extras, notes
 
 
-async def find(query: str, *, limit: int = 10, mock: bool = False) -> dict:
+_PROGRESS = ContextVar("find_progress", default=None)
+
+
+def _publish(event):
+    callback = _PROGRESS.get()
+    if callback:
+        callback(event)
+
+
+async def _reported_source(source, call, *, timeout=None, plain=False, phase="primary"):
+    rows, err = await perf.measured("database", _source_result(call, timeout=timeout, plain=plain),
+                                    source=source, phase=phase)
+    items = [_item(p, source="arXiv", score=0.9, why="arXiv 相关度") for p in rows] if source == "arXiv" and rows and isinstance(rows[0], Paper) else rows
+    _publish({"type": "source", "source": source, "phase": phase, "items": items,
+              "error": _why(err) if err else ""})
+    return rows, err
+
+
+async def find(query: str, *, limit: int = 10, mock: bool = False, on_event=None) -> dict:
+    token = _PROGRESS.set(on_event)
+    try:
+        with perf.scope(lambda row: _publish({"type": "timing", **row})) as timings:
+            result = await _find(query, limit=limit, mock=mock)
+            return {**result, "timings": list(timings.records)}
+    finally:
+        _PROGRESS.reset(token)
+
+
+async def _find(query: str, *, limit: int = 10, mock: bool = False) -> dict:
     q = (query or "").strip()
     if len(q) < 2:
         raise ToolError("find", "查询太短（至少 2 个字符）", retryable=False)
@@ -511,16 +544,16 @@ async def find(query: str, *, limit: int = 10, mock: bool = False) -> dict:
     aid = arxiv_id_of(q) if len(q) <= 80 else None
     doi = doi_of(q)
     # 中文 query 直接打英文源几乎必然 0 命中：先译一次，中文源（DOAJ/Crossref）仍用原文。
-    en_q, trans_note = (q, "") if aid or doi else await _english_query(q, mock=mock)
+    en_q, trans_note = (q, "") if aid or doi else await perf.measured("translation", _english_query(q, mock=mock))
     if trans_note:
         notes.append(trans_note)
     try:
         if aid:
-            items, err = await _source_result(_arxiv_by_id(aid), plain=True)
+            items, err = await _reported_source("arXiv", _arxiv_by_id(aid), plain=True)
             if err is not None:
                 raise ToolError("find", f"arXiv：{_why(err)}", retryable=True)
         elif doi:
-            items, err = await _source_result(_crossref_by_doi(doi), plain=True)
+            items, err = await _reported_source("Crossref", _crossref_by_doi(doi), plain=True)
             if err is not None:
                 raise ToolError("find", f"Crossref：{_why(err)}", retryable=True)
             if not items:
@@ -528,13 +561,13 @@ async def find(query: str, *, limit: int = 10, mock: bool = False) -> dict:
         else:
             (arxiv_papers, arxiv_err), (cross, cross_err), (oa, oa_err), (s2, s2_err), (doaj, doaj_err), \
                 (pmc, pmc_err), (pdb, pdb_err), (extras, extra_notes) = await asyncio.gather(
-                _source_result(_search_arxiv(en_q, limit)),
-                _source_result(_crossref(q, max(3, limit // 2)), plain=True),
-                _source_result(sources.openalex_search(en_q, limit)),
-                _source_result(sources.s2_search(en_q, max(3, limit // 2))),
-                _source_result(sources.doaj_search(q, max(3, limit // 2))),
-                _source_result(sources.europepmc_search(en_q, max(3, limit // 2))),
-                _source_result(sources.pubmed_search(en_q, max(3, limit // 2))),
+                _reported_source("arXiv", _search_arxiv(en_q, limit)),
+                _reported_source("Crossref", _crossref(q, max(3, limit // 2)), plain=True),
+                _reported_source("OpenAlex", sources.openalex_search(en_q, limit)),
+                _reported_source("Semantic Scholar", sources.s2_search(en_q, max(3, limit // 2))),
+                _reported_source("DOAJ", sources.doaj_search(q, max(3, limit // 2))),
+                _reported_source("Europe PMC", sources.europepmc_search(en_q, max(3, limit // 2))),
+                _reported_source("PubMed", sources.pubmed_search(en_q, max(3, limit // 2))),
                 _expanded_search(q, limit),
             )
             notes.extend(extra_notes)
@@ -564,8 +597,8 @@ async def find(query: str, *, limit: int = 10, mock: bool = False) -> dict:
                 searches = {"arXiv": _search_arxiv, "OpenAlex": sources.openalex_search,
                             "Semantic Scholar": sources.s2_search}
                 retried = await asyncio.gather(*(
-                    _source_result(searches[name](broad, max(3, limit // 2)),
-                                   timeout=config.FIND_EXTRA_TIMEOUT_S)
+                    _reported_source(name, searches[name](broad, max(3, limit // 2)),
+                                     timeout=config.FIND_EXTRA_TIMEOUT_S, phase="broad")
                     for name in weak
                 ))
                 for name, (more, err) in zip(weak, retried):
@@ -637,9 +670,9 @@ async def find(query: str, *, limit: int = 10, mock: bool = False) -> dict:
     if exact_title:
         items.sort(key=lambda i: (-i["score"], i.get("year") or 0))
     else:
-        items, rerank_method, rerank_note = await rerank_mod.rerank(
+        items, rerank_method, rerank_note = await perf.measured("rerank", rerank_mod.rerank(
             en_q, items, mock=mock, top=limit,
-        )
+        ))
     if rerank_note:
         notes.append(rerank_note)
     items = items[:limit]

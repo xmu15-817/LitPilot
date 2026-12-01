@@ -177,6 +177,7 @@ class RunResult(BaseModel):
     metrics: Metrics = Field(default_factory=Metrics)
     started_at: str = ""
     finished_at: str = ""
+    timings: list[dict] = Field(default_factory=list)
 
 
 class TraceEvent(BaseModel):

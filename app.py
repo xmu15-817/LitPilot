@@ -35,6 +35,7 @@ import chat
 import diag
 import executor
 import finder
+import search_jobs
 import hitl
 import llm
 import sources
@@ -241,7 +242,7 @@ async def _seed_to_paper(seed: SeedPaper, index: int) -> Paper:
 
 
 def _sse(event: dict) -> str:
-    return f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+    return f"id: {event.get('seq', 0)}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
 
 
 _RUN_ID_RE = re.compile(r"^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$")
@@ -539,12 +540,59 @@ async def intent(req: FindRequest) -> dict:
 @app.post("/api/find")
 async def find(req: FindRequest) -> dict:
     """找论文：四源召回 + 去重合并 + BM25/模型重排。不写综述；重排只在需要时才调模型。"""
-    limit = max(1, min(15, req.limit))
+    limit = max(1, min(50, req.limit))
     mock = config.DEFAULT_MOCK if req.mock is None else req.mock
     try:
-        return await finder.find(req.query, limit=limit, mock=mock)
+        return await search_jobs.find(req.query, limit=limit, mock=mock)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except ToolError as exc:
         raise HTTPException(status_code=502, detail=exc.reason) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+
+
+@app.post("/api/find/tasks")
+async def start_find(req: FindRequest) -> dict:
+    try:
+        return search_jobs.start(req.query, req.limit,
+                                 config.DEFAULT_MOCK if req.mock is None else req.mock).snapshot()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+
+
+def _find_job(task_id):
+    job = search_jobs.JOBS.get(task_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="搜索已中断或任务记录已过期，请重新搜索")
+    return job
+
+
+@app.get("/api/find/tasks/{task_id}")
+async def find_status(task_id: str) -> dict:
+    return _find_job(task_id).snapshot()
+
+
+@app.get("/api/find/tasks/{task_id}/stream")
+async def find_stream(task_id: str, request: Request, after: int = 0):
+    job = _find_job(task_id)
+    try:
+        cursor = max(0, after, int(request.headers.get("last-event-id", "0")))
+    except ValueError:
+        cursor = max(0, after)
+
+    async def gen():
+        async for event in search_jobs.events(job, cursor):
+            if event is None:
+                yield ": keep-alive\n\n"
+            else:
+                yield f"id: {event['cursor']}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
+        yield "event: end\ndata: {}\n\n"
+
+    return StreamingResponse(gen(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 @app.post("/api/cite")
@@ -731,25 +779,27 @@ async def answer_run(run_id: str, req: AnswerRequest) -> dict:
 
 
 @app.get("/api/runs/{run_id}/stream")
-async def stream(run_id: str) -> StreamingResponse:
+async def stream(run_id: str, request: Request, after: int = 0) -> StreamingResponse:
     run_id = _safe_run_id(run_id)
     entry = RUNS.get(run_id)
     if entry is None and not (config.RUNS_DIR / f"{run_id}.jsonl").exists():
         raise HTTPException(status_code=404, detail="run 不存在")
 
     async def gen():
-        seen = 0
-        for ev in _replay(run_id):
-            seen = ev.get("seq", seen)
-            yield _sse(ev)
-        if entry is None:
-            yield "event: end\ndata: {}\n\n"
-            return
-
-        # each connection gets its own queue: two tabs must both see every event
-        tr = entry["trace"]
-        queue = tr.subscribe()
         try:
+            seen = max(0, after, int(request.headers.get("last-event-id", "0")))
+        except ValueError:
+            seen = max(0, after)
+        tr = entry["trace"] if entry else None
+        queue = tr.subscribe() if tr else None
+        try:
+            for ev in _replay(run_id):
+                if ev.get("seq", 0) > seen:
+                    seen = ev["seq"]
+                    yield _sse(ev)
+            if entry is None:
+                yield "event: end\ndata: {}\n\n"
+                return
             while True:
                 if entry["done"] and seen >= tr.seq:
                     break  # already finished and we have caught up — no 20s wait
@@ -767,7 +817,8 @@ async def stream(run_id: str) -> StreamingResponse:
                 if ev.get("node") == "done":
                     break
         finally:
-            tr.unsubscribe(queue)
+            if tr:
+                tr.unsubscribe(queue)
         yield "event: end\ndata: {}\n\n"
 
     return StreamingResponse(
@@ -775,6 +826,25 @@ async def stream(run_id: str) -> StreamingResponse:
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "Connection": "keep-alive", "X-Accel-Buffering": "no"},
     )
+
+
+@app.get("/api/runs/{run_id}/status")
+async def run_status(run_id: str) -> dict:
+    run_id = _safe_run_id(run_id)
+    if (config.RUNS_DIR / f"{run_id}.json").exists():
+        return {"run_id": run_id, "status": "done", "message": "已经完成"}
+    entry = RUNS.get(run_id)
+    if entry and not entry["done"]:
+        return {"run_id": run_id, "status": "running", "message": "仍在运行"}
+    events = _replay(run_id)
+    if not entry and not events:
+        raise HTTPException(status_code=404, detail="任务不存在或记录已清理")
+    terminal = next((e for e in reversed(events) if e.get("node") == "done"), None)
+    if terminal and terminal.get("detail", {}).get("cancelled"):
+        return {"run_id": run_id, "status": "cancelled", "message": "已取消"}
+    if terminal and terminal.get("status") == "error":
+        return {"run_id": run_id, "status": "failed", "message": terminal.get("title") or "任务失败"}
+    return {"run_id": run_id, "status": "interrupted", "message": "已中断：服务重启或任务已终止"}
 
 
 def _replay(run_id: str) -> list[dict]:
@@ -1053,7 +1123,7 @@ async def find_similar(request: Request, filename: str = "upload.pdf",
         return [], None
 
     match, related = await asyncio.gather(
-        match_original(), finder.find(topic, limit=limit, mock=use_mock), return_exceptions=True,
+        match_original(), search_jobs.find(topic, limit=limit, mock=use_mock), return_exceptions=True,
     )
     matched = False
     uploaded = {**paper, "source": "用户上传", "sources": ["用户上传"], "score": 1.0,

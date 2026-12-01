@@ -398,6 +398,8 @@ function setModule(module) {
 
 /* 把当前会话的内容铺到三栏里 */
 function applySession() {
+  if (state.findActive) { state.findActive.close(); state.findActive = null; }
+  state.findSeq += 1;
   const s = activeSession();
   const module = state.module;
   const chatting = module === "chat";
@@ -447,11 +449,12 @@ function applySession() {
     state.findPicked = new Set();
     state.findCites = {};
     if (s && s.items && s.items.length) {
-      renderFind({ items: s.items, rerank: s.rerank || "bm25", notes: s.notes || [] });
+      renderFind({ items: s.items, rerank: s.rerank || "bm25", notes: s.notes || [], timings: s.timings || [] });
     } else {
       resetFindStage();
     }
     showStage("find");
+    if (s && s.findTaskId) attachFindTask(s.findTaskId, s, null, state.findSeq);
   } else {
     $("verifyArxiv").value = s ? s.arxiv || "" : "";
     $("verifyText").value = s ? s.text || "" : "";
@@ -511,8 +514,10 @@ function whyHttp(status) {
 
 /* ---------- 找论文：上传 PDF，匹配原论文并查找相关工作 ---------- */
 async function findSimilar(file, force) {
+  if (state.findActive) { state.findActive.close(); state.findActive = null; }
   const seq = ++state.findSeq;
   const s = activeSession();
+  if (s) delete s.findTaskId;
   const st = $("findStatus");
   st.hidden = false;
   st.className = "verify-status";
@@ -1111,49 +1116,121 @@ function resetFindStage() {
   $("findCount").textContent = "0 篇";
   $("findRerank").textContent = "";
   state.findItems = [];
+  renderStageTimings("findTimings", []);
 }
 
-async function doFind(query) {
-  const seq = ++state.findSeq;
-  const s = activeSession();
-  if (s) { s.query = query; s.title = query; saveSessions(); renderModules(); }
+const findStarts = new Map();
 
-  $("findList").innerHTML = "";
-  $("findActions").hidden = true;
-  $("findNotes").hidden = true;
+async function doFind(query) {
+  const request = { query: query.trim(), limit: Number($("findLimit").value) || 20, mock: $("mockToggle").checked };
+  const key = JSON.stringify({ ...request, query: request.query.replace(/\s+/g, " ").toLowerCase() });
+  if (state.findActive && state.findActive.key === key && state.findActive.sessionId === state.sessionId) return;
+  if (state.findActive) state.findActive.close();
+  const seq = ++state.findSeq;
+  const session = activeSession();
+  if (session) { session.query = query; session.title = query; saveSessions(); renderModules(); }
+  resetFindStage();
+  state.findPicked.clear();
   const st = $("findStatus");
   st.hidden = false;
   st.className = "verify-status";
-  st.textContent = "正在并行检索多个文献来源，超时来源会自动跳过…";
-
-  let data;
+  st.textContent = "正在并行搜索，文献库返回后立即显示结果…";
+  state.findActive = { key, sessionId: state.sessionId, close() {} };
   try {
-    const res = await fetch("/api/find", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        query,
-        limit: Number($("findLimit").value) || 20,
-        mock: $("mockToggle").checked,
-      }),
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ detail: res.statusText }));
-      throw new Error(err.detail || whyHttp(res.status));
+    if (!findStarts.has(key)) {
+      const pending = fetch("/api/find/tasks", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request),
+      }).then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || whyHttp(response.status));
+        return data;
+      }).finally(() => findStarts.delete(key));
+      findStarts.set(key, pending);
     }
-    data = await res.json();
-  } catch (e) {
-    if (seq !== state.findSeq) return;
-    st.textContent = whyFailed(e, "检索");
+    const data = await findStarts.get(key);
+    if (seq !== state.findSeq || activeSession() !== session) return;
+    if (session) { session.findTaskId = data.task_id; saveSessions(); }
+    attachFindTask(data.task_id, session, key, seq, data);
+  } catch (error) {
+    if (seq !== state.findSeq || activeSession() !== session) return;
+    state.findActive = null;
+    st.textContent = whyFailed(error, "检索");
     st.className = "verify-status error";
-    return;
   }
-  if (seq !== state.findSeq) return;
-  st.hidden = true;
-  state.findItems = data.items || [];
-  state.findPicked.clear();
-  state.findCites = {};
-  if (s) { s.items = state.findItems; s.rerank = data.rerank; s.notes = data.notes || []; saveSessions(); }
-  renderFind(data);
+}
+
+function attachFindTask(taskId, session, key, seq, initial) {
+  if (state.findActive) state.findActive.close();
+  let es = null, timer = null, checking = false, failures = 0, closed = false, cursor = 0;
+  const st = $("findStatus");
+  const current = () => !closed && seq === state.findSeq && state.module === "find" && activeSession() === session;
+  const close = () => { closed = true; if (es) es.close(); clearTimeout(timer); };
+  const terminal = () => {
+    close();
+    if (state.findActive && state.findActive.taskId === taskId) state.findActive = null;
+    if (session) { delete session.findTaskId; saveSessions(); }
+  };
+  const apply = (data) => {
+    if (!current() || (data.cursor || 0) < cursor) return;
+    cursor = Math.max(cursor, data.cursor || 0);
+    const selected = [...state.findPicked].map((i) => state.findItems[i]).filter(Boolean);
+    state.findPicked = new Set((data.items || []).flatMap((item, i) => selected.some((old) =>
+      old.paper_id === item.paper_id || (old.doi && old.doi === item.doi) || old.title === item.title) ? [i] : []));
+    state.findCites = {};
+    if ((data.items || []).length || data.status !== "running") renderFind(data);
+    else renderStageTimings("findTimings", data.timings || []);
+    if (session) {
+      session.items = data.items || []; session.rerank = data.rerank;
+      session.notes = data.notes || []; session.timings = data.timings || []; saveSessions();
+    }
+    st.hidden = false;
+    st.className = "verify-status";
+    if (data.status === "running") {
+      st.textContent = `仍在搜索 · 已完成 ${(data.sources_completed || []).length} 个来源查询，已展示 ${(data.items || []).length} 篇；其余结果会陆续补上`;
+    } else if (data.status === "done") {
+      st.textContent = `搜索已经完成，共 ${(data.items || []).length} 篇`;
+      terminal();
+    } else {
+      st.className = "verify-status error";
+      st.textContent = `搜索${data.status === "failed" ? "失败" : "已中断"}：${data.error || "请重新搜索"}；已返回的论文保留在列表中`;
+      terminal();
+    }
+  };
+  const schedule = () => { clearTimeout(timer); if (current()) timer = setTimeout(check, 4000); };
+  const check = async () => {
+    if (!current() || checking) return;
+    checking = true;
+    try {
+      const response = await fetch(`/api/find/tasks/${taskId}`, { signal: AbortSignal.timeout(5000), cache: "no-store" });
+      if (!current()) return;
+      if (response.status === 404) {
+        st.hidden = false; st.className = "verify-status error";
+        st.textContent = "搜索已中断或记录已过期，请重新搜索；已返回的论文仍然保留";
+        terminal(); return;
+      }
+      if (!response.ok) throw new Error(whyHttp(response.status));
+      failures = 0;
+      apply(await response.json());
+    } catch (error) {
+      if (!current()) return;
+      failures += 1;
+      st.hidden = false;
+      st.textContent = "连接断开，暂时无法确认搜索状态；正在检查连接…";
+      if (failures >= 5) {
+        st.textContent = "连接持续不可用，无法确认搜索状态；刷新页面后可恢复查看，已返回的论文保留";
+        close(); state.findActive = null; return;
+      }
+    } finally { checking = false; schedule(); }
+  };
+  state.findActive = { taskId, key, sessionId: state.sessionId, close };
+  if (initial) apply(initial);
+  if (!current()) return;
+  es = new EventSource(`/api/find/tasks/${taskId}/stream?after=${cursor}`);
+  es.onmessage = (event) => { try { apply(JSON.parse(event.data)); } catch (error) { console.error(error); } };
+  es.onopen = () => { if (current()) check(); };
+  es.onerror = () => { if (current()) check(); else es.close(); };
+  es.addEventListener("end", () => { es.close(); if (current()) check(); });
+  check();
 }
 
 function currentSources() {
@@ -1183,6 +1260,24 @@ function visibleFindItems() {
   else if (state.findSort === "cited") shown.sort((a, b) => (b.it.cited_by || 0) - (a.it.cited_by || 0));
   else if (state.findSort === "auth") shown.sort((a, b) => (b.it.authority || 0) - (a.it.authority || 0));
   return shown;
+}
+
+function renderStageTimings(id, rows) {
+  const node = $(id);
+  node.hidden = !rows.length;
+  node.textContent = "";
+  if (!rows.length) return;
+  const summary = document.createElement("summary");
+  summary.textContent = "分阶段耗时";
+  node.appendChild(summary);
+  const names = { translation: "翻译", query_expansion: "模型扩词", database: "数据库查询", rerank: "模型排序", download: "全文下载", web_search: "模型联网补搜" };
+  for (const row of rows) {
+    const line = document.createElement("p");
+    line.className = "hint";
+    const label = row.stage === "rerank" && row.method === "bm25" ? "关键词排序" : (names[row.stage] || row.stage);
+    line.textContent = `${label}${row.source ? " · " + row.source : ""}${row.paper_id ? " · " + row.paper_id : ""}：${Number(row.seconds).toFixed(2)} 秒${row.cached ? "（缓存）" : ""}${row.status !== "ok" ? "（" + row.status + "）" : ""}`;
+    node.appendChild(line);
+  }
 }
 
 function renderFind(data) {
@@ -1246,7 +1341,8 @@ function renderFind(data) {
   });
   $("findCount").textContent = shown.length === state.findItems.length
     ? `${shown.length} 篇` : `${shown.length} / ${state.findItems.length} 篇`;
-  $("findRerank").textContent = data.rerank === "llm" ? "· 模型重排" : "· 关键词排序";
+  $("findRerank").textContent = data.rerank === "pending" ? (data.status === "running" ? "· 结果陆续返回中" : "· 已保留部分结果") : (data.rerank === "llm" ? "· 模型重排" : "· 关键词排序");
+  renderStageTimings("findTimings", data.timings || []);
   if (data.notes && data.notes.length) {
     $("findNotes").textContent = data.notes.join("　");
     $("findNotes").hidden = false;
@@ -1573,50 +1669,60 @@ function stopWith(msg) {
 
 function listen(runId) {
   if (state.es) state.es.close();
-  const es = new EventSource(`/api/runs/${runId}/stream`);
+  const es = new EventSource(`/api/runs/${runId}/stream?after=${state.traceSeq || 0}`);
   state.es = es;
   state.esRunId = runId;
-  let errCount = 0;
-  es.onopen = () => { errCount = 0; $("streamState").hidden = true; };
-  es.onmessage = (m) => {
-    errCount = 0;
-    $("streamState").hidden = true;
-    let ev;
-    try { ev = JSON.parse(m.data); } catch { return; }
-    // 已经切到别的会话/别的轮次：这条流的事件不该再画进当前界面
-    if (state.runId !== runId) return;
-    pushEvent(ev);
-    if (ev.detail && ev.detail.gate === "queries") openGate(ev.detail);
-    if (ev.node === "done") {
-      state.conclusion = ev.decision || "";
-      es.close();
-      loadResult(runId);
+  let timer = null, checking = false, failures = 0, ended = false;
+  const current = () => state.runId === runId && state.es === es;
+  const close = () => { clearTimeout(timer); es.close(); };
+  const schedule = () => { clearTimeout(timer); if (current() && state.runLive) timer = setTimeout(check, 5000); };
+  const check = async () => {
+    if (!current() || checking) return;
+    checking = true;
+    const el = $("streamState");
+    try {
+      const response = await fetch(`/api/runs/${runId}/status`, { signal: AbortSignal.timeout(5000), cache: "no-store" });
+      if (!current()) return;
+      if (response.status === 404) { close(); runGone(runId, "任务已中断或记录已清理，可重新运行。"); return; }
+      if (!response.ok) throw new Error(whyHttp(response.status));
+      const status = await response.json();
+      if (!current()) return;
+      failures = 0;
+      if (status.status === "done") {
+        close();
+        await loadResult(runId);
+        if (state.runId === runId) { el.hidden = false; el.textContent = "任务已经完成"; }
+      } else if (status.status === "running") {
+        el.hidden = false; el.textContent = "任务仍在运行，已恢复状态检查，后续事件会继续补上";
+        if (ended) { close(); listen(runId); }
+      } else {
+        close(); runGone(runId, status.message || "任务已中断，可重新运行。");
+      }
+    } catch (error) {
+      if (!current()) return;
+      failures += 1;
+      el.hidden = false;
+      el.textContent = "连接断开，暂时无法确认任务状态，正在检查连接…";
+      if (failures >= 5) {
+        close(); runGone(runId, "连接持续不可用，无法确认任务状态；刷新页面后可恢复查看，已有事件保留。");
+      }
+    } finally { checking = false; schedule(); }
+  };
+  es.onopen = () => { if (current()) check(); };
+  es.onmessage = (message) => {
+    if (!current()) return;
+    let event;
+    try { event = JSON.parse(message.data); } catch { return; }
+    pushEvent(event);
+    if (event.detail && event.detail.gate === "queries") openGate(event.detail);
+    if (event.node === "done") {
+      state.conclusion = event.decision || "";
+      ended = true; close(); check();
     }
   };
-  // 服务端把 replay 发完就关流：正常结束时 done 事件已经先到；只收到 end
-  // 说明这一轮没有 done 事件（进程重启 / 被系统杀掉），要明确告诉用户，不能一直转圈。
-  es.addEventListener("end", () => {
-    es.close();
-    if (state.runLive && state.runId === runId) {
-      runGone(runId, "这一轮没有留下结束事件（服务重启或被终止）。事件回放还在，可下载诊断包；点「运行」重新开始。");
-    }
-  });
-  es.onerror = () => {
-    // 浏览器会自动重连，replay 会把漏掉的事件补齐；这里只负责让用户知道"断过"
-    if (!state.runLive) return;
-    $("streamState").hidden = false;
-    errCount += 1;
-    // 连续断三次就别再等它自动重连了：先问服务端这一轮还在不在
-    if (errCount >= 3 && state.runId === runId) {
-      fetch(`/api/runs/${runId}/result`)
-        .then((r) => {
-          if (r.status === 404) {
-            runGone(runId, "服务端已经没有这一轮了（可能重启过）。可下载诊断包，或点「运行」重新开始。");
-          }
-        })
-        .catch(() => {});
-    }
-  };
+  es.addEventListener("end", () => { if (current()) { ended = true; es.close(); check(); } });
+  es.onerror = () => { if (current() && state.runLive) check(); else close(); };
+  check();
 }
 
 /* 跑着的时候：主按钮在「暂停任务 / 继续任务」之间切换，旁边多一个「结束任务」。
@@ -1694,20 +1800,28 @@ async function endRun() {
   }
 }
 
-async function loadResult(runId) {
+async function loadResult(runId, attempt = 0) {
+  let complete = false;
   try {
     const r = await fetch(`/api/runs/${runId}/result`);
     if (!r.ok) throw new Error("结果尚未落盘");
     const data = await r.json();
-    if (data.status === "running") { setTimeout(() => loadResult(runId), 600); return; }
+    if (data.status === "running") {
+      if (attempt < 5) setTimeout(() => { if (state.runId === runId) loadResult(runId, attempt + 1); }, 600);
+      else if (state.runId === runId) listen(runId);
+      return;
+    }
+    if (state.runId !== runId) return;
+    complete = true;
     state.runCache.set(runId, data);
     renderRuns();
     renderResults(data);
     showView("results");
   } catch (e) {
+    complete = true;
     pushEvent({ node: "done", status: "warn", title: `读取结果失败：${e.message}`, ungrouped: true });
   } finally {
-    finish();
+    if (complete && state.runId === runId) finish();
   }
 }
 
@@ -1740,6 +1854,7 @@ function runGone(runId, reason) {
 }
 
 function resetStage() {
+  state.traceSeq = 0;
   closeGate();
   stopStepClock();
   state.stepTimes = {};
@@ -1764,6 +1879,10 @@ function resetStage() {
 
 /* ---------- 执行步骤（每步默认收起） ---------- */
 function pushEvent(ev) {
+  if (ev.seq) {
+    if (ev.seq <= (state.traceSeq || 0)) return;
+    state.traceSeq = ev.seq;
+  }
   const list = $("trace");
   const node = ev.node || "step";
   let step = STEP_OF[node] || state.step || 1;
@@ -2077,6 +2196,7 @@ async function renderRuns() {
 
 /* ---------- 中栏：对比表与结论 ---------- */
 function renderResults(data) {
+  renderStageTimings("reviewTimings", data.timings || []);
   const m = data.metrics || {};
   const papers = data.papers || [];
   const rows = data.table || [];

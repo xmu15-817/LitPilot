@@ -18,6 +18,7 @@ from pathlib import Path
 import httpx
 
 import config
+import perf
 import llm
 import mockdata
 from schema import Paper, PaperStatus
@@ -295,7 +296,14 @@ async def search_papers(
     use_web = config.llm_ready()
     if use_web:
         calls.append(_web_discovered(queries, per_query))
-    results = await asyncio.gather(*(_bounded(call) for call in calls))
+    labels = [f"arXiv: {q}" for q, _ in pending] + ["OpenAlex", "Europe PMC"]
+    if use_web:
+        labels.append("模型联网补搜")
+    results = await asyncio.gather(*(
+        perf.measured("web_search" if label == "模型联网补搜" else "database",
+                      _bounded(call), source=label)
+        for label, call in zip(labels, calls)
+    ))
 
     for (q, cache_file), res in zip(pending, results[:len(pending)]):
         if isinstance(res, Exception):

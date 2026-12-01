@@ -21,6 +21,7 @@ from pathlib import Path
 import httpx
 
 import config
+import perf
 import mockdata
 from schema import Paper, PaperStatus
 from tools.base import ToolError, paper_cache_name
@@ -43,6 +44,11 @@ def _cached_pdf_is_usable(path) -> bool:
 
 async def fetch_pdf(paper: Paper, *, mock: bool = False, fault: bool = False,
                     force: bool = False) -> Paper:
+    return await perf.measured("download", _fetch_pdf(paper, mock=mock, fault=fault, force=force),
+                               paper_id=paper.paper_id)
+
+
+async def _fetch_pdf(paper: Paper, *, mock=False, fault=False, force=False) -> Paper:
     if fault:
         raise ToolError(
             "fetch_pdf",
