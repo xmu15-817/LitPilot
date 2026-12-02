@@ -47,5 +47,5 @@ test('CSV export escapes quotes, line breaks and spreadsheet formulas',()=>{
 test('page IDs remain unique and equal the reviewed DOM contract',()=>{
   const html=readFileSync(join(__dirname,'../web/app.html'),'utf8');const ids=[...html.matchAll(/id="([A-Za-z0-9_-]+)"/g)].map(m=>m[1]);
   assert.equal(new Set(ids).size,ids.length);assert.deepEqual(ids.sort(),JSON.parse(readFileSync(join(__dirname,'fixtures/app_ids.json'),'utf8')));
-  for(const id of ['runBtn','endBtn','trace','runs','phaseProgress','rightPane','reviewProgress'])assert.ok(ids.includes(id));
+  for(const id of ['runBtn','endBtn','trace','runs','phaseProgress','rightPane'])assert.ok(ids.includes(id));
 });

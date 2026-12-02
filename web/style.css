@@ -73,15 +73,13 @@ body {
 .right { min-height: 0; display: flex; }
 
 /* ---------- 品牌 ---------- */
-/* 图标与 LitPilot 同一行、垂直居中；整块放大到左栏宽度的 2/3 左右（264px 栏 → 约 170px）。
-   副标题落到这行下方，仍按整栏宽排版，这样长句子不会被挤成好几行。 */
 .brand {
   display: block; text-decoration: none; color: inherit;
   padding: 4px 4px 0 4px;
 }
+.sidebar .brand { width: fit-content; max-width: 100%; }
 .brand-row {
   display: flex; align-items: center; gap: 12px;
-  width: 64%; min-width: 168px;
 }
 .brand .brand-logo {
   width: 72px; height: 52px; display: block; flex: none;
@@ -92,7 +90,7 @@ body {
   white-space: nowrap;
 }
 .brand-sub {
-  display: block; margin-top: 8px;
+  display: block; margin-top: 8px; text-align: center;
   font-size: 13px; line-height: 1.55; color: var(--muted);
 }
 

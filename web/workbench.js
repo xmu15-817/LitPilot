@@ -251,7 +251,7 @@ if (typeof module !== 'undefined') module.exports = Workbench;
       const at=Date.parse(ev.ts)||Date.now();startedAt=startedAt===null?at:Math.min(startedAt,at);
       events.push({...ev,receivedAt:Date.now()});renderLogs();updateBar();
     });
-    wrap('resetStage',()=>{events=[];logPhase=null;followLogs=true;syncFollow();currentRun=null;startedAt=null;snapshot=null;reviewIndex=-1;reviewEpoch++;result=null;el('paperDetails').hidden=true;el('runs').hidden=false;el('tableTools').hidden=true;el('reviewProgress').hidden=true;renderLogs(true);updateBar();});
+    wrap('resetStage',()=>{events=[];logPhase=null;followLogs=true;syncFollow();currentRun=null;startedAt=null;snapshot=null;reviewIndex=-1;reviewEpoch++;result=null;el('paperDetails').hidden=true;el('runs').hidden=false;el('tableTools').hidden=true;renderLogs(true);updateBar();});
     wrap('syncRunButtons',updateBar); wrap('applySession',()=>{drawer(false);updateBar();});
     wrap('openGate',detail=>{
       const panel=el('gatePanel'),center=document.querySelector('main.center');
@@ -298,12 +298,11 @@ if (typeof module !== 'undefined') module.exports = Workbench;
       applyFilters();loadReview(data.run_id);renderLogs();updateBar();
     });
     async function loadReview(runId) {
-      const epoch=++reviewEpoch;el('reviewProgress').hidden=false;el('reviewCount').textContent='正在读取人工确认记录…';
+      const epoch=++reviewEpoch;
       try {const r=await fetch(`/api/runs/${encodeURIComponent(runId)}/review`);if(!r.ok)throw Error('无法读取复核记录');const data=await r.json();if(epoch!==reviewEpoch||currentRun!==runId)return;
-        snapshot=data;reviewIndex=-1;updateReview();
-      }catch(e){if(epoch===reviewEpoch){snapshot=null;el('reviewCount').textContent='复核记录暂不可用';el('nextReview').disabled=true;}}
+        snapshot=data;reviewIndex=-1;
+      }catch(e){if(epoch===reviewEpoch)snapshot=null;}
     }
-    function updateReview(){const total=snapshot?.items?.length||0;const approved=snapshot?.approved||0;el('reviewCount').textContent=`人工已确认 ${approved} / ${total}`;el('reviewMeter').max=Math.max(1,total);el('reviewMeter').value=approved;el('nextReview').disabled=!total||approved===total;}
     function showPaper(id) {
       if(!result)return;const p=result.papers.find(p=>p.paper_id===id), row=result.table.find(r=>r.paper_id===id);if(!p||!row)return;
       document.querySelectorAll('#tbody tr[data-paper],#backgroundBody tr[data-paper],#scopeBody tr[data-paper]').forEach(tr=>tr.setAttribute('aria-selected',String(tr.dataset.paper===id)));
@@ -339,10 +338,9 @@ if (typeof module !== 'undefined') module.exports = Workbench;
       const runId=currentRun,index=reviewIndex,oldSnapshot=snapshot;btn.disabled=true;btn.classList.add('is-loading');persist('litpilot.reviewer',name);
       try{const r=await fetch(`/api/runs/${encodeURIComponent(runId)}/review`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({target_id:item.id,fingerprint:item.fingerprint,revision:oldSnapshot.revision,action:'review',status:'approved',reviewer:name,note:'',proposed_text:'',semantic_checked:meaning,location_checked:location,attribution_checked:attribution})});
         const data=await r.json();if(currentRun!==runId)return;if(!r.ok){if(r.status===409)await loadReview(runId);throw Error(data.detail||'保存失败');}
-        snapshot=data;updateReview();openReview(index);notify('此条人工确认已保存', {undo:async()=>{try{const undo=await fetch(`/api/runs/${encodeURIComponent(runId)}/review`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({target_id:item.id,fingerprint:item.fingerprint,revision:data.revision,action:'review',status:'pending',reviewer:name})});if(!undo.ok)throw Error('记录已变化，请刷新后重试');if(currentRun===runId){snapshot=await undo.json();updateReview();openReview(index);}notify('已撤销人工确认');}catch(e){notify(e.message,{error:true});}}});
+        snapshot=data;openReview(index);notify('此条人工确认已保存', {undo:async()=>{try{const undo=await fetch(`/api/runs/${encodeURIComponent(runId)}/review`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({target_id:item.id,fingerprint:item.fingerprint,revision:data.revision,action:'review',status:'pending',reviewer:name})});if(!undo.ok)throw Error('记录已变化，请刷新后重试');if(currentRun===runId){snapshot=await undo.json();openReview(index);}notify('已撤销人工确认');}catch(e){notify(e.message,{error:true});}}});
       }catch(e){notify(e.message,{error:true});if(btn.isConnected)btn.disabled=false;}finally{btn.classList.remove('is-loading');}
     }
-    el('nextReview').onclick=()=>nextReview();
     for(const name of ['deleteSession','deleteSelected']) {
       const base=window[name];window[name]=async function(...args){const before=Object.fromEntries(Object.entries(state.sessions).map(([k,v])=>[k,v.slice()]));await base(...args);
         const removed=Object.fromEntries(Object.entries(before).map(([k,v])=>[k,v.filter(s=>!state.sessions[k].some(x=>x.id===s.id))]));

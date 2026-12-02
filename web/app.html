@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>LitPilot · 工作台</title>
 <link rel="icon" type="image/png" href="/web/logo.png?v=1" />
-<link rel="stylesheet" href="/web/style.css?v=logo1" />
-<link rel="stylesheet" href="/web/workbench.css?v=recovery-panel2" />
+<link rel="stylesheet" href="/web/style.css?v=logo2" />
+<link rel="stylesheet" href="/web/workbench.css?v=review-layout1" />
 <script src="/web/theme-init.js?v=2"></script>
 </head>
 <body>
@@ -21,7 +21,7 @@
           <img class="brand-logo" src="/web/logo.png?v=1" width="72" height="52" alt="" />
           <span class="brand-name">LitPilot</span>
         </span>
-        <span class="brand-sub">文献综述智能体 · 每条结论都能翻回原文</span>
+        <span class="brand-sub">文献综述智能体</span>
       </a>
 
       <!-- 写综述 / 找论文 / 核对论文 各占一行，点开展开该模块的会话列表。
@@ -238,7 +238,6 @@
             <button class="chip" data-table-filter="located" aria-pressed="false" type="button">有定位</button>
             <button class="chip" data-table-filter="recent" aria-pressed="false" type="button">近五年</button></div>
             <span id="filteredCount" class="muted"></span><button id="exportComparison" class="btn btn--secondary btn--sm" type="button">导出对比表</button></div>
-          <div class="review-progress" id="reviewProgress" hidden><span id="reviewCount">复核记录加载中</span><progress id="reviewMeter" value="0" max="1" aria-label="人工确认进度"></progress><button id="nextReview" class="btn btn--ghost btn--sm" type="button">下一处待确认</button></div>
           <div class="table-scroll">
             <table id="table">
               <thead>
@@ -499,7 +498,7 @@
 <dialog id="shortcutsDialog" class="action-dialog" aria-labelledby="shortcutsTitle"><h2 id="shortcutsTitle">快捷键</h2><dl class="shortcut-list"><dt>Ctrl / ⌘ + Enter</dt><dd>运行当前主题</dd><dt>Ctrl / ⌘ + K</dt><dd>聚焦输入</dd><dt>j / k</dt><dd>下一条 / 上一条复核</dd><dt>a</dt><dd>提交当前人工确认</dd><dt>]</dt><dd>展开或收起详情</dd><dt>?</dt><dd>显示快捷键</dd></dl><button data-close="shortcutsDialog" class="btn btn--secondary" type="button">关闭</button></dialog>
 <div id="toastRegion" class="toast-region" role="status" aria-live="polite"></div>
 <nav id="mobileTabs" class="mobile-tabs" aria-label="模块导航"><button data-module="find" type="button">找论文</button><button data-module="review" type="button">写综述</button><button data-module="verify" type="button">核对论文</button><button data-module="chat" type="button">问 AI</button></nav>
-<script src="/web/workbench.js?v=recovery1"></script>
+<script src="/web/workbench.js?v=review-layout1"></script>
 <script src="/web/app.js?v=recovery1"></script>
 <script src="/web/recovery.js?v=2"></script>
 </body>
