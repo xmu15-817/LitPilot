@@ -5,12 +5,19 @@ const Workbench = (() => {
   function summarize(events, live, now = Date.now()) {
     const result = phases.map(label => ({label, first:null,last:null,papers:new Set(),warn:false,seen:false}));
     const seen = new Set(); let terminal = false;
+    // tool=timing 的事件自带"耗时：X 秒"，是这一阶段真实花掉的时间；
+    // 阶段之间会重叠（抽取和下载并行），不能用时间轴差来算。
+    const spent = new Map();
     for (const ev of events) {
       if (ev.seq && seen.has(ev.seq)) continue;
       if (ev.seq) seen.add(ev.seq);
       terminal ||= ev.node === 'done';
       const i = phaseOf(ev.node); if (i === null) continue;
       const p = result[i], at = Date.parse(ev.ts) || ev.receivedAt || now;
+      if (ev.tool === 'timing') {
+        const m = /([0-9]+(?:\.[0-9]+)?)\s*秒/.exec(ev.title || '');
+        if (m) spent.set(i, (spent.get(i) || 0) + parseFloat(m[1]));
+      }
       p.seen = true; p.first = p.first === null ? at : Math.min(p.first, at); p.last = Math.max(p.last || at, at);
       if (ev.detail?.paper_id) p.papers.add(ev.detail.paper_id);
       for (const paper of Array.isArray(ev.detail?.papers) ? ev.detail.papers : []) if (paper.paper_id) p.papers.add(paper.paper_id);
@@ -22,7 +29,9 @@ const Workbench = (() => {
       const next = result.slice(i+1).find(q => q.first !== null);
       const active = live && !terminal && i === reached;
       const end = active ? now : (next ? Math.max(p.last || 0,next.first) : p.last);
-      return {label:p.label,count:p.papers.size,seconds:p.first === null ? 0 : Math.max(0,(end-p.first)/1000),
+      const span = p.first === null ? 0 : Math.max(0,(end-p.first)/1000);
+      const measured = spent.get(i) || 0;
+      return {label:p.label,count:p.papers.size,seconds:measured || span,
         state:!p.seen ? 'pending' : active ? 'active' : p.warn ? 'warn' : 'done'};
     });
   }
@@ -110,16 +119,27 @@ if (typeof module !== 'undefined') module.exports = Workbench;
       el('drawerShade').hidden=!open; el('drawerToggle').setAttribute('aria-expanded',String(open));
       if(open)el('closeDrawer').focus(); else if(pane.contains(document.activeElement))(drawerReturn?.isConnected?drawerReturn:el('drawerToggle')).focus();
     }
-    function updateTheme(){el('themeToggle').textContent=document.documentElement.dataset.theme==='dark'?'浅色':'深色';el('themeToggle').setAttribute('aria-label',`切换到${el('themeToggle').textContent}主题`);}
-    el('themeToggle').onclick=()=>{document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'light':'dark';persist('litpilot.theme',document.documentElement.dataset.theme);updateTheme();}; updateTheme();
+    function updateTheme(){
+      const dark=document.documentElement.dataset.theme==='dark';
+      const label=dark?'月之亮面':'月之暗面';
+      [el('themeToggle'),el('settingsTheme')].filter(Boolean).forEach(b=>{
+        b.textContent=label;
+        if(b.id==='settingsTheme'){ // 设置里的按钮保留月亮图标
+          b.insertAdjacentHTML('afterbegin','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.5 6.5 0 0 0 9.8 9.8z"/></svg>');
+        }
+        b.setAttribute('aria-label',`切换到${label}`);
+      });
+    }
+    const toggleTheme=()=>{document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'light':'dark';persist('litpilot.theme',document.documentElement.dataset.theme);updateTheme();};
+    el('themeToggle').onclick=toggleTheme; el('settingsTheme')?.addEventListener('click',toggleTheme); updateTheme();
     el('demoBadge').onclick=()=>el('settingsBtn').click();
-    el('runbarActions').append(el('endBtn'));
+    // 结束任务留在输入框里（结束任务与暂停并排），不再搬去状态栏
     el('runBtn').classList.add('btn','btn--primary'); el('endBtn').classList.add('btn','btn--danger','btn--sm');
     el('drawerToggle').onclick=()=>drawer(!el('rightPane').classList.contains('open'));
     el('closeDrawer').onclick=()=>drawer(false);el('drawerShade').onclick=()=>drawer(false);
     el('railNext').onclick=()=>nextReview();
     document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>el(b.dataset.close).close());
-    el('shortcutHelp').onclick=()=>el('shortcutsDialog').showModal();
+    el('shortcutHelp').onclick=()=>el('shortcutsDialog').showModal(); el('settingsShortcuts')?.addEventListener('click',()=>el('shortcutsDialog').showModal());
     el('mobileSessions').onclick=()=>{const open=document.querySelector('.workspace').classList.toggle('sessions-open');el('mobileSessions').setAttribute('aria-expanded',String(open));};
     el('mobileTabs').querySelectorAll('[data-module]').forEach(b=>b.onclick=()=>{setModule(b.dataset.module); document.querySelector('.workspace').classList.remove('sessions-open');el('mobileSessions').setAttribute('aria-expanded','false');});
     el('mockToggle').addEventListener('change',updateBar);
@@ -141,14 +161,28 @@ if (typeof module !== 'undefined') module.exports = Workbench;
     function syncFollow(){el('logFollow').setAttribute('aria-pressed',String(followLogs));el('logFollow').textContent=followLogs?'跟随最新':'继续跟随';}
     el('logFollow').onclick=()=>{followLogs=!followLogs;syncFollow();if(followLogs)el('logViewport').scrollTop=el('logViewport').scrollHeight;};
     el('logViewport').addEventListener('scroll',()=>{const v=el('logViewport');if(followLogs&&v.scrollHeight-v.clientHeight-v.scrollTop>48){followLogs=false;syncFollow();}});
-    wrap('showView',()=>{if(followLogs)requestAnimationFrame(()=>{if(!el('stepsCard').hidden)el('logViewport').scrollTop=el('logViewport').scrollHeight;});});
+    wrap('showView',()=>{updateTotal(Workbench.summarize(events,state.runLive));if(followLogs)requestAnimationFrame(()=>{if(!el('stepsCard').hidden)el('logViewport').scrollTop=el('logViewport').scrollHeight;});});
     function updateProgress() {
       const phases=Workbench.summarize(events,state.runLive);
       if(!el('phaseProgress').children.length) phases.forEach((p,i)=>{const b=document.createElement('button');b.className='phase';b.type='button';b.onclick=()=>showLogs(i);b.innerHTML=`<strong>${i+1} · ${p.label}</strong><small></small><small></small>`;el('phaseProgress').append(b);});
       const labels={pending:'未开始',active:'进行中',done:'已完成',warn:'含待处理项'};
+      updateTotal(phases);
       phases.forEach((p,i)=>{const b=el('phaseProgress').children[i];b.dataset.state=p.state;b.setAttribute('aria-pressed',String(logPhase===i));b.setAttribute('aria-label',`${p.label}，${labels[p.state]}，${p.count}篇，点击${logPhase===i?'恢复全部日志':'查看此阶段日志'}`);b.querySelectorAll('small')[0].textContent=`${p.count} 篇 · ${labels[p.state]}`;b.querySelectorAll('small')[1].textContent=p.state==='pending'?'—':fmtSecs(p.seconds,true);});
       return phases;
     }
+    function updateTotal(phases) {
+      const box = el('stepTotal'); if (!box) return;
+      if (!events.length) { box.textContent = ''; box.dataset.state = ''; return; }
+      const last = events.at(-1);
+      const end = state.runLive ? Date.now() : (Date.parse(last?.ts) || Date.now());
+      const total = startedAt ? Math.max(0, Math.floor((end - startedAt) / 1000)) : 0;
+      const active = phases.find(p => p.state === 'active');
+      box.dataset.state = active ? 'active' : 'done';
+      box.textContent = active
+        ? `· ${active.label}中，已用 ${fmtSecs(total, true)}`
+        : `· 共用时 ${fmtSecs(total, true)}`;
+    }
+
     function updateBar() {
       if(typeof state==='undefined')return;
       const active=state.runLive, phases=updateProgress();
@@ -172,11 +206,13 @@ if (typeof module !== 'undefined') module.exports = Workbench;
       const searching=active&&!state.paused&&phase?.label==='检索'&&el('gatePanel').hidden;
       el('runBtn').classList.toggle('is-loading',searching||finding);
       // Pausing remains available during retrieval; the second click pauses at the next checkpoint.
-      if(searching){el('runBtn').textContent='检索中… · 暂停';el('runBtn').title='暂停任务（在下一个检查点生效）';}
-      else if(active&&!el('gatePanel').hidden&&!state.paused)el('runBtn').textContent='暂停任务';
+      if(searching){el('runBtn').textContent='暂停任务';el('runBtn').classList.add('is-pausing');el('runBtn').title='暂停任务（在下一个检查点生效）';}
+      else if(active&&!el('gatePanel').hidden&&!state.paused){el('runBtn').textContent='暂停任务';el('runBtn').classList.add('is-pausing');}
       else if(finding)el('runBtn').textContent='检索中…';
       else if(state.module==='find')el('runBtn').textContent='查找';
-      else el('runBtn').title='运行 / 暂停 / 继续';
+      else {el('runBtn').classList.remove('is-pausing');el('runBtn').title='运行 / 暂停 / 继续';}
+      // 以最终文案为准：显示「暂停任务」时用描边款，和实心的「运行任务」区分
+      el('runBtn').classList.toggle('is-pausing', el('runBtn').textContent === '暂停任务');
       el('mobileTabs').querySelectorAll('[data-module]').forEach(b=>{if(b.dataset.module===state.module)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
       if(!active&&lastLive&&last?.node==='done'&&last.status!=='error') {
         const previous=document.title;document.title=failure?'检索失败 · LitPilot':'✓ 任务完成 · LitPilot';clearTimeout(completedTitleTimer);completedTitleTimer=setTimeout(()=>{document.title=previous;},3000);notify(failure?'本轮检索未取得可用材料，请查看运行日志':'本轮分析已完成',{error:!!failure});

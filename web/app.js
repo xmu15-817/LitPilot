@@ -12,7 +12,7 @@ const $ = (id) => document.getElementById(id);
 
 /* ---------- 常量 ---------- */
 const MODE_UI = {
-  review: { label: "输入你想综述的主题，看看别人都做到了什么程度。", button: "运行", placeholder: "例如：检索增强生成中的片段切分策略对比" },
+  review: { label: "输入你想综述的主题，看看别人都做到了什么程度。", button: "运行任务", placeholder: "例如：检索增强生成中的片段切分策略对比" },
   find: { label: "想找哪篇论文？", button: "查找", placeholder: "论文题名、关键词、arXiv 编号（2005.11401）或 DOI 都行" },
   verify: { label: "要核对哪篇论文？", button: "核对", placeholder: "arXiv 编号（如 2005.11401），或切到下方粘贴正文" },
 };
@@ -1713,8 +1713,7 @@ function listen(runId) {
         await loadResult(runId);
         if (state.runId === runId) { el.hidden = false; el.textContent = "已经完成"; el.title = "任务已经完成"; }
       } else if (status.status === "running") {
-        el.hidden = false; el.textContent = "仍在运行";
-        el.title = "任务仍在运行，已恢复状态检查，后续事件会继续补上";
+        el.hidden = true;          // 运行中不额外挂提示条
         if (ended) { close(); listen(runId); }
       } else {
         close(); runGone(runId, status.message || "任务已中断，可重新运行。");

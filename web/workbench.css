@@ -260,3 +260,38 @@ dialog::backdrop { background:var(--scrim); }
   .table-tools { gap:8px; } th:first-child,td:first-child { min-width:164px; max-width:180px; }
 }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none !important; transition:none !important; scroll-behavior:auto !important; } }
+
+/* ---------- 本轮改版：紧凑输入、紧凑步骤卡、总用时、内嵌结束任务 ---------- */
+/* 输入框矮一点：36 → 30px 左右的观感 */
+.ask-input { padding: 2px 4px 2px 5px; border-radius: 9px; }
+.ask-input input { padding: 5px 8px; font-size: 14px; }
+.ask-input .ask-btn { height: 30px; min-width: 84px; }
+.ask-input #runBtn { min-width: 92px; }
+
+/* 结束任务：和暂停并排、同高，但用描边+警示色区分于主按钮 */
+.ask-input .end-inline {
+  background: #fff; color: #b3261e; border: 1px solid #e6b8b3;
+  padding: 0 12px; min-width: 84px;
+}
+.ask-input .end-inline:hover { background: #fdf2f1; border-color: #d9534f; }
+
+/* 暂停态：和"运行任务"区分开（描边而非实心） */
+#runBtn.is-pausing { background: #fff; color: var(--accent); border: 1px solid #c9d8f2; }
+
+/* 执行步骤标题行：总用时 + 跟随最新靠右 */
+.steps-head .chip { margin-left: auto; }
+.step-total { font-size: 12.5px; font-weight: 400; color: var(--muted); }
+.step-total[data-state="active"] { color: var(--accent); }
+.step-total[data-state="done"] { color: var(--muted); }
+
+/* 步骤卡压缩：高度降约 25%，间距也收紧 */
+.phase-progress { gap: 10px; margin: 6px 0 12px; }
+.phase { padding: 10px 12px; min-height: 0; }
+.phase strong { font-size: 14px; }
+.phase small { font-size: 11.5px; line-height: 1.45; }
+/* 设置弹窗顶部的两个快捷入口（主题 / 快捷键） */
+.settings-quick { display: flex; gap: 8px; margin-left: auto; }
+.settings-quick .btn { display: inline-flex; align-items: center; gap: 6px; }
+.settings-quick svg { width: 15px; height: 15px; }
+/* 执行步骤标题行的排版 */
+.steps-head { gap: 10px; }
