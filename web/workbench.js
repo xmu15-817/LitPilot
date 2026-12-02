@@ -122,16 +122,14 @@ if (typeof module !== 'undefined') module.exports = Workbench;
     function updateTheme(){
       const dark=document.documentElement.dataset.theme==='dark';
       const label=dark?'月之亮面':'月之暗面';
-      [el('themeToggle'),el('settingsTheme')].filter(Boolean).forEach(b=>{
+      if(el('menuThemeLabel'))el('menuThemeLabel').textContent=label;
+      [el('themeToggle')].filter(Boolean).forEach(b=>{
         b.textContent=label;
-        if(b.id==='settingsTheme'){ // 设置里的按钮保留月亮图标
-          b.insertAdjacentHTML('afterbegin','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.5 6.5 0 0 0 9.8 9.8z"/></svg>');
-        }
         b.setAttribute('aria-label',`切换到${label}`);
       });
     }
     const toggleTheme=()=>{document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'light':'dark';persist('litpilot.theme',document.documentElement.dataset.theme);updateTheme();};
-    el('themeToggle').onclick=toggleTheme; el('settingsTheme')?.addEventListener('click',toggleTheme); updateTheme();
+    el('themeToggle').onclick=toggleTheme; updateTheme();
     el('demoBadge').onclick=()=>el('settingsBtn').click();
     // 结束任务留在输入框里（结束任务与暂停并排），不再搬去状态栏
     el('runBtn').classList.add('btn','btn--primary'); el('endBtn').classList.add('btn','btn--danger','btn--sm');
@@ -139,7 +137,23 @@ if (typeof module !== 'undefined') module.exports = Workbench;
     el('closeDrawer').onclick=()=>drawer(false);el('drawerShade').onclick=()=>drawer(false);
     el('railNext').onclick=()=>nextReview();
     document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>el(b.dataset.close).close());
-    el('shortcutHelp').onclick=()=>el('shortcutsDialog').showModal(); el('settingsShortcuts')?.addEventListener('click',()=>el('shortcutsDialog').showModal());
+    el('shortcutHelp').onclick=()=>el('shortcutsDialog').showModal();
+    // 设置菜单：模型与 API / 月之暗面·月之亮面 / 快捷键
+    const settingsMenu=el('settingsMenu');
+    const closeMenu=()=>{settingsMenu.hidden=true;el('settingsBtn').setAttribute('aria-expanded','false');};
+    window.toggleSettingsMenu=()=>{settingsMenu.hidden=!settingsMenu.hidden;el('settingsBtn').setAttribute('aria-expanded',String(!settingsMenu.hidden));};
+    settingsMenu.addEventListener('click',event=>{
+      const item=event.target.closest('[data-act]'); if(!item)return;
+      const act=item.dataset.act; closeMenu();
+      if(act==='models')el('settingsBtn').dispatchEvent(new CustomEvent('open-models'));
+      if(act==='theme')toggleTheme();
+      if(act==='shortcuts')el('shortcutsDialog').showModal();
+    });
+    document.addEventListener('click',event=>{if(!event.target.closest('.settings-wrap'))closeMenu();});
+    document.addEventListener('keydown',event=>{
+      if(event.key==='Escape')closeMenu();
+      if((event.ctrlKey||event.metaKey)&&event.key===','){event.preventDefault();window.toggleSettingsMenu();}
+    });
     el('mobileSessions').onclick=()=>{const open=document.querySelector('.workspace').classList.toggle('sessions-open');el('mobileSessions').setAttribute('aria-expanded',String(open));};
     el('mobileTabs').querySelectorAll('[data-module]').forEach(b=>b.onclick=()=>{setModule(b.dataset.module); document.querySelector('.workspace').classList.remove('sessions-open');el('mobileSessions').setAttribute('aria-expanded','false');});
     el('mockToggle').addEventListener('change',updateBar);

@@ -29,10 +29,26 @@
     </div>
 
     <div class="side-bottom">
-      <button class="settings-btn" id="settingsBtn" type="button" title="设置（模型、主题、快捷键）">
+      <div class="settings-wrap">
+      <div class="settings-menu" id="settingsMenu" role="menu" hidden>
+        <button role="menuitem" type="button" data-act="models">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+          <span>模型与 API</span><kbd>Ctrl + ,</kbd>
+        </button>
+        <button role="menuitem" type="button" data-act="theme">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.5 6.5 0 0 0 9.8 9.8z"/></svg>
+          <span id="menuThemeLabel">月之暗面</span>
+        </button>
+        <button role="menuitem" type="button" data-act="shortcuts">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h.01M8 14.5h8"/></svg>
+          <span>快捷键</span><kbd>?</kbd>
+        </button>
+      </div>
+      <button class="settings-btn" id="settingsBtn" type="button" title="设置（模型、主题、快捷键）" aria-haspopup="menu" aria-expanded="false">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6h.09A1.7 1.7 0 0 0 10.11 3V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15.14 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.09a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.03z"/></svg>
         <span>设置</span>
       </button>
+      </div>
       <!-- 只显示状态，不可点击：它是一枚指示灯，不是入口（入口是左边的「模型设置」） -->
       <span class="pill" id="healthPill" title="当前模型状态">连接中…</span>
       <!-- 出错时不用去翻目录：一键导出这一轮的 trace、日志与环境快照（不含 Key） -->
@@ -410,14 +426,6 @@
 <dialog id="settingsDialog" class="settings" aria-labelledby="settingsTitle">
   <div class="settings-head">
     <h2 id="settingsTitle">设置</h2>
-    <div class="settings-quick">
-      <button id="settingsTheme" class="btn btn--ghost btn--sm" type="button" title="切换明暗主题">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.5 6.5 0 0 0 9.8 9.8z"/></svg>月之暗面
-      </button>
-      <button id="settingsShortcuts" class="btn btn--ghost btn--sm" type="button">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h.01M6 13.5h.01M9.5 13.5h.01M13 13.5h.01M16.5 13.5h.01M8 17h8"/></svg>快捷键
-      </button>
-    </div>
     <button class="icon-btn" id="settingsClose" type="button" aria-label="关闭">✕</button>
   </div>
 

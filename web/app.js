@@ -1052,7 +1052,8 @@ async function boot() {
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") hideMetricTip(); });
 
   // 模型设置
-  $("settingsBtn").onclick = () => openSettings("models");
+  $("settingsBtn").onclick = () => (window.toggleSettingsMenu ? window.toggleSettingsMenu() : openSettings("models"));
+  document.getElementById("settingsBtn").addEventListener("open-models", () => openSettings("models"));
   $("settingsClose").onclick = () => $("settingsDialog").close();
   $("tabModels").onclick = () => switchSettingsTab("models");
   $("tabApi").onclick = () => switchSettingsTab("api");
