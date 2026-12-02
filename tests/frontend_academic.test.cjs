@@ -138,3 +138,15 @@ test('result rendering routes survey rows to the background table with their own
   assert.match(nodes.get('tbody').innerHTML, /Experimental paper/);
   assert.equal(nodes.get('backgroundPanel').hidden, false);
 });
+
+test('empty results expose database failure and a successful next run clears it', () => {
+  context.state = { events: 0, conclusion: true };
+  context.renderResults({ run_id: 'failed', papers: [], table: [], search_screening: {
+    candidates: 0, kept: 0, selected: 0, failure_reason: '网络连接失败，请重试', source_errors: ['OpenAlex: ConnectError']
+  } });
+  assert.match(nodes.get('experimentHint').textContent, /网络连接失败/);
+  assert.match(nodes.get('conclusion').textContent, /检索未完成/);
+  assert.doesNotMatch(nodes.get('conclusion').textContent, /0 篇论文的结论/);
+  context.renderResults({ run_id: 'recovered', papers: [], table: [{ paper_id: 'a', title: 'Study', metrics: [], used_in_conclusion: true }] });
+  assert.doesNotMatch(nodes.get('conclusion').textContent, /检索未完成|网络连接失败/);
+});

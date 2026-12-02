@@ -35,6 +35,36 @@ ARXIV_URL = "https://export.arxiv.org/api/query"
 # 失败原因会显示成空白。所以：失败重试一次，错误信息至少带异常类型。
 ARXIV_ATTEMPTS = 2
 
+
+async def _resilient_source(call):
+    """Retry transient provider failures once within the caller's total budget."""
+    budget = config.SEARCH_TIMEOUT_S
+    for attempt in range(2):
+        try:
+            result = await asyncio.wait_for(call(), timeout=budget * 0.45)
+            if result[0] or result[1] is None:
+                return result
+            error = result[1]
+        except (httpx.TransportError, asyncio.TimeoutError) as exc:
+            error = exc
+        transient = isinstance(error, (httpx.TransportError, asyncio.TimeoutError)) or bool(
+            re.search(r"HTTP (502|503|504)\b", str(error)))
+        if not transient or attempt:
+            return [], error
+        await asyncio.sleep(min(0.3, budget * 0.05))
+
+
+async def _crossref_fallback(query, limit):
+    # Share the existing Crossref metadata conversion with the paper finder.
+    from finder import CROSSREF_URL, _crossref_item
+    async with httpx.AsyncClient(verify=config.HTTP_SSL_CONTEXT, timeout=config.HTTP_TIMEOUT_S) as client:
+        response = await client.get(CROSSREF_URL, params={"query.bibliographic": query, "rows": min(limit, 50)},
+                                    headers={"User-Agent": "LitPilot/1.0 (literature search)"})
+    if response.status_code != 200:
+        return [], RuntimeError(f"Crossref HTTP {response.status_code}")
+    docs = (response.json().get("message") or {}).get("items") or []
+    return [item for doc in docs if (item := _crossref_item(doc, query))], None
+
 # bump when the query construction or ranking changes: cached results produced by
 # the old rules must not be served as if they came from the new ones
 CACHE_VERSION = 3
@@ -266,6 +296,8 @@ async def search_papers(
                 return got
             except Exception as exc:  # noqa: BLE001
                 last = exc
+                if re.search(r"HTTP (400|401|403|404|429)\b", _why(exc)):
+                    raise
                 if attempt + 1 < ARXIV_ATTEMPTS:
                     await asyncio.sleep(2.0 * (attempt + 1))
         assert last is not None
@@ -304,8 +336,8 @@ async def search_papers(
     pmc_query = re.sub(r"\ball:", "", conjunctive_query(query)) or query
     calls = [_fetch_one(q) for q, _ in pending]
     calls.extend([
-        _sources.openalex_search(query, per_query),
-        _sources.europepmc_search(pmc_query, per_query),
+        _resilient_source(lambda: _sources.openalex_search(query, per_query)),
+        _resilient_source(lambda: _sources.europepmc_search(pmc_query, per_query)),
     ])
     use_web = config.llm_ready()
     if use_web:
@@ -362,6 +394,24 @@ async def search_papers(
                 if p.paper_id not in collected:
                     collected[p.paper_id] = p
                     web_added += 1
+
+    fallback_used = False
+    if not collected and errors:
+        fallback = await perf.measured("database", _bounded(_resilient_source(
+            lambda: _crossref_fallback(query, per_query))), source="Crossref 备用检索")
+        if isinstance(fallback, Exception):
+            errors.append(f"Crossref: {_why(fallback)}")
+        else:
+            items, error = fallback
+            if error:
+                errors.append(f"Crossref: {_why(error)}")
+            for item in items:
+                paper = _as_paper(item)
+                if paper:
+                    collected.setdefault(paper.paper_id, paper)
+                    fallback_used = True
+            if items:
+                extra_note = "Crossref 备用来源补了候选"
 
     if not collected:
         raise ToolError("search_papers", "; ".join(errors) or "no results", retryable=True)
@@ -429,7 +479,7 @@ async def search_papers(
         recorder.record("screening", 0, "ok", source="相关性筛选", **screening,
                         selected=len(papers), requested=take, source_errors=errors,
                         coverage_note=f"符合当前约束的论文不足 {take} 篇，保留 {len(papers)} 篇，不用偏题材料补足" if len(papers) < take else "")
-    source = "cache" if papers and all(p.fetched_from_cache for p in papers) else "arxiv"
+    source = "cache" if papers and all(p.fetched_from_cache for p in papers) else "Crossref" if fallback_used else "arxiv"
     if extra_note and "补了" in extra_note:
         source = f"{source}+多源"
     if web_added:

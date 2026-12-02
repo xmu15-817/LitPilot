@@ -2363,7 +2363,8 @@ function renderResults(data) {
   $("backgroundBody").innerHTML = background.map(renderRow).join("");
   $("backgroundPanel").hidden = !background.length;
   $("backgroundCount").textContent = `${background.length} 篇`;
-  $("experimentHint").textContent = experiments.length ? `实验 / 数据集 / 类型待确认材料 ${experiments.length} 篇；数值归属与评测条件须逐项核对。` : "本轮没有可列入实验表的材料；可细化研究问题或扩大检索。";
+  const searchFailure = data.search_screening?.failure_reason || "";
+  $("experimentHint").textContent = experiments.length ? `实验 / 数据集 / 类型待确认材料 ${experiments.length} 篇；数值归属与评测条件须逐项核对。` : searchFailure || (background.length ? "相关综述与理论材料见下方背景材料表。" : "当前条件下未找到材料，可调整年份范围或检索词后重试。");
   $("table").hidden = !experiments.length;
   renderScreening(data.search_screening || {}, rows);
   $("rowCounter").textContent = `${rows.length} 篇 · ${rows.filter((r) => r.used_in_conclusion).length} 篇引句可定位`;
@@ -2397,7 +2398,10 @@ function renderResults(data) {
     };
   });
 
-  if (state.conclusion || rows.length) {
+  if (searchFailure && !rows.length) {
+    $("conclusion").hidden = false;
+    $("conclusion").textContent = `检索未完成。${searchFailure}`;
+  } else if (state.conclusion || rows.length) {
     const usable = rows.filter((r) => r.used_in_conclusion).length;
     $("conclusion").hidden = false;
     $("conclusion").textContent = `本轮 ${usable} 篇论文的结论引句可定位，${rows.length - usable} 篇仍有定位缺口。单元格需分别查看证据；定位成功不代表结论语义或实验可比性已经核验。`;

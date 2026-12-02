@@ -664,6 +664,14 @@ async def _execute(
                                                  recent_years=st.recent_years)
         except ToolError as exc:
             st.failures += 1
+            recorder = perf.current()
+            if recorder:
+                previous_screening = next((r for r in reversed(recorder.records) if r["stage"] == "screening"), {})
+                recorder.record("screening", 0, "error", source="检索",
+                                candidates=previous_screening.get("candidates", 0),
+                                kept=previous_screening.get("kept", 0), selected=0,
+                                source_errors=[exc.reason],
+                                failure_reason=errors.explain(exc.reason))
             tr.emit("search", f"检索失败：{errors.explain(exc.reason)}", tool="search_papers", status="error",
                     detail={"reason": exc.reason}, decision="本轮无候选，直接输出空结果与失败原因")
             papers, source = [], "failed"

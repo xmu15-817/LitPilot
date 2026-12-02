@@ -11,7 +11,11 @@ def guide(result):
                 for p in result.papers]
     actions = ["用一句话说明研究对象、研究任务和范围；避免只有“人工智能应用”这样的大题目。"]
     if not readings:
-        actions.append("本轮没有相关材料：修改核心研究对象或上传已确认相关的论文，再开始写作。")
+        failure = result.search_screening.get("failure_reason")
+        if failure:
+            actions = ["检索暂未取得材料。" + failure, "恢复连接后可使用原主题重试，或上传已确认相关的论文继续阅读。"]
+        else:
+            actions.append("当前检索条件下未找到材料，可调整年份范围或检索词，或上传已确认相关的论文继续阅读。")
     else:
         actions += [f"从本轮 {len(readings)} 篇中先选 {min(3, len(readings))} 篇，完成下方逐篇阅读任务。",
                     "逐项核对方法、数据集、指标的原文；缺失项保留原因，引用成果不能当作本文实验。",

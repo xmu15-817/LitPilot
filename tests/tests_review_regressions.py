@@ -86,6 +86,7 @@ class ReviewSearch(unittest.IsolatedAsyncioTestCase):
         self.stack.enter_context(patch.object(config, "SEARCH_TIMEOUT_S", 0.08))
         self.stack.enter_context(patch.object(config, "llm_ready", return_value=False))
         self.stack.enter_context(patch.object(search, "_query_arxiv", AsyncMock(return_value=[])))
+        self.stack.enter_context(patch.object(search, "_crossref_fallback", AsyncMock(return_value=([], None))))
         for name in ("openalex_search", "europepmc_search"):
             self.stack.enter_context(patch.object(sources, name, AsyncMock(return_value=([], None))))
         self.paper = Paper(paper_id=DOI, title="HotpotQA study", year=date.today().year)
@@ -143,6 +144,33 @@ class ReviewSearch(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ToolError) as ctx:
                 await asyncio.wait_for(search.search_papers(["HotpotQA"]), 1)
         self.assertIn("已跳过", ctx.exception.reason)
+
+    async def test_transient_multisource_failure_recovers_on_retry(self):
+        provider = AsyncMock(side_effect=[([], httpx.ConnectError("connection reset")),
+                                          ([self.paper.model_dump()], None)])
+        with patch.object(sources, "openalex_search", provider):
+            papers, _ = await search.search_papers(["HotpotQA"])
+        self.assertEqual(provider.await_count, 2)
+        self.assertEqual(papers[0].paper_id, DOI)
+
+    async def test_fallback_recovers_all_primary_connection_failures(self):
+        broken = AsyncMock(return_value=([], httpx.ConnectError("connection reset")))
+        fallback = AsyncMock(return_value=([self.paper.model_dump()], None))
+        with patch.object(search, "_query_arxiv", AsyncMock(side_effect=httpx.ConnectError("reset"))), \
+             patch.object(sources, "openalex_search", broken), \
+             patch.object(sources, "europepmc_search", broken), \
+             patch.object(search, "_crossref_fallback", fallback):
+            papers, source = await search.search_papers(["HotpotQA"])
+        self.assertEqual(papers[0].paper_id, DOI)
+        self.assertIn("Crossref", source)
+        fallback.assert_awaited_once()
+
+    async def test_permission_denied_and_rate_limit_are_not_immediately_retried(self):
+        for status in (403, 429):
+            with self.subTest(status=status):
+                provider = AsyncMock(return_value=([], RuntimeError(f"HTTP {status}")))
+                await search._resilient_source(provider)
+                provider.assert_awaited_once()
 
     async def test_cancel_stops_all_provider_tasks(self):
         started = set()
