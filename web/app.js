@@ -435,6 +435,11 @@ function applySession() {
     return;
   }
   if (module === "review") {
+    // 离开上一个会话的实时流：它属于那个会话，回来时按 trace 续上，不会互相串台
+    const prev = state.runId;
+    hydrateLiveFrom(s);
+    if (prev && prev !== state.runId && state.es) { state.es.close(); state.es = null; state.esRunId = null; }
+    
     $("askLabel").textContent = MODE_UI.review.label;
     $("hintBtn").textContent = MODE_UI.review.button;
     // runBtn 的文案由 syncRunButtons 决定（运行 / 暂停任务 / 继续任务），这里不能写死
@@ -1607,6 +1612,31 @@ async function answerGate(queries, direction) {
   }
 }
 
+/* ---------- 每个会话各自的运行状态 ----------
+   会话 A 在跑，切到 B 开始另一轮，是两件互不相干的事：
+   live 状态存在会话对象上（s.live），state.* 只是"当前正在看的那一个"的镜像。 */
+function sessionByRun(runId) {
+  if (!runId) return null;
+  for (const m of ["review"]) {
+    const hit = sessionsOf(m).find((s) => (s.runs || []).some((r) => r.runId === runId));
+    if (hit) return hit;
+  }
+  return null;
+}
+
+function setSessionLive(s, runId, live, paused) {
+  if (!s) return;
+  s.live = { runId, live: !!live, paused: !!paused };
+  saveSessions();
+}
+
+function hydrateLiveFrom(s) {
+  const live = s && s.live && s.live.live ? s.live : null;
+  state.runId = live ? live.runId : null;
+  state.runLive = !!live;
+  state.paused = !!(live && live.paused);
+}
+
 /* ---------- 运行 ---------- */
 async function startRun(topic, seeds) {
   if (!topic) { $("topic").focus(); return; }
@@ -1672,6 +1702,7 @@ async function startRun(topic, seeds) {
     sess.runs = sess.runs || [];
     sess.runs.unshift({ runId: data.run_id, at: Date.now(), topic });
     sess.view = "steps";
+    setSessionLive(sess, data.run_id, true, false);   // 这一轮属于这个会话
     saveSessions();
     renderModules();
     renderRuns();
@@ -1681,7 +1712,7 @@ async function startRun(topic, seeds) {
 
 function stopWith(msg) {
   pushEvent({ node: "done", status: "error", title: msg, ts: new Date().toISOString(), ungrouped: true });
-  finish();
+  finish(state.runId);
 }
 
 function listen(runId) {
@@ -1734,7 +1765,10 @@ function listen(runId) {
     if (event.detail && event.detail.gate === "queries") openGate(event.detail);
     if (event.node === "done") {
       state.conclusion = event.decision || "";
-      ended = true; close(); check();
+      ended = true; close();
+      const owner = sessionByRun(runId);
+      if (owner) setSessionLive(owner, runId, false, false);
+      check();
     }
   };
   es.addEventListener("end", () => { if (current()) { ended = true; es.close(); check(); } });
@@ -1770,6 +1804,7 @@ async function pauseRun() {
       return;
     }
     state.paused = true;
+    setSessionLive(activeSession(), state.runId, true, true);
     syncRunButtons();
   } catch (e) {
     pushEvent({ node: "planner", status: "warn", ts: new Date().toISOString(),
@@ -1789,6 +1824,7 @@ async function resumeRun() {
       return;
     }
     state.paused = false;
+    setSessionLive(activeSession(), state.runId, true, false);
     syncRunButtons();
   } catch (e) {
     pushEvent({ node: "planner", status: "warn", ts: new Date().toISOString(),
@@ -1818,6 +1854,7 @@ async function endRun() {
         title: whyFailed(err.detail, "结束任务"), ungrouped: true });
       return;
     }
+    setSessionLive(activeSession(), state.runId, false, false);
     state.paused = false;
     syncRunButtons();
   } catch (e) {
@@ -1851,7 +1888,11 @@ async function loadResult(runId, attempt = 0) {
   }
 }
 
-function finish() {
+function finish(runId) {
+  const target = runId || state.runId;
+  const owner = sessionByRun(target);
+  if (owner) setSessionLive(owner, target, false, false);   // 只结束它自己那一轮
+  if (state.runId !== target) return;                        // 不是当前在看的，就只改账不改界面
   state.runLive = false;
   state.paused = false;
   stopStepClock();
@@ -1866,6 +1907,8 @@ function finish() {
  * 不这样的话，暂停/继续会一直 404，界面看起来像卡死。
  */
 function runGone(runId, reason) {
+  const owner = sessionByRun(runId);
+  if (owner) setSessionLive(owner, runId, false, false);
   if (state.runId !== runId) return;
   if (state.es) { state.es.close(); state.es = null; }
   state.runLive = false;
@@ -2558,7 +2601,9 @@ async function openReviewSession() {
     syncRunButtons();            // 切到空会话："运行"，且不显示结束任务
     return;
   }
-  const wanted = s.runId && s.runs.some((r) => r.runId === s.runId) ? s.runId : s.runs[0].runId;
+  const own = s.live && s.live.live && s.runs.some((r) => r.runId === s.live.runId) ? s.live.runId : null;
+  const wanted = own
+    || (s.runId && s.runs.some((r) => r.runId === s.runId) ? s.runId : s.runs[0].runId);
   const runId = wanted;
   // 换会话/换轮次（或者刚才被空会话清过）才重建；同一轮正在跑的不要动，否则会丢实时事件
   if (state.runId !== runId || !document.querySelector("#trace .step-group")) {

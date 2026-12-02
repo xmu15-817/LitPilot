@@ -99,7 +99,9 @@ DIAG_UPLOAD_URL = os.getenv("LITPILOT_DIAG_UPLOAD_URL", "").strip()
 # 演示前几天可以调大；比赛当天建议 ≥30（一天几十次足够反复彩排）。
 RUN_BUDGET = int(os.getenv("LITPILOT_RUN_BUDGET", "40"))
 # 免费档只有 2 vCPU，同时跑两个真实任务（每个 60s+）会互相拖慢并触发 fetch 超时。
-MAX_CONCURRENT = int(os.getenv("LITPILOT_MAX_CONCURRENT", "1"))
+# 并发上限：会话之间要能各跑各的，默认给 3（可用 LITPILOT_MAX_CONCURRENT 覆盖）。
+# 原先默认 1，导致在 B 会话点运行时被 A 挡住，看起来像"任务互相干扰"。
+MAX_CONCURRENT = int(os.getenv("LITPILOT_MAX_CONCURRENT", "3"))
 
 # 备用模型端点（可选）。主供应商连不上/5xx/超时时，llm.chat_json 会自动再试一次这套配置，
 # 失败原因会写进 trace。留空 = 没有备用（此时宁可降级到规则抽取，也不假装还在调模型）。
