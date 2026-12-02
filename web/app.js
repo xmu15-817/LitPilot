@@ -619,8 +619,9 @@ async function uploadReviewFiles(files) {
 /* ---------- 在线问AI ---------- */
 let chatModelsLoaded = false;
 
-async function loadChatModels() {
-  if (chatModelsLoaded) return;
+async function loadChatModels(force = false) {
+  // force=true：全局模型刚被切换过，"跟随全局默认"那一项的模型名要重取
+  if (chatModelsLoaded && !force) return;
   chatModelsLoaded = true;
   let data = {};
   try { data = await (await fetch("/api/models")).json(); } catch { return; }
@@ -2857,6 +2858,8 @@ async function useModel(connId, model) {
     settingsStatus(`已切换到 ${model}`, false);
     updateSettingsBanner(d);
     await refreshHealth();
+    await loadChatModels(true);   // 在线问AI 的「跟随全局默认」跟着改
+    if (state.module === "chat") renderChat();
     loadModels();
   } catch (e) {
     settingsStatus(`切换失败：${e.message}`, true);
@@ -2937,6 +2940,7 @@ async function saveSettings() {
     ? `已保存，模型就绪 · ${data.model}${data.persisted === false ? "（写不进 .env，重启后会丢）" : ""}`
     : `已保存，但仍然没有可用的 key${data.note ? "：" + data.note : ""}`;
   settingsStatus(msg, !data.llm_ready);
+  await loadChatModels(true);    // 新接入的模型也要出现在在线问AI 的下拉里
   switchSettingsTab("models");   // 保存完直接回到模型列表，能看到刚接入的模型
 }
 
