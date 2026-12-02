@@ -444,6 +444,7 @@ function applySession() {
     renderUploads();
     openReviewSession();
   } else if (module === "find") {
+    $("endBtn").hidden = true;      // 结束任务只属于写综述，别在找论文里误伤那一轮
     $("askLabel").textContent = MODE_UI.find.label;
     $("runBtn").textContent = MODE_UI.find.button;
     $("hintBtn").textContent = MODE_UI.find.button;
@@ -459,6 +460,7 @@ function applySession() {
     showStage("find");
     if (s && s.findTaskId) attachFindTask(s.findTaskId, s, null, state.findSeq);
   } else {
+    $("endBtn").hidden = true;
     $("verifyArxiv").value = s ? s.arxiv || "" : "";
     $("verifyText").value = s ? s.text || "" : "";
     $("verifyBtn").disabled = false;
@@ -1796,6 +1798,15 @@ async function resumeRun() {
 
 async function endRun() {
   if (!state.runId) return;
+  // 只允许取消"当前会话正在看的那一轮"：否则在别的模块/会话里点结束，
+  // 会去取消另一个会话正在跑的任务（用户看到的就是"取消一个，别的也停了"）。
+  const s = activeSession();
+  if (state.module !== "review" || !s || !(s.runs || []).some((r) => r.runId === state.runId)) {
+    pushEvent({ node: "done", status: "warn", ts: new Date().toISOString(),
+      title: "当前界面没有在跑的任务：结束任务只对「写综述」里这一轮的运行生效。",
+      ungrouped: true });
+    return;
+  }
   if (!confirm("结束这一轮？已经跑出来的事件会留在 trace 里，可以回放。")) return;
   try {
     const r = await fetch(`/api/runs/${state.runId}/cancel`, { method: "POST" });
