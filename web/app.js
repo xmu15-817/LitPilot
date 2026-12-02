@@ -63,7 +63,7 @@ const state = {
 
   view: "steps",          // 中栏（写综述）：steps | results
   runId: null, es: null, events: 0, step: 0, conclusion: "", followups: [],
-  runLive: false, opened: {}, runCache: new Map(), esRunId: null,
+  runLive: false, opened: {}, runCache: new Map(), esRunId: null, traceRunId: null,
 
   findItems: [], findPicked: new Set(), findSeq: 0, findData: null,
   findYear: 0, findSort: "rel", findHasPdf: false, findTop: false,
@@ -1718,6 +1718,7 @@ function stopWith(msg) {
 }
 
 function listen(runId) {
+  state.traceRunId = runId;
   if (state.es) state.es.close();
   const es = new EventSource(`/api/runs/${runId}/stream?after=${state.traceSeq || 0}`);
   state.es = es;
@@ -1796,19 +1797,22 @@ function syncRunButtons() {
 
 async function pauseRun() {
   if (!state.runId) return;
+  const runId = state.runId, owner = sessionByRun(runId);
   try {
-    const r = await fetch(`/api/runs/${state.runId}/pause`, { method: "POST" });
-    if (r.status === 404) { runGone(state.runId, "服务端已经没有这一轮了（可能重启过）。可下载诊断包，或点「运行」重新开始。"); return; }
+    const r = await fetch(`/api/runs/${runId}/pause`, { method: "POST" });
+    if (r.status === 404) { runGone(runId, "服务端已经没有这一轮了，可重新运行。"); return; }
     const d = await r.json().catch(() => ({}));
+    if (r.ok) setSessionLive(owner, runId, true, true);
+    if (state.runId !== runId || activeSession()?.id !== owner?.id) return;
     if (!r.ok) {
       pushEvent({ node: "planner", status: "warn", ts: new Date().toISOString(),
         title: whyFailed(d.detail, "暂停") });
       return;
     }
     state.paused = true;
-    setSessionLive(activeSession(), state.runId, true, true);
     syncRunButtons();
   } catch (e) {
+    if (state.runId !== runId || activeSession()?.id !== owner?.id) return;
     pushEvent({ node: "planner", status: "warn", ts: new Date().toISOString(),
       title: `暂停失败：${e.message}` });
   }
@@ -1816,19 +1820,22 @@ async function pauseRun() {
 
 async function resumeRun() {
   if (!state.runId) return;
+  const runId = state.runId, owner = sessionByRun(runId);
   try {
-    const r = await fetch(`/api/runs/${state.runId}/resume`, { method: "POST" });
-    if (r.status === 404) { runGone(state.runId, "服务端已经没有这一轮了（可能重启过）。可下载诊断包，或点「运行」重新开始。"); return; }
+    const r = await fetch(`/api/runs/${runId}/resume`, { method: "POST" });
+    if (r.status === 404) { runGone(runId, "服务端已经没有这一轮了，可重新运行。"); return; }
     const d = await r.json().catch(() => ({}));
+    if (r.ok) setSessionLive(owner, runId, true, false);
+    if (state.runId !== runId || activeSession()?.id !== owner?.id) return;
     if (!r.ok) {
       pushEvent({ node: "planner", status: "warn", ts: new Date().toISOString(),
         title: whyFailed(d.detail, "继续") });
       return;
     }
     state.paused = false;
-    setSessionLive(activeSession(), state.runId, true, false);
     syncRunButtons();
   } catch (e) {
+    if (state.runId !== runId || activeSession()?.id !== owner?.id) return;
     pushEvent({ node: "planner", status: "warn", ts: new Date().toISOString(),
       title: `继续失败：${e.message}` });
   }
@@ -1836,6 +1843,7 @@ async function resumeRun() {
 
 async function endRun() {
   if (!state.runId) return;
+  const runId = state.runId;
   // 只允许取消"当前会话正在看的那一轮"：否则在别的模块/会话里点结束，
   // 会去取消另一个会话正在跑的任务（用户看到的就是"取消一个，别的也停了"）。
   const s = activeSession();
@@ -1847,19 +1855,20 @@ async function endRun() {
   }
   if (!confirm("结束这一轮？已经跑出来的事件会留在 trace 里，可以回放。")) return;
   try {
-    const r = await fetch(`/api/runs/${state.runId}/cancel`, { method: "POST" });
-    if (r.status === 404) { runGone(state.runId, "服务端已经没有这一轮了（可能重启过）。可下载诊断包，或点「运行」重新开始。"); return; }
-    if (r.status === 404) { runGone(state.runId, "服务端已经没有这一轮了（可能重启过）。可下载诊断包，或点「运行」重新开始。"); return; }
+    const r = await fetch(`/api/runs/${runId}/cancel`, { method: "POST" });
+    if (r.status === 404) { runGone(runId, "服务端已经没有这一轮了，可重新运行。"); return; }
+    if (r.ok) setSessionLive(s, runId, false, false);
+    if (state.runId !== runId || activeSession()?.id !== s.id) return;
     if (!r.ok) {
       const err = await r.json().catch(() => ({ detail: r.statusText }));
       pushEvent({ node: "done", status: "warn", ts: new Date().toISOString(),
         title: whyFailed(err.detail, "结束任务"), ungrouped: true });
       return;
     }
-    setSessionLive(activeSession(), state.runId, false, false);
     state.paused = false;
     syncRunButtons();
   } catch (e) {
+    if (state.runId !== runId || activeSession()?.id !== s.id) return;
     pushEvent({ node: "done", status: "warn", ts: new Date().toISOString(),
       title: `结束失败：${e.message}`, ungrouped: true });
   }
@@ -1925,6 +1934,7 @@ function runGone(runId, reason) {
 }
 
 function resetStage() {
+  state.traceRunId = null;
   state.traceSeq = 0;
   closeGate();
   stopStepClock();
@@ -2651,17 +2661,29 @@ async function openReviewSession() {
     || (s.runId && s.runs.some((r) => r.runId === s.runId) ? s.runId : s.runs[0].runId);
   const runId = wanted;
   // 换会话/换轮次（或者刚才被空会话清过）才重建；同一轮正在跑的不要动，否则会丢实时事件
-  if (state.runId !== runId || !document.querySelector("#trace .step-group")) {
+  if (state.traceRunId !== runId || !document.querySelector("#trace .step-group")) {
     resetStage();
     state.runId = runId;
+    state.traceRunId = runId;
     const events = await fetchTrace(runId);
+    if (state.module !== "review" || state.sessionId !== s.id || state.runId !== runId) return;
     events.forEach((ev) => pushEvent(ev));
     const finished = events.some((e) => e.node === "done");
     state.runLive = !finished;
+    let pendingGate = null;
+    for (const ev of events) {
+      if (ev.detail?.gate === "queries") pendingGate = ev;
+      else if (ev.detail?.queries || ev.node === "done") pendingGate = null;
+    }
+    if (!finished && pendingGate) {
+      const remaining = Math.ceil(Number(pendingGate.detail.timeout_s || 90) - (Date.now() - Date.parse(pendingGate.ts)) / 1000);
+      if (remaining > 0) openGate({ ...pendingGate.detail, timeout_s: remaining });
+    }
     markStep();
     if (!finished && (!state.es || state.esRunId !== runId)) listen(runId);
   }
   const data = await fetchRun(runId);
+  if (state.module !== "review" || state.sessionId !== s.id || state.runId !== runId) return;
   if (data) renderResults(data);
   showView(s.view === "results" ? "results" : "steps");
   $("toResults").hidden = !data;
