@@ -238,7 +238,10 @@ dialog::backdrop { background:var(--scrim); }
 @keyframes shimmer { to { background-position:-200% 0; } }
 #mobileSessions,.mobile-tabs { display:none; }
 .landing { background:var(--bg); }
-:root[data-theme="dark"] .mark { background:var(--text); color:var(--bg); }
+/* 品牌块（LP 图标）在任何主题下都保持原样：深底白字，不参与换肤 */
+:root[data-theme="dark"] .brand .mark, :root[data-theme="light"] .brand .mark {
+  background: #1f2328; color: #fff;
+}
 :root[data-theme="dark"] .settings,:root[data-theme="dark"] .attach-dialog { background:var(--paper); color:var(--text); }
 @media(min-width:1600px) { .center { max-width:1680px; } }
 @media(max-width:1180px) { .workspace { grid-template-columns:220px minmax(0,1fr) 56px; gap:12px; padding:12px; } .workspace.no-right,.workspace.chat-mode { grid-template-columns:220px minmax(0,1fr); } .runbar { gap:8px; padding:12px; } }

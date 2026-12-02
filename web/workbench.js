@@ -119,9 +119,16 @@ if (typeof module !== 'undefined') module.exports = Workbench;
       el('drawerShade').hidden=!open; el('drawerToggle').setAttribute('aria-expanded',String(open));
       if(open)el('closeDrawer').focus(); else if(pane.contains(document.activeElement))(drawerReturn?.isConnected?drawerReturn:el('drawerToggle')).focus();
     }
+    const SUN='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4"/></svg>';
+    const MOON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.5 6.5 0 0 0 9.8 9.8z"/></svg>';
     function updateTheme(){
       const dark=document.documentElement.dataset.theme==='dark';
       const label=dark?'月之亮面':'月之暗面';
+      const themeItem=document.querySelector('#settingsMenu [data-act="theme"]');
+      if(themeItem){
+        themeItem.querySelector('svg')?.remove();
+        themeItem.insertAdjacentHTML('afterbegin', dark?SUN:MOON);   // 暗面→太阳，亮面→月亮
+      }
       if(el('menuThemeLabel'))el('menuThemeLabel').textContent=label;
       [el('themeToggle')].filter(Boolean).forEach(b=>{
         b.textContent=label;
@@ -217,6 +224,9 @@ if (typeof module !== 'undefined') module.exports = Workbench;
       el('runbarTime').textContent=`${String(Math.floor(seconds/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}`;
       el('demoBadge').hidden=!el('mockToggle').checked;
       el('runBtn').hidden=!['review','find'].includes(state.module);
+      // 跑完之后「跟随最新」没有意义：同一位置换成「查看对比表与结论」
+      if(el('logFollow'))el('logFollow').hidden=!active;
+      if(el('toResults'))el('toResults').hidden=active||!result;
       const searching=active&&!state.paused&&phase?.label==='检索'&&el('gatePanel').hidden;
       el('runBtn').classList.toggle('is-loading',searching||finding);
       // Pausing remains available during retrieval; the second click pauses at the next checkpoint.
