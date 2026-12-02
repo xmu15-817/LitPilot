@@ -673,10 +673,21 @@ async def create_run(req: RunRequest) -> dict:
             detail=f"一次最多带 {config.SEED_LIMIT} 篇论文进综述（安全阀，正常勾选远不到这个数）",
         )
     seeds = [await _seed_to_paper(s, i) for i, s in enumerate(req.seed or []) if s.title.strip()]
-    # 用户上传的论文：pdf_path 已经指向本地文件，fetch_pdf 会直接读它
-    # Paper 没有 origin 字段（上传标记只挂在表格行 TableRow 上）；多塞的这个
-    # kwarg 会被 pydantic 静默丢掉，读代码的人却以为上传标记生效了。
-    up = [Paper(**s.model_dump(exclude={"origin"})) for s in (req.uploads or [])]
+    # 用户上传的论文：允许带 pdf_path，但它来自请求体，绝不能直接信任——
+    # 否则构造一个 ../ 路径就能让下游 fetch_pdf 读走服务端任意文件。
+    # 只放行落在 config.PDF_DIR 里的路径（服务端自己写过的那批）。
+    upload_papers = []
+    for s in (req.uploads or []):
+        paper = Paper(**s.model_dump(exclude={"origin"}))
+        if paper.pdf_path:
+            try:
+                resolved = Path(paper.pdf_path).resolve()
+                resolved.relative_to(config.PDF_DIR.resolve())
+                paper.pdf_path = str(resolved)
+            except (ValueError, OSError):
+                paper.pdf_path = None      # 越界路径一律丢弃，按"没有本地全文"处理
+        upload_papers.append(paper)
+    up = upload_papers
     if not mock and not config.llm_ready():
         raise HTTPException(
             status_code=400,
@@ -1333,14 +1344,14 @@ async def verify_report(job_id: str) -> Response:
 @app.get("/api/diagnostics")
 def diagnostics(run_id: str = "") -> FileResponse:
     """导出诊断包：env + 日志尾部 + 这一轮的 json/jsonl（不含 Key）。"""
-    bundle = diag.build_bundle(run_id or None)
+    bundle = diag.build_bundle(_safe_run_id(run_id) if run_id else None)
     return FileResponse(bundle, media_type="application/zip", filename=bundle.name)
 
 
 @app.post("/api/diagnostics/upload")
 def diagnostics_upload(run_id: str = "") -> dict:
     """先保存在本地，再按配置尝试上传；没配地址就如实返回本地路径。"""
-    bundle = diag.build_bundle(run_id or None)
+    bundle = diag.build_bundle(_safe_run_id(run_id) if run_id else None)
     result = diag.upload(bundle)
     result["bundle"] = str(bundle)
     return result

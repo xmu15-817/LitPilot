@@ -49,7 +49,6 @@ _RULES: list[tuple[str, str, str]] = [
     (r"toomany|too many open files|memoryerror|out of memory",
      "资源被占满（文件句柄或内存）",
      "关掉多余进程后重试"),
-    (r"HTTP (\d{3})", None, None),  # 占位：下面单独处理
 ]
 
 _CJK = re.compile(r"[\u4e00-\u9fff]")
@@ -81,6 +80,8 @@ def explain(text: object, *, status: int | None = None) -> str:
                 "仍然失败请把终端日志发给我们")
 
     for pattern, reason, hint in _RULES:
+        if reason is None or hint is None:
+            continue          # 占位规则不能直接产出文案，否则会变成"原因：None"
         if re.search(pattern, low):
             return f"原因：{reason}；建议：{hint}"
 
