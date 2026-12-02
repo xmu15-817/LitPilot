@@ -2,6 +2,7 @@
 import re
 
 from tools.relevance import contains
+from tools.query_syntax import normalize_query
 
 
 def topic_map(topic, queries, raw=None):
@@ -13,7 +14,10 @@ def topic_map(topic, queries, raw=None):
         label = str(item.get("label") or "").strip()[:60]
         question = str(item.get("question") or "").strip()[:250]
         terms = [s.strip()[:80] for s in item.get("terms", []) if isinstance(s, str) and s.strip()][:8] if isinstance(item.get("terms"), list) else []
-        query = str(item.get("query") or "").strip()[:250]
+        try:
+            query = normalize_query(item.get("query") or "")
+        except ValueError:
+            continue
         if label and question and terms and query:
             axes.append({"id": f"route-{len(axes)+1}", "label": label, "question": question, "terms": terms, "query": query})
         if len(axes) == 4:
@@ -69,12 +73,15 @@ def diverse_selection(papers, report, limit):
 
 
 def merge_candidates(first, second):
-    out, ids, titles = [], set(), set()
+    out, ids, titles, dois = [], set(), set(), set()
     for paper in [*first, *second]:
         title = re.sub(r"\W+", "", paper.title.casefold())
-        if paper.paper_id in ids or title in titles:
+        doi = re.sub(r'^https?://(?:dx\.)?doi.org/', '', paper.doi or (paper.paper_id if paper.paper_id.startswith('10.') else ''), flags=re.I).strip().casefold()
+        if paper.paper_id in ids or title in titles or (doi and doi in dois):
             continue
         ids.add(paper.paper_id)
         titles.add(title)
+        if doi:
+            dois.add(doi)
         out.append(paper)
     return out

@@ -18,7 +18,7 @@ for (const [action, paused] of [['pause', true], ['resume', false], ['cancel', f
       sessionByRun: id => id === 'run-a' ? a : b,
       setSessionLive: (session, runId, live, isPaused) => { session.live = { runId, live, paused: isPaused }; },
       fetch: (url) => { calls.push(url); return pending; },
-      confirm: () => true,
+      askConfirmation: async () => true,
       syncRunButtons: () => { throw new Error('Late response updated the wrong interface'); },
       pushEvent: () => { throw new Error('Late response emitted into another session'); },
     });

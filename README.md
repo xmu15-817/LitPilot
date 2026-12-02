@@ -1,3 +1,7 @@
+> 本目录是 **LitPilot 工作台 2.0 独立副本**，原项目未修改，未关联 Git，也未推送。
+> 双击本目录 `start.bat`，或使用安装好依赖的 Python 执行 `python scripts/run_dev.py`；默认访问 http://127.0.0.1:8004/app?mode=review 。
+> 副本使用自己的 `.env` 和 `data/`，默认离线演示，不含原项目的 API Key 或历史论文。在线使用请在模型设置中配置服务并关闭离线语料。
+
 # LitPilot · 文献综述 Agent
 
 厦门大学第六届人工智能挑战赛（赛道二）参赛作品。

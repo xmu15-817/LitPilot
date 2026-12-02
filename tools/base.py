@@ -25,11 +25,13 @@ def paper_cache_name(paper_id: str) -> str:
 
 
 class ToolError(RuntimeError):
-    def __init__(self, tool: str, reason: str, *, retryable: bool = True) -> None:
+    def __init__(self, tool: str, reason: str, *, retryable: bool = True, code: str = "", details: dict | None = None) -> None:
         super().__init__(f"{tool}: {reason}")
         self.tool = tool
         self.reason = reason
         self.retryable = retryable
+        self.code = code
+        self.details = details or {}
 
 
 @dataclass

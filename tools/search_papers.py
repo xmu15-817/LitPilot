@@ -67,7 +67,7 @@ async def _crossref_fallback(query, limit):
 
 # bump when the query construction or ranking changes: cached results produced by
 # the old rules must not be served as if they came from the new ones
-CACHE_VERSION = 3
+CACHE_VERSION = 4
 
 
 def _why(exc: Exception) -> str:
@@ -147,8 +147,9 @@ def _arxiv_query_string(query: str) -> str:
 
 
 async def _query_arxiv(query: str, limit: int, *, phrase: bool = True) -> list[Paper]:
+    structured = bool(re.search(r'\b(?:AND|OR|NOT)\b|[()]|[A-Za-z_]+:', query))
     params = {
-        "search_query": f"all:{_arxiv_query_string(query)}" if phrase else conjunctive_query(query),
+        "search_query": f"all:{_arxiv_query_string(query)}" if phrase and not structured else conjunctive_query(query),
         "start": 0,
         "max_results": str(limit),
         "sortBy": "relevance",
@@ -270,6 +271,11 @@ async def search_papers(
     anchor_queries: list[str] | None = None,
 ) -> tuple[list[Paper], str]:
     """Returns (papers, source) where source is arxiv | cache | mock."""
+    from tools.query_syntax import normalize_query
+    try:
+        queries = [normalize_query(q) for q in queries]
+    except ValueError as exc:
+        raise ToolError("search_papers", str(exc), retryable=False, code="invalid_query") from exc
     # limit=None → 用配置的默认值；正整数 → 上限；0 → 不设上限（下游已按 50 兜底）
     limit = config.PAPER_LIMIT if limit is None else max(0, limit)
     per_query = min(50, max(15, (limit or 10) * 3))          # 不限篇数时，每条查询仍要一个合理的抓取量
@@ -333,7 +339,7 @@ async def search_papers(
             return exc
 
     # Repeating three variants in one provider query diluted the core object.
-    query = (queries[0] if queries else topic)[:300]
+    query = queries[0] if queries else topic
     pmc_query = re.sub(r"\ball:", "", conjunctive_query(query)) or query
     calls = [_fetch_one(q) for q, _ in pending]
     calls.extend([
@@ -415,7 +421,8 @@ async def search_papers(
                 extra_note = "Crossref 备用来源补了候选"
 
     if not collected:
-        raise ToolError("search_papers", "; ".join(errors) or "no results", retryable=True)
+        raise ToolError("search_papers", "; ".join(errors) or "no results", retryable=True,
+                        code="network" if errors else "no_results", details={"source_errors": errors})
 
     years = years_for_cache
     min_year = 0 if years == 0 else date.today().year - years
@@ -427,12 +434,19 @@ async def search_papers(
             "search_papers",
             f"近 {years} 年（{min_year} 起）没有检索到论文；不退回更早的文献" if years else "没有检索到论文；不退回更早的文献",
             retryable=True,
+            code="year_window", details={"candidates": len(collected), "recent_years": years},
         )
 
     # 相关性闸：arXiv 在"罕见词查不到"时会**丢掉那个词**，只用剩下的通用词去匹配。
     # 例如 delgocitinib synthesis 会退化成 synthesis，返回一堆图像/语音合成论文。
     # 每篇候选先满足核心研究对象/主题组合，再统一排序后进入精读。
-    gate = Gate(anchor_queries or queries, topic)
+    anchors = []
+    for q in anchor_queries or []:
+        try:
+            anchors.append(normalize_query(q))
+        except ValueError:
+            continue
+    gate = Gate(anchors or queries, topic)
     kept, dropped = [], []
     for paper in fresh:
         reason = gate.reason(paper.title, paper.abstract)
@@ -447,9 +461,9 @@ async def search_papers(
         names = "、".join(x.title[:36] for x in dropped[:3])
         raise ToolError(
             "search_papers",
-            f"检索到的 {len(dropped)} 篇都和主题词无关（只在通用词上命中，如《{names}》），已全部剔除。"
+            f"检索到 {len(dropped)} 篇候选，但题名/摘要未满足当前核心主题约束（如《{names}》），已全部筛除。"
             "请核对核心研究对象与同义词，扩大数据库或引文检索，也可上传已确认相关的论文；不使用偏题材料补足篇数。",
-            retryable=True,
+            retryable=True, code="filtered_out", details=screening,
         )
     fresh = kept
 

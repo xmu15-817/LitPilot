@@ -180,6 +180,8 @@ class TableRow(BaseModel):
     origin: str = ""          # 空 = 检索所得；"用户上传" = 用户自己传的那篇
     used_in_conclusion: bool = False  # legacy claim-location eligibility; cells require their own evidence
     from_cache: bool = False
+    scope_role: Literal["direct", "background"] = "direct"
+    scope_note: str = ""
     field_evidence: dict[str, CellEvidence] = Field(default_factory=dict)
     paper_type: PaperType = "unknown"
     type_reason: str = "类型尚未确认"
@@ -288,6 +290,13 @@ class RunResult(BaseModel):
     evaluation: dict = Field(default_factory=dict)
     topic_map: dict = Field(default_factory=dict)
     coverage: dict = Field(default_factory=dict)
+    search_topic: str = ""
+    search_queries: list[str] = Field(default_factory=list)
+    recent_years: int | None = None
+    requested_limit: int = 5
+    recovery: dict = Field(default_factory=dict)
+    scope_history: list[dict] = Field(default_factory=list)
+    paper_scopes: dict[str, dict] = Field(default_factory=dict)
 
 
 class TraceEvent(BaseModel):

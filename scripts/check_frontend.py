@@ -7,22 +7,38 @@
 """
 
 import re
+import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 html_home = (ROOT / "web/index.html").read_text(encoding="utf-8")
 html_app = (ROOT / "web/app.html").read_text(encoding="utf-8")
-js = (ROOT / "web/app.js").read_text(encoding="utf-8")
-css = (ROOT / "web/style.css").read_text(encoding="utf-8")
+js = "\n".join((ROOT / f"web/{name}").read_text(encoding="utf-8") for name in ("app.js", "workbench.js", "theme-init.js", "recovery.js"))
+css = "\n".join((ROOT / f"web/{name}").read_text(encoding="utf-8") for name in ("style.css", "workbench.css"))
 
 ids = set()
 for text in (html_home, html_app):
     ids |= set(re.findall(r'id="([A-Za-z0-9_-]+)"', text))
-used = set(re.findall(r'\$\("([A-Za-z0-9_-]+)"\)', js))
+used = set(re.findall(r"(?:\$|el|fillList|renderStageTimings)\(['\"]([A-Za-z0-9_-]+)['\"]", js))
+# Explicit selector hooks and accessible labels are real references too.
+used |= set(re.findall(r"#[A-Za-z][A-Za-z0-9_-]*", js)) & {"#" + value for value in ids}
+used = {value.lstrip("#") for value in used}
+used |= set(re.findall(r'getElementById\(["\']([A-Za-z0-9_-]+)["\']\)', js))
+for text in (html_home, html_app):
+    for attr in re.findall(r'(?:aria-labelledby|aria-describedby|aria-controls|for)="([^"]+)"', text):
+        used.update(attr.split())
+# Dynamic review editor IDs are created in JS, not in the static page.
+ids |= set(re.findall(r'id="([A-Za-z0-9_-]+)"', js))
 missing = sorted(used - ids)
 unused = sorted(ids - used)
 
 problems: list[str] = []
+expected_ids = json.loads((ROOT / "tests/fixtures/app_ids.json").read_text(encoding="utf-8"))
+actual_ids = re.findall(r'id="([A-Za-z0-9_-]+)"', html_app)
+if len(actual_ids) != len(set(actual_ids)):
+    problems.append("正式页含重复 id")
+if sorted(actual_ids) != expected_ids:
+    problems.append("正式页 id 清单与快照不一致，请确认 DOM 契约后更新快照")
 
 # 编码自检：一次 PowerShell 的 GBK 往返就能把整页中文写成乱码，而页面照样"能打开"，
 # 只有肉眼看截图才会发现。这里提前拦住：出现 U+FFFD 或私用区字符就报错。
@@ -66,7 +82,7 @@ if "/web/app.js" in html_home:
 
 # 两页都必须引到同一份样式表（版本号要一致，否则会各自缓存一份旧样式）
 versions = {m for text in (html_home, html_app)
-            for m in re.findall(r"/web/style\.css\?v=(\d+)", text)}
+            for m in re.findall(r"/web/style\.css\?v=([A-Za-z0-9_-]+)", text)}
 for label, text in (("开场页", html_home), ("正式页", html_app)):
     if "/web/style.css" not in text:
         problems.append(f"{label}没有引入 style.css")

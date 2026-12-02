@@ -89,7 +89,8 @@ async def _llm_queries(topic: str) -> dict:
         '"axes":[{"label":"方向名","question":"初学者能理解的问题","terms":["英文关键词"],"query":"英文检索式"}]}}。'
     )
     data = await llm.chat_json(system, f"研究题目：{topic}", temperature=0.0)
-    queries = [q.strip()[:250] for q in (data.get("queries") or []) if isinstance(q, str) and q.strip()]
+    from tools.query_syntax import normalize_query
+    queries = [normalize_query(q) for q in (data.get("queries") or []) if isinstance(q, str) and q.strip()]
     if not queries:
         raise llm.LLMError("empty queries")
     return {"queries": queries[:3], "topic_map": data.get("topic_map")}
