@@ -3164,9 +3164,5 @@ function esc(s) {
 
 boot();
 
-/* 诊断包：带上当前这一轮的 run_id（失败时也有，因为是同一轮） */
-document.querySelector("#diagLink")?.addEventListener("click", (e) => {
-  e.preventDefault();
-  const q = state.runId ? `?run_id=${encodeURIComponent(state.runId)}` : "";
-  window.location.href = `/api/diagnostics${q}`;
-});
+/* 诊断包入口已从界面移除；接口仍在（/api/diagnostics?run_id=…），报错时可直接取 */
+

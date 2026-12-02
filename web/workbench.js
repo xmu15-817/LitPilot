@@ -151,7 +151,10 @@ if (typeof module !== 'undefined') module.exports = Workbench;
     window.toggleSettingsMenu=()=>{settingsMenu.hidden=!settingsMenu.hidden;el('settingsBtn').setAttribute('aria-expanded',String(!settingsMenu.hidden));};
     settingsMenu.addEventListener('click',event=>{
       const item=event.target.closest('[data-act]'); if(!item)return;
-      const act=item.dataset.act; closeMenu();
+      const act=item.dataset.act;
+      // 主题是"点一下看看效果"的开关，切完菜单要留着，方便来回试；
+      // 其余两项会打开别的弹窗，必须先把菜单收掉。
+      if(act!=='theme')closeMenu();
       if(act==='models')el('settingsBtn').dispatchEvent(new CustomEvent('open-models'));
       if(act==='theme')toggleTheme();
       if(act==='shortcuts')el('shortcutsDialog').showModal();
