@@ -409,6 +409,8 @@ function applySession() {
   // 「找论文」只要输入框、篇数、上传；下载超时/确认检索词/运行提示都属于写综述
   const finding = module === "find";
   $("reviewOpts").hidden = finding;
+  // 「最多 N 篇 + 近 N 年」挪到底行，同样只在写综述时出现
+  if ($("reviewScope")) $("reviewScope").hidden = module !== "review" || chatting;
   $("findOpts").hidden = !finding;
   $("similarBtn").hidden = !finding;
   if ($("seedHint")) {

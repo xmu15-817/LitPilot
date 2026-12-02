@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>LitPilot · 工作台</title>
-<link rel="stylesheet" href="/web/style.css?v=65" />
+<link rel="stylesheet" href="/web/style.css?v=66" />
 </head>
 <body>
 <div class="workspace">
@@ -52,18 +52,6 @@
           <button id="runBtn" class="primary in-right ask-btn">运行</button>
         </div>
         <span class="ask-inline" id="reviewOpts">
-          <label class="limit-pick" title="每轮最多读几篇（越多越慢）">
-            最多
-            <select id="limitSel">
-              <option value="3">3</option>
-              <option value="5" selected>5</option>
-              <option value="8">8</option>
-              <option value="10">10</option>
-              <option value="15">15</option>
-              <option value="0">无上限</option>
-            </select>
-            篇
-          </label>
           <button id="uploadBtn" class="mini ask-btn upload-cta" type="button" title="上传本地论文（PDF），和检索结果一起进入分析">上传论文</button>
         </span>
         <!-- 找论文：只要「最多 N 篇」；上传入口在输入框左侧（上传并自动查找） -->
@@ -96,18 +84,32 @@
           <span class="track"><span class="knob"></span></span>
           <span class="switch-text">离线语料</span>
         </label>
-        <label class="limit-pick view-year" id="yearPick" title="检索只覆盖最近这几年；无上限表示不按年份过滤（会更容易带进旧文，是否经典需人工判断）">
-          近
-          <select id="yearSel">
-            <option value="3">3</option>
-            <option value="5" selected>5</option>
-            <option value="10">10</option>
-            <option value="12">12</option>
-            <option value="15">15</option>
-            <option value="0">无上限</option>
-          </select>
-          年
-        </label>
+        <span class="ask-inline scope-picks" id="reviewScope">
+          <label class="limit-pick" title="每轮最多读几篇（越多越慢）">
+            最多
+            <select id="limitSel">
+              <option value="3">3</option>
+              <option value="5" selected>5</option>
+              <option value="8">8</option>
+              <option value="10">10</option>
+              <option value="15">15</option>
+              <option value="0">无上限</option>
+            </select>
+            篇
+          </label>
+          <label class="limit-pick view-year" id="yearPick" title="检索只覆盖最近这几年；无上限表示不按年份过滤（会更容易带进旧文，是否经典需人工判断）">
+            近
+            <select id="yearSel">
+              <option value="3">3</option>
+              <option value="5" selected>5</option>
+              <option value="10">10</option>
+              <option value="12">12</option>
+              <option value="15">15</option>
+              <option value="0">无上限</option>
+            </select>
+            年
+          </label>
+        </span>
         <label class="check" id="optFault" title="第三篇论文首次下载超时，用来演示降级与重试">
           <input type="checkbox" id="faultToggle" checked /> 注入一次下载超时
         </label>
@@ -435,6 +437,6 @@
   </footer>
 </dialog>
 
-<script src="/web/app.js?v=65"></script>
+<script src="/web/app.js?v=66"></script>
 </body>
 </html>
