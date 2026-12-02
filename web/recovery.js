@@ -6,8 +6,17 @@ document.addEventListener('DOMContentLoaded',()=>{
   const labels={network:'数据库连接异常',no_results:'当前条件没有找到候选',year_window:'当前年份范围内材料不足',filtered_out:'候选未通过原题相关性筛选',fulltext:'部分相关论文未取得全文',invalid_query:'检索式格式需要调整',too_few:'相关材料数量不足',complete:'本轮材料已更新'};
   const yearsText=n=>Number(n)===0?'不限年份':`近 ${n??5} 年`;
   const wrap=(name,after)=>{const base=window[name];window[name]=function(...args){const value=base.apply(this,args);after(...args);return value;};};
-  function hide(){el('recoveryPanel').hidden=true;document.querySelector('main.center').classList.remove('recovery-open');}
-  function reset(){epoch++;data=null;info=null;choice=null;hide();}
+  const panel=el('recoveryPanel'),content=el('recoveryContent'),toggle=el('recoveryToggle');
+  const center=document.querySelector('main.center');
+  function setExpanded(expanded){
+    content.hidden=!expanded;
+    toggle.setAttribute('aria-expanded',String(expanded));
+    toggle.textContent=expanded?'收起':'展开';
+    center.classList.toggle('recovery-open',!panel.hidden&&expanded);
+  }
+  toggle.addEventListener('click',()=>setExpanded(content.hidden));
+  function hide(){panel.hidden=true;center.classList.remove('recovery-open');}
+  function reset(){epoch++;data=null;info=null;choice=null;hide();setExpanded(true);}
   wrap('resetStage',reset);wrap('applySession',reset);wrap('syncRunButtons',()=>{if(state.runLive)hide();});
   wrap('renderResults',result=>load(result));
   async function load(result){
@@ -19,8 +28,8 @@ document.addEventListener('DOMContentLoaded',()=>{
     render();
   }
   function render(){
-    if(!data||!info)return;const panel=el('recoveryPanel'),content=el('recoveryContent'),p=info.proposals||{},network=['network','fulltext','invalid_query'].includes(info.category);
-    panel.hidden=false;document.querySelector('main.center').classList.add('recovery-open');
+    if(!data||!info)return;const p=info.proposals||{},network=['network','fulltext','invalid_query'].includes(info.category);
+    panel.hidden=false;setExpanded(!content.hidden);
     el('recoveryTitle').textContent=labels[info.category]||'调整条件后继续补搜';
     const years=data.recent_years??5,last=(data.scope_history||[]).at(-1);
     content.innerHTML=`<p class="recovery-reason">${safe(info.reason)}</p><p class="hint">原题：${safe(data.topic)} · 当前检索：${safe(data.search_topic||data.topic)} · ${safe(yearsText(years))} · 相关 ${info.current_count||0} 篇 / 全文 ${info.fulltext_count||0} 篇 · 已补搜 ${info.attempt||0}/${info.max_attempts||3} 轮</p>${last?`<p class="scope-summary">本轮新增 ${last.added_count} 篇，保留 ${last.retained_count} 篇，复用抽取 ${last.reused_count} 篇；背景材料 ${info.background_count||0} 篇。</p>`:''}

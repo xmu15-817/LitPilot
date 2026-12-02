@@ -6,7 +6,7 @@
 <title>LitPilot · 工作台</title>
 <link rel="icon" type="image/png" href="/web/logo.png?v=1" />
 <link rel="stylesheet" href="/web/style.css?v=logo1" />
-<link rel="stylesheet" href="/web/workbench.css?v=recovery1" />
+<link rel="stylesheet" href="/web/workbench.css?v=recovery-panel2" />
 <script src="/web/theme-init.js?v=2"></script>
 </head>
 <body>
@@ -161,7 +161,10 @@
     </section>
 
     <section class="card recovery-panel" id="recoveryPanel" aria-labelledby="recoveryTitle" hidden>
-      <h2 id="recoveryTitle">材料不足，调整后继续补搜</h2>
+      <header class="recovery-head">
+        <h2 id="recoveryTitle">材料不足，调整后继续补搜</h2>
+        <button id="recoveryToggle" class="btn btn--sm btn--ghost" type="button" aria-expanded="true" aria-controls="recoveryContent">收起</button>
+      </header>
       <div id="recoveryContent"></div>
     </section>
 
@@ -498,6 +501,6 @@
 <nav id="mobileTabs" class="mobile-tabs" aria-label="模块导航"><button data-module="find" type="button">找论文</button><button data-module="review" type="button">写综述</button><button data-module="verify" type="button">核对论文</button><button data-module="chat" type="button">问 AI</button></nav>
 <script src="/web/workbench.js?v=recovery1"></script>
 <script src="/web/app.js?v=recovery1"></script>
-<script src="/web/recovery.js?v=1"></script>
+<script src="/web/recovery.js?v=2"></script>
 </body>
 </html>
