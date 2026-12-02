@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import asyncio
+import re
 
 import config
 import llm
@@ -205,10 +206,13 @@ async def extract_claims(
         return field, claims, label
 
     if from_abstract:
-        context = f"<section name=\"Abstract\">\n{paper.abstract}\n</section>"
-        names = ["Abstract"]
-        source = "abstract"
-        label = "摘要（无全文）"
+        sentences = [s.strip()[:1200] for s in re.split(r"(?<=[.!?。！？])\s+", paper.abstract) if s.strip()][:3]
+        field, claims = _to_models(paper, {"task": "摘要阅读线索，等待全文核对",
+            "claims": [{"text": "摘要线索（待全文核对）：" + s, "quote": s, "section": "Abstract"} for s in sentences]}, "abstract")
+        field.extraction_chars = len(paper.abstract)
+        field.supplement_status = "abstract_only"
+        missing_reasons(field, paper)
+        return field, claims, "摘要线索（直接摘录，未调用模型）"
     else:
         context, names = _build_context(sections, config.EXTRACT_CHAR_BUDGET)
         source = "full_text"

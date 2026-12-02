@@ -166,7 +166,7 @@ class TargetedExtraction(unittest.IsolatedAsyncioTestCase):
         call = AsyncMock(return_value={})
         with patch.object(extract.llm, "chat_json", call):
             field, _, _ = await extract.extract_claims(doc(), [], pages=[RESULT], from_abstract=True)
-        self.assertEqual(call.await_count, 1)
+        self.assertEqual(call.await_count, 0)
         self.assertEqual(field.missing_reasons["dataset"].code, "abstract_only")
 
     async def test_retry_does_not_repeat_targeted_call(self):

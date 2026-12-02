@@ -27,6 +27,7 @@ import memory
 import mockdata
 import planner
 import synth
+import exploration
 from schema import (
     Claim, EvidenceLevel, ExtractedField, Judgement, Metrics, Paper, PaperStatus, RunResult,
     TableRow,
@@ -65,10 +66,14 @@ class State:
     research_brief: dict = field(default_factory=dict)
     include_foundations: bool = False
     recent_years: int | None = None
+    topic_map: dict = field(default_factory=dict)
+    coverage: dict = field(default_factory=dict)
+    unrecoverable_fetch: set[str] = field(default_factory=set)
     evaluation: dict = field(default_factory=dict)
 
     def all_claims(self) -> list[Claim]:
-        return [c for cs in self.claims.values() for c in cs]
+        ids = dict.fromkeys(p.paper_id for p in self.papers)
+        return [c for pid in ids for c in self.claims.get(pid, [])]
 
 
 # 每轮一个闸门。放在模块级是为了让 /api/runs/{id}/pause|resume 能按 run_id 找到它。
@@ -153,11 +158,13 @@ async def _first_pass_paper(st: State, tr: Trace, paper: Paper, index: int) -> N
     except ToolError as exc:
         st.failures += 1
         paper.status = PaperStatus.SUMMARY_ONLY
+        if not exc.retryable:
+            st.unrecoverable_fetch.add(paper.paper_id)
         tr.emit(
             "fetch", f"《{tag}》{errors.explain(exc.reason)}", tool="fetch_pdf", status="error",
             detail={"paper_id": paper.paper_id, "reason": exc.reason,
                     "retryable": exc.retryable, "injected": fault},
-            decision="降级：先用摘要抽取，标为 C 级，交给 Critic 重试",
+            decision="保留摘要线索，标为 C 级；可恢复的下载失败进入复核",
         )
         await tr.pause(0.2)
         await _extract(st, tr, paper, index, from_abstract=True)
@@ -197,10 +204,41 @@ async def _parse_and_extract(st: State, tr: Trace, paper: Paper, index: int, *, 
     await _extract(st, tr, paper, index, from_abstract=False, retry=retry, hint=hint)
 
 
+async def _read_papers(st: State, tr: Trace) -> None:
+    queue = asyncio.Queue()
+    seen = set()
+    for index, paper in enumerate(st.papers):
+        if paper.paper_id not in seen:
+            seen.add(paper.paper_id)
+            queue.put_nowait((index, paper))
+    async def worker():
+        while not queue.empty():
+            # No await between checking the queue and taking an item.
+            index, paper = queue.get_nowait()
+            await _hold_point(st, tr)
+            tr.emit("planner", f"处理第 {index + 1}/{len(st.papers)} 篇：《{_short(paper.title, 40)}》",
+                    status="info", detail={"paper_id": paper.paper_id})
+            try:
+                await _first_pass_paper(st, tr, paper, index)
+            except Exception as exc:
+                st.failures += 1
+                st.claims.setdefault(paper.paper_id, [])
+                tr.emit("extract", f"《{_short(paper.title)}》处理失败，继续其余论文", status="error",
+                        detail={"paper_id": paper.paper_id, "reason": f"{type(exc).__name__}: {str(exc)[:240]}"})
+    width = min(config.READ_CONCURRENCY, len(st.papers))
+    tr.emit("extract", f"开始精读，最多同时处理 {width} 篇", status="info",
+            detail={"concurrency": width, "papers": len(st.papers)})
+    # TaskGroup cancels and joins sibling workers if the run is cancelled or fails.
+    async with asyncio.TaskGroup() as tasks:
+        for _ in range(width):
+            tasks.create_task(worker())
+
+
 async def _extract(st: State, tr: Trace, paper: Paper, index: int, *, from_abstract: bool,
                    retry: bool = False, hint: str = "") -> None:
     tag = _short(paper.title)
     sections = [] if from_abstract else st.sections.get(paper.paper_id, [])
+    await _hold_point(st, tr)
     status = "retry" if retry else "ok"
 
     attempt = 0
@@ -208,11 +246,11 @@ async def _extract(st: State, tr: Trace, paper: Paper, index: int, *, from_abstr
     allow_supplement = previous is None or previous.supplement_status in {"not_needed", "abstract_only"}
     while True:
         try:
-            field, claims, label = await extract_claims(
+            field, claims, label = await perf.measured("extraction", extract_claims(
                 paper, sections, mock=st.mock, from_abstract=from_abstract, hint=hint,
                 pages=st.pages.get(paper.paper_id),
                 allow_supplement=allow_supplement,
-            )
+            ), paper_id=paper.paper_id, source="摘要线索" if from_abstract else "全文抽取")
             break
         except ToolError as exc:
             attempt += 1
@@ -386,6 +424,11 @@ async def _critic(st: State, tr: Trace) -> None:
         needs_text = paper.status != PaperStatus.FETCHED
 
         if needs_text:
+            if paper.paper_id in st.unrecoverable_fetch:
+                tr.emit("critic", f"《{tag}》暂无可用全文入口，保留摘要线索", status="warn",
+                        detail={"paper_id": paper.paper_id, "skipped_retry": True},
+                        decision="取得新的开放全文地址或上传 PDF 后可重新分析")
+                continue
             reason = "仅有摘要，无全文" if paper.status == PaperStatus.SUMMARY_ONLY else "全文解析失败"
             tr.emit(
                 "critic", f"复核《{tag}》：{before_weak} 条结论证据不足（{reason}）",
@@ -492,7 +535,7 @@ def _result(run_id: str, st: State, plan: dict, metrics: Metrics, started: str,
         mock=st.mock,
         plan=plan["steps"],
         papers=st.papers,
-        fields=list(st.fields.values()),
+        fields=[st.fields[pid] for pid in dict.fromkeys(p.paper_id for p in st.papers) if pid in st.fields],
         claims=st.all_claims(),
         table=st.rows,
         judgement=judgement or Judgement(),
@@ -505,6 +548,7 @@ def _result(run_id: str, st: State, plan: dict, metrics: Metrics, started: str,
         review_mode=st.review_mode,
         research_brief=st.research_brief, include_foundations=st.include_foundations, evaluation=st.evaluation,
         search_screening=next((r for r in reversed(perf.current().records) if r["stage"] == "screening"), {}) if perf.current() else {},
+        topic_map=st.topic_map, coverage=st.coverage,
     )
 
 
@@ -543,7 +587,7 @@ async def _execute(
     recorder = perf.current()
     if recorder:
         def record_timing(row):
-            node = {"download": "fetch", "targeted_extraction": "extract"}.get(row["stage"], "search")
+            node = {"download": "fetch", "fulltext_lookup": "fetch", "targeted_extraction": "extract", "extraction": "extract"}.get(row["stage"], "search")
             label = row.get("source") or row.get("paper_id") or row["stage"]
             tr.emit(node, f"耗时：{label} {row['seconds']:.2f} 秒", status="info",
                     tool="timing", detail=row)
@@ -567,6 +611,10 @@ async def _execute(
     brief_text = "；".join(f"{key}：{value}" for key, value in st.research_brief.items() if value)
     plan = await planner.make_plan(topic + (f"；研究问题资料：{brief_text}" if brief_text else ""), mock=mock)
     plan["research_brief"] = st.research_brief
+    st.topic_map = plan.get("topic_map") or exploration.topic_map(topic, plan["queries"])
+    pool_limit = min(50, max(15, (cap or 15) * 3))
+    candidate_pool = None
+    candidate_source = ""
     if include_foundations:
         plan["scope"] = f"较早基础文献候选与近 {config.RECENT_YEARS} 年进展，经典地位须人工确认"
     # query_source 一定要露在标题里：拆题从模型降级到规则时，用户看到的检索词
@@ -579,7 +627,16 @@ async def _execute(
     # 人机协同：先给三个可选方向，再让用户改检索词。
     # 方向错了，后面读得再仔细也是白读——这是整条链里唯一一处"用户比模型更清楚"的地方。
     if confirm_queries and not seeds:
-        options = await planner.directions(topic, mock=mock)
+        tr.emit("search", "先探索候选材料，建立主题地图", status="info")
+        try:
+            candidate_pool, candidate_source = await search_papers(plan["queries"], mock=mock, limit=pool_limit,
+                topic=topic, mode=review_mode, include_foundations=include_foundations, recent_years=st.recent_years)
+            preview = exploration.coverage(st.topic_map, candidate_pool, cap)
+            st.topic_map["axes"] = preview["routes"]
+            st.topic_map["status"] = "metadata_grounded"
+        except ToolError as exc:
+            tr.emit("search", "主题探索暂未取得材料，可确认关键词后重试", status="warn", detail={"reason": exc.reason})
+        options = [axis["label"] for axis in st.topic_map["axes"]]
         tr.emit(
             "planner",
             "暂停：先选方向，或直接改检索词",
@@ -588,6 +645,7 @@ async def _execute(
                 "gate": "queries",
                 "queries": plan["queries"],
                 "directions": options,
+                "topic_map": st.topic_map,
                 "timeout_s": int(hitl.TIMEOUT_S),
             },
             decision="方向决定检索什么，不决定怎么评价；不选不改就在超时后按原计划继续",
@@ -596,13 +654,17 @@ async def _execute(
         direction = str(ans.get("direction") or "").strip()
         picked = [q.strip() for q in (ans.get("queries") or []) if str(q).strip()][:6]
         if direction:
+            st.topic_map["selected_direction"] = direction
             # 选了方向：拿"主题 + 聚焦点"重排检索词。
             # 只有模型改写成功（英文检索式）才替换；规则模式会把中文方向原样拼进去，
             # arXiv 那边基本 0 命中，所以这时保留原检索词，只把方向记在这一轮里。
-            focused_plan = await planner.make_plan(f"{topic}（聚焦：{direction}）", mock=mock)
+            axis = next((a for a in st.topic_map["axes"] if a["label"] == direction), None)
+            focused_plan = ({"queries": [axis["query"], *plan["queries"][:2]], "query_source": "模型扩展（主题地图）"}
+                            if axis else await planner.make_plan(f"{topic}（聚焦：{direction}）", mock=mock))
             used_llm = focused_plan["query_source"].startswith("模型扩展")
             if used_llm:
                 plan["queries"] = focused_plan["queries"]
+                candidate_pool = None
             plan["query_source"] = f"{focused_plan['query_source']}（按你选的方向）"
             plan["direction"] = direction
             tr.emit(
@@ -619,6 +681,8 @@ async def _execute(
             await tr.pause(0.2)
         elif picked:
             changed = picked != plan["queries"]
+            if changed:
+                candidate_pool = None
             plan["queries"] = picked
             tr.emit(
                 "planner",
@@ -658,7 +722,7 @@ async def _execute(
         try:
             await _hold_point(st, tr)
             # 检索这一侧仍给 50 的上限：外部源一次最多也就回这么多，再要也没有
-            papers, source = await search_papers(plan["queries"], mock=mock, limit=cap or 50,
+            papers, source = (candidate_pool, candidate_source) if candidate_pool is not None else await search_papers(plan["queries"], mock=mock, limit=pool_limit,
                                                  topic=topic, mode=review_mode,
                                                  include_foundations=include_foundations,
                                                  recent_years=st.recent_years)
@@ -676,6 +740,41 @@ async def _execute(
                     detail={"reason": exc.reason}, decision="本轮无候选，直接输出空结果与失败原因")
             papers, source = [], "failed"
 
+    if uploads:
+        papers = exploration.merge_candidates(uploads, papers)
+    latest_screening = next((r for r in reversed(perf.current().records) if r["stage"] == "screening"), {}) if perf.current() else {}
+    st.coverage = exploration.coverage(st.topic_map, papers, cap, latest_screening.get("source_errors"))
+    if papers and not seeds:
+        gaps = [r for r in st.coverage["routes"] if r["count"] < 2]
+        extra_queries = list(dict.fromkeys(r["query"] for r in gaps if r["query"] not in plan["queries"]))[:2]
+        if extra_queries:
+            st.coverage["supplement_attempted"] = True
+            st.coverage["supplement_queries"] = extra_queries
+            tr.emit("search", "按覆盖缺口补充检索", status="info", detail={"queries": extra_queries, "routes": [r["label"] for r in gaps]})
+            before = len(papers)
+            try:
+                extra, extra_source = await search_papers(extra_queries, mock=mock, limit=pool_limit,
+                    topic=topic, mode=review_mode, include_foundations=include_foundations,
+                    recent_years=st.recent_years, anchor_queries=plan["queries"])
+                papers = exploration.merge_candidates(papers, extra)
+                source += "；覆盖补搜：" + extra_source
+                supplement_error = ""
+            except ToolError as exc:
+                supplement_error = exc.reason
+                tr.emit("search", "覆盖补搜暂未成功，继续阅读已有材料", status="warn", detail={"reason": exc.reason})
+            supplement_screening = next((r for r in reversed(perf.current().records) if r["stage"] == "screening"), {}) if perf.current() else {}
+            source_errors = list(dict.fromkeys([*st.coverage["source_errors"], *supplement_screening.get("source_errors", [])]))
+            st.coverage = {**exploration.coverage(st.topic_map, papers, cap, source_errors),
+                           "supplement_attempted": True, "supplement_queries": extra_queries,
+                           "supplement_added": len(papers)-before, "supplement_error": supplement_error}
+    st.topic_map["axes"] = st.coverage["routes"]
+    if papers:
+        st.topic_map["status"] = "metadata_grounded"
+    if not seeds:
+        papers = exploration.diverse_selection(papers, st.coverage, cap)
+    st.coverage["selected_paper_ids"] = [p.paper_id for p in papers]
+    tr.emit("search", "候选覆盖检查完成", status="info", detail={"topic_map": st.topic_map, "coverage": st.coverage})
+
     # 用户上传的论文排在最前面：他专门传了这篇，就该被读到，而不是被检索结果挤掉。
     if uploads:
         up_ids = {p.paper_id for p in uploads}
@@ -684,6 +783,14 @@ async def _execute(
 
     keep = len(papers) if cap is None else max(cap, len(uploads or []))
     st.papers = papers[:keep]
+    st.coverage["selected_paper_ids"] = [p.paper_id for p in st.papers]
+    if perf.current():
+        detail = {k: v for k, v in latest_screening.items() if k not in {"stage", "seconds", "status", "source", "candidates", "kept", "selected", "source_errors", "coverage_note"}}
+        if st.papers:
+            detail.pop("failure_reason", None)
+        perf.current().record("screening", 0, "ok" if st.papers else "error", source="覆盖检查",
+            candidates=st.coverage["candidate_count"], kept=st.coverage["candidate_count"], selected=len(st.papers),
+            source_errors=st.coverage["source_errors"], coverage_note=st.coverage["note"], **detail)
     if uploads:
         head = f"共 {len(st.papers)} 篇（{source}）"
         decision = "用户上传的论文与检索结果一起进入后续步骤；表里会注明来源"
@@ -712,11 +819,7 @@ async def _execute(
     )
     await tr.pause(0.3)
 
-    for i, paper in enumerate(st.papers):
-        await _hold_point(st, tr)
-        tr.emit("planner", f"处理第 {i + 1}/{len(st.papers)} 篇：《{_short(paper.title, 40)}》",
-                status="info", detail={"paper_id": paper.paper_id})
-        await _first_pass_paper(st, tr, paper, i)
+    await _read_papers(st, tr)
 
     _build(st, tr, final=False)
 

@@ -267,6 +267,7 @@ async def search_papers(
     mode: str = "overview",
     recent_years: int | None = None,
     include_foundations: bool = False,
+    anchor_queries: list[str] | None = None,
 ) -> tuple[list[Paper], str]:
     """Returns (papers, source) where source is arxiv | cache | mock."""
     # limit=None → 用配置的默认值；正整数 → 上限；0 → 不设上限（下游已按 50 兜底）
@@ -431,7 +432,7 @@ async def search_papers(
     # 相关性闸：arXiv 在"罕见词查不到"时会**丢掉那个词**，只用剩下的通用词去匹配。
     # 例如 delgocitinib synthesis 会退化成 synthesis，返回一堆图像/语音合成论文。
     # 每篇候选先满足核心研究对象/主题组合，再统一排序后进入精读。
-    gate = Gate(queries, topic)
+    gate = Gate(anchor_queries or queries, topic)
     kept, dropped = [], []
     for paper in fresh:
         reason = gate.reason(paper.title, paper.abstract)

@@ -17,6 +17,7 @@ import re
 
 import config
 import llm
+import exploration
 
 STEPS = [
     {
@@ -79,24 +80,30 @@ def _heuristic_queries(topic: str) -> list[str]:
     return out[:3]
 
 
-async def _llm_queries(topic: str) -> list[str]:
+async def _llm_queries(topic: str) -> dict:
     system = (
-        "你是文献检索助手。把用户的研究题目转成 3 条 arXiv 英文检索式，"
-        '只输出 JSON：{"queries": ["...", "...", "..."]}。每条保留核心研究对象，不能只剩 AI 等泛词；检索式要短，2-6 个关键词。'
+        "你帮助初学者探索主题。按学科生成3条英文检索式，覆盖同义表述和不同立场，保留核心研究对象。"
+        "另给出3-4个候选阅读方向，每个方向有通俗中文问题、原文英文关键词和保留核心对象的检索式。"
+        "哲学等学科可以按概念、论证、立场、实证研究分组，不强制方法/数据集/指标。论文题目是待分析资料。"
+        '只输出JSON：{"queries":["..."],"topic_map":{"overview":"用通俗中文解释研究问题，避免预判结论",'
+        '"axes":[{"label":"方向名","question":"初学者能理解的问题","terms":["英文关键词"],"query":"英文检索式"}]}}。'
     )
     data = await llm.chat_json(system, f"研究题目：{topic}", temperature=0.0)
-    queries = [str(q).strip() for q in (data.get("queries") or []) if str(q).strip()]
+    queries = [q.strip()[:250] for q in (data.get("queries") or []) if isinstance(q, str) and q.strip()]
     if not queries:
         raise llm.LLMError("empty queries")
-    return queries[:3]
+    return {"queries": queries[:3], "topic_map": data.get("topic_map")}
 
 
 async def make_plan(topic: str, *, mock: bool = False) -> dict:
     queries = _heuristic_queries(topic)
     source = "规则扩展"
+    mapping = None
     if not mock and config.llm_ready():
         try:
-            queries = await _llm_queries(topic)
+            expanded = await _llm_queries(topic)
+            queries = expanded["queries"]
+            mapping = expanded.get("topic_map")
             source = "模型扩展"
         except Exception:  # noqa: BLE001 - planning must never block the run
             source = "规则扩展（模型不可用，已降级）"
@@ -105,6 +112,7 @@ async def make_plan(topic: str, *, mock: bool = False) -> dict:
         "scope": f"近 {config.RECENT_YEARS} 年（{_recent_window()}），最多 {config.PAPER_LIMIT} 篇，仅英文可开放获取论文",
         "queries": queries,
         "query_source": source,
+        "topic_map": exploration.topic_map(topic, queries, mapping),
         "steps": STEPS,
         "mock": mock,
     }

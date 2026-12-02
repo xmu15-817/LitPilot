@@ -1291,7 +1291,7 @@ function renderStageTimings(id, rows) {
   const summary = document.createElement("summary");
   summary.textContent = "分阶段耗时";
   node.appendChild(summary);
-  const names = { translation: "翻译", query_expansion: "模型扩词", database: "数据库查询", rerank: "模型排序", download: "全文下载", web_search: "模型联网补搜", targeted_extraction: "定向补抽", screening: "相关性筛选" };
+  const names = { translation: "翻译", query_expansion: "模型扩词", database: "数据库查询", rerank: "模型排序", download: "全文下载", fulltext_lookup: "开放全文定位", extraction: "单篇处理（包含补证）", web_search: "模型联网补搜", targeted_extraction: "定向补抽", screening: "相关性筛选" };
   for (const row of rows) {
     const line = document.createElement("p");
     line.className = "hint";
@@ -1546,6 +1546,7 @@ function alertSeedHint(s) {
 
 /* ---------- 人机协同：先选方向，或改检索词 ---------- */
 function openGate(detail) {
+  $("gateTopicMap").innerHTML = topicMapHtml(detail.topic_map || {});
   const rows = $("gateRows");
   rows.innerHTML = "";
   state.gateQueries = (detail.queries || []).slice();
@@ -2276,6 +2277,41 @@ async function renderRuns() {
 
 const comparisonLabels = { dataset: "数据集", split: "数据划分", protocol: "评测协议", metric_definition: "指标定义", setting: "训练/推理设置", unit: "单位/量纲" };
 
+function topicMapHtml(mapping) {
+  if (!(mapping.axes || []).length) return "";
+  return `<p>${esc(mapping.overview || "")}</p><div class="topic-routes">` + mapping.axes.map((axis) =>
+    `<article><strong>${esc(axis.label)}</strong><p>${esc(axis.question)}</p><p class="hint">检索线索：${(axis.terms || []).map(esc).join(" · ")}</p>
+    ${(axis.representatives || []).map((p) => `<p>${/^https?:\/\//i.test(p.url || "") ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.title)}</a>` : esc(p.title)}${p.year ? ` (${esc(p.year)})` : ""}</p>`).join("")}
+    ${Number.isInteger(axis.count) ? `<p class="hint">本轮候选 ${axis.count} 篇${axis.count < 2 ? "，覆盖仍有限" : ""}</p>` : ""}</article>`).join("") + `</div><p class="hint">${esc(mapping.note || "候选方向，随材料修正。")}${mapping.selected_direction ? ` 本轮聚焦：${esc(mapping.selected_direction)}` : ""}</p>`;
+}
+
+function coverageHtml(report) {
+  if (!report.version) return "";
+  return `<summary>检索覆盖与补搜</summary><p>候选池 ${report.candidate_count || 0} 篇，选入精读 ${(report.selected_paper_ids || []).length} 篇。</p>
+    ${(report.routes || []).map((r) => `<p>${esc(r.label)}：${r.count || 0} 篇${r.count < 2 ? "，建议继续补充" : ""}</p>`).join("")}
+    ${report.supplement_attempted ? `<p>已进行一次覆盖补搜，新增 ${report.supplement_added || 0} 篇候选。</p>` : ""}
+    ${report.supplement_error ? `<p>补搜提示：${esc(report.supplement_error)}</p>` : ""}
+    ${(report.source_errors || []).map((e) => `<p class="hint">来源提示：${esc(e)}</p>`).join("")}<p class="hint">${esc(report.note || "")}</p>`;
+}
+
+function beginnerSummaryHtml(summary, data) {
+  if (!summary?.version) return "";
+  const claims = new Map((data.claims || []).map((c) => [c.claim_id, c]));
+  const papers = new Map((data.papers || []).map((p, i) => [p.paper_id, { ...p, index: i }]));
+  const titles = { overview: "先理解这个主题", concepts: "关键概念", routes: "研究路线", synthesis: "综合总结", disagreements: "分歧与可能解释", reading_order: "建议阅读顺序" };
+  const proof = (ids) => (ids || []).map((id) => {
+    const c = claims.get(id), p = c && papers.get(c.paper_id), ev = c?.evidence;
+    if (!c || !p || !ev) return "";
+    const url = p.pdf_path && Number.isInteger(ev.page) && ev.page > 0 ? `/api/runs/${encodeURIComponent(data.run_id)}/papers/${p.index}/pdf#page=${ev.page}` : "";
+    return `<div><strong>${esc(p.title)}</strong><p>${esc(c.text)}</p><blockquote>${esc(ev.quote || "")}</blockquote>${url ? `<a href="${url}" target="_blank" rel="noopener">打开原文第 ${ev.page} 页</a>` : ""}</div>`;
+  }).join("");
+  return `<h3>主题入门与分析</h3><p class="hint">${esc(summary.note || "")}</p>` + Object.entries(titles).map(([key, title]) => {
+    const blocks = summary.sections?.[key] || [];
+    if (!blocks.length) return "";
+    return `<section><h4>${title}</h4>${blocks.map((b) => `<article><p>${b.kind === "interpretation" ? '<strong>可能解释，待核对。</strong>' : ""}${esc(b.text)}</p><details><summary>查看原文依据</summary>${proof(b.claim_ids)}</details></article>`).join("")}</section>`;
+  }).join("");
+}
+
 function cellEvidenceHtml(value, evidence, pdfUrl, extra = "") {
   const ev = evidence || {};
   const status = ev.status === "located" ? "原文已定位·语境待复核" : ev.status === "mismatch" ? "引句尚未对齐·待复核" : "尚未核验";
@@ -2365,6 +2401,13 @@ function researchIdeasHtml(ideas, papers) {
 
 /* ---------- 中栏：对比表与结论 ---------- */
 function renderResults(data) {
+  const intro = beginnerSummaryHtml(data.judgement?.beginner_summary, data);
+  $("beginnerOverview").hidden = !intro;
+  $("beginnerOverview").innerHTML = intro;
+  $("topicMapResults").hidden = !data.topic_map?.version;
+  $("topicMapResults").innerHTML = `<summary>主题地图与代表材料</summary>${topicMapHtml(data.topic_map || {})}`;
+  $("coverageResults").hidden = !data.coverage?.version;
+  $("coverageResults").innerHTML = coverageHtml(data.coverage || {});
   renderStageTimings("reviewTimings", data.timings || []);
   const m = data.metrics || {};
   const papers = data.papers || [];

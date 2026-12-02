@@ -190,6 +190,7 @@ class RunRequest(BaseModel):
     review_mode: Literal["overview", "empirical"] = "overview"
     research_brief: ResearchBrief = Field(default_factory=ResearchBrief)
     include_foundations: bool = False
+    recent_years: int | None = Field(default=None, ge=0, le=100)
 
 
 class ReviewRequest(BaseModel):
@@ -709,7 +710,8 @@ async def create_run(req: RunRequest) -> dict:
                           seeds=seeds or None, uploads=up or None,
                           limit=(0 if req.limit == 0 else max(1, min(20, req.limit or config.PAPER_LIMIT))),
                           confirm_queries=req.confirm_queries, review_mode=req.review_mode,
-                          research_brief=req.research_brief.model_dump(), include_foundations=req.include_foundations)
+                          research_brief=req.research_brief.model_dump(), include_foundations=req.include_foundations,
+                          recent_years=req.recent_years)
             log.info("run %s 正常结束", run_id)
         except asyncio.CancelledError:
             # 用户点了取消：不是故障，但在 trace 里要留一行，回放时能看出这轮为什么断在这

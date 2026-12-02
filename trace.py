@@ -35,6 +35,7 @@ class Trace:
         self.path.touch(exist_ok=True)
         self.seq = 0
         self.paused_s = 0.0
+        self._pause_until = 0.0
         self.subscribers: list[asyncio.Queue[dict]] = []
         self.queue: asyncio.Queue[dict] = self.subscribe()  # legacy single-consumer handle
         self._fh = self.path.open("a", encoding="utf-8")
@@ -91,7 +92,10 @@ class Trace:
         metrics can report real duration instead of the scripted one.
         """
         if seconds > 0:
-            self.paused_s += seconds
+            start = time.perf_counter()
+            end = start + seconds
+            self.paused_s += max(0.0, end - max(start, self._pause_until))
+            self._pause_until = max(self._pause_until, end)
             await asyncio.sleep(seconds)
 
     def close(self) -> None:

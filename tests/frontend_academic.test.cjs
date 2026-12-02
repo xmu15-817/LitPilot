@@ -150,3 +150,21 @@ test('empty results expose database failure and a successful next run clears it'
   context.renderResults({ run_id: 'recovered', papers: [], table: [{ paper_id: 'a', title: 'Study', metrics: [], used_in_conclusion: true }] });
   assert.doesNotMatch(nodes.get('conclusion').textContent, /检索未完成|网络连接失败/);
 });
+
+test('topic map links real materials, escapes text, and blocks unsafe URLs', () => {
+  const html = context.topicMapHtml({ axes: [{ label: '<img>', question: 'How?', terms: ['test'], count: 1,
+    representatives: [{ title: 'Source', url: 'javascript:alert(1)' }] }] });
+  assert.match(html, /&lt;img&gt;/);
+  assert.match(html, /覆盖仍有限/);
+  assert.doesNotMatch(html, /javascript:|<img>/);
+});
+
+test('beginner comparison labels interpretation and opens its own PDF evidence', () => {
+  const html = context.beginnerSummaryHtml({ version: 1, sections: { disagreements: [{ text: '<explanation>', kind: 'interpretation', claim_ids: ['c'] }] } },
+    { run_id: 'r', papers: [{ paper_id: 'p', title: 'A paper', pdf_path: 'exists' }], claims: [{ claim_id: 'c', paper_id: 'p', text: 'Result', evidence: { quote: 'Real quote', page: 3 } }] });
+  assert.match(html, /可能解释，待核对/);
+  assert.match(html, /&lt;explanation&gt;/);
+  assert.match(html, /Real quote/);
+  assert.match(html, /\/api\/runs\/r\/papers\/0\/pdf#page=3/);
+  assert.equal(context.beginnerSummaryHtml({}, {}), '');
+});

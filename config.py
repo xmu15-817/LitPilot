@@ -79,6 +79,8 @@ FETCH_TIMEOUT_S = float(os.getenv("LITPILOT_FETCH_TIMEOUT", "25"))
 # 而且是静默的：trace 停在上一句，用户只看到"卡住了"。
 PARSE_TIMEOUT_S = float(os.getenv("LITPILOT_PARSE_TIMEOUT", "90"))
 MAX_EXTRACT_RETRY = int(os.getenv("LITPILOT_MAX_EXTRACT_RETRY", "2"))
+READ_CONCURRENCY = max(1, min(4, int(os.getenv("LITPILOT_READ_CONCURRENCY", "2"))))
+FULLTEXT_LOOKUP_TIMEOUT_S = max(0.1, float(os.getenv("LITPILOT_FULLTEXT_LOOKUP_TIMEOUT", "4")))
 
 # Offline / no-key mode: the whole trace pipeline still runs.
 # Without a key, mock is the only honest default — a run that cannot call a model

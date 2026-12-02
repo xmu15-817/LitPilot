@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>LitPilot · 工作台</title>
-<link rel="stylesheet" href="/web/style.css?v=70" />
+<link rel="stylesheet" href="/web/style.css?v=73" />
 </head>
 <body>
 <div class="workspace">
@@ -123,6 +123,7 @@
           <span class="gate-count" id="gateCount"></span>
         </div>
         <div class="gate-dirs" id="gateDirs" hidden></div>
+        <div id="gateTopicMap" class="topic-map"></div>
         <div class="gate-rows" id="gateRows"></div>
         <div class="gate-foot">
           <button id="gateGo" class="primary mini">用这些检索词继续</button>
@@ -183,6 +184,9 @@
           <h2>对比表与结论 <span class="muted" id="rowCounter">0 篇</span></h2>
         </div>
         <div class="stage-body">
+          <section id="beginnerOverview" class="beginner-overview" hidden></section>
+          <details id="topicMapResults" class="topic-map" hidden></details>
+          <details id="coverageResults" class="coverage-report" hidden></details>
           <details id="searchScreening" hidden></details>
           <p class="hint" id="experimentHint"></p>
           <div class="table-scroll">
@@ -437,6 +441,6 @@
   </footer>
 </dialog>
 
-<script src="/web/app.js?v=70"></script>
+<script src="/web/app.js?v=73"></script>
 </body>
 </html>

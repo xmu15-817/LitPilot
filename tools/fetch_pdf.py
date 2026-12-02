@@ -17,6 +17,8 @@ on the same bytes.
 from __future__ import annotations
 
 from pathlib import Path
+import asyncio
+import re
 
 import httpx
 
@@ -76,6 +78,15 @@ async def _fetch_pdf(paper: Paper, *, mock=False, fault=False, force=False) -> P
         return paper
 
     if not paper.pdf_url:
+        doi = paper.doi or (paper.paper_id if re.match(r"^10\.\d{4,9}/", paper.paper_id) else "")
+        if doi:
+            from sources import oa_pdf_for_doi
+            try:
+                paper.pdf_url = await perf.measured("fulltext_lookup", asyncio.wait_for(
+                    oa_pdf_for_doi(doi), timeout=config.FULLTEXT_LOOKUP_TIMEOUT_S), paper_id=paper.paper_id, source="开放全文定位")
+            except asyncio.TimeoutError:
+                raise ToolError("fetch_pdf", "开放全文定位超时，可稍后重试") from None
+    if not paper.pdf_url:
         raise ToolError("fetch_pdf", "没有 pdf_url", retryable=False)
 
     try:
@@ -90,7 +101,7 @@ async def _fetch_pdf(paper: Paper, *, mock=False, fault=False, force=False) -> P
         raise ToolError("fetch_pdf", f"下载失败：{type(exc).__name__}: {exc}") from exc
 
     if r.status_code != 200:
-        raise ToolError("fetch_pdf", f"HTTP {r.status_code}")
+        raise ToolError("fetch_pdf", f"HTTP {r.status_code}", retryable=r.status_code not in {400, 401, 403, 404, 410, 418})
     body = r.content
     if len(body) < MIN_PDF_BYTES:
         raise ToolError("fetch_pdf", f"文件过小（{len(body)}B），可能不是 PDF")

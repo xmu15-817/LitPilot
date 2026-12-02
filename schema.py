@@ -261,6 +261,7 @@ class Judgement(BaseModel):
     scope_note: str = "仅描述本轮材料；材料缺口不代表领域研究空白，候选方向尚未验证新颖性。"
     research_ideas: list[ResearchIdea] = Field(default_factory=list)
     scope_version: int = 0  # legacy reports have not passed the new scope boundary
+    beginner_summary: dict = Field(default_factory=dict)
 
 
 class RunResult(BaseModel):
@@ -285,6 +286,8 @@ class RunResult(BaseModel):
     research_brief: dict = Field(default_factory=dict)
     include_foundations: bool = False
     evaluation: dict = Field(default_factory=dict)
+    topic_map: dict = Field(default_factory=dict)
+    coverage: dict = Field(default_factory=dict)
 
 
 class TraceEvent(BaseModel):
