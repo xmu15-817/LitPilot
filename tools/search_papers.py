@@ -48,11 +48,13 @@ def _why(exc: Exception) -> str:
     return f"{type(exc).__name__}: {text}" if text else type(exc).__name__
 
 
-def _cache_path(query: str, fetch_limit: int | None = None) -> Path:
-    # the year window is part of the key: changing RECENT_YEARS must change results,
+def _cache_path(query: str, fetch_limit: int | None = None,
+                recent_years: int | None = None) -> Path:
+    # the year window is part of the key: changing it must change results,
     # otherwise the setting silently keeps serving papers outside the new window
+    years = config.RECENT_YEARS if recent_years is None else recent_years
     key = hashlib.sha1(
-        f"v{CACHE_VERSION}|{query}|{fetch_limit or config.PAPER_LIMIT}|{config.RECENT_YEARS}".encode()
+        f"v{CACHE_VERSION}|{query}|{fetch_limit or config.PAPER_LIMIT}|{years}".encode()
     ).hexdigest()[:16]
     return config.SEARCH_DIR / f"{key}.json"
 
@@ -233,6 +235,7 @@ async def search_papers(
     mock: bool = False,
     topic: str = "",
     mode: str = "overview",
+    recent_years: int | None = None,
     include_foundations: bool = False,
 ) -> tuple[list[Paper], str]:
     """Returns (papers, source) where source is arxiv | cache | mock."""
@@ -240,6 +243,9 @@ async def search_papers(
     limit = config.PAPER_LIMIT if limit is None else max(0, limit)
     per_query = min(50, max(15, (limit or 10) * 3))          # 不限篇数时，每条查询仍要一个合理的抓取量
     take = limit or 50
+
+    # 年份窗：None=配置默认，0=不过滤，N=近 N 年。缓存 key 和过滤都用它。
+    years_for_cache = config.RECENT_YEARS if recent_years is None else max(0, recent_years)
 
     if mock:
         return mockdata.search(" ".join(queries), limit), "mock"
@@ -267,7 +273,7 @@ async def search_papers(
 
     pending: list[tuple[str, Path]] = []
     for q in queries:
-        cache_file = _cache_path(q, per_query)
+        cache_file = _cache_path(q, per_query, years_for_cache)
         if cache_file.exists():
             try:
                 cached = json.loads(cache_file.read_text(encoding="utf-8"))
@@ -360,14 +366,15 @@ async def search_papers(
     if not collected:
         raise ToolError("search_papers", "; ".join(errors) or "no results", retryable=True)
 
-    min_year = date.today().year - config.RECENT_YEARS
+    years = years_for_cache
+    min_year = 0 if years == 0 else date.today().year - years
     fresh = [p for p in collected.values() if include_foundations or p.year is None or p.year >= min_year]
     # No fallback to the unfiltered set: "近五年" is a promise the run makes in its
     # own trace, and quietly widening it to keep the table full breaks that promise.
     if not fresh:
         raise ToolError(
             "search_papers",
-            f"近 {config.RECENT_YEARS} 年（{min_year} 起）没有检索到论文；不退回更早的文献",
+            f"近 {years} 年（{min_year} 起）没有检索到论文；不退回更早的文献" if years else "没有检索到论文；不退回更早的文献",
             retryable=True,
         )
 

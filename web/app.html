@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>LitPilot · 工作台</title>
-<link rel="stylesheet" href="/web/style.css?v=64" />
+<link rel="stylesheet" href="/web/style.css?v=65" />
 </head>
 <body>
 <div class="workspace">
@@ -64,7 +64,7 @@
             </select>
             篇
           </label>
-          <button id="uploadBtn" class="mini ask-btn" type="button" title="上传本地论文（PDF），和检索结果一起进入分析">上传论文</button>
+          <button id="uploadBtn" class="mini ask-btn upload-cta" type="button" title="上传本地论文（PDF），和检索结果一起进入分析">上传论文</button>
         </span>
         <!-- 找论文：只要「最多 N 篇」；上传入口在输入框左侧（上传并自动查找） -->
         <span class="ask-inline" id="findOpts" hidden>
@@ -81,18 +81,6 @@
         </span>
         <button id="endBtn" class="mini danger ask-btn" type="button" hidden title="结束这一轮（trace 保留，可回放）">结束任务</button>
       </div>
-      <details id="researchGuide" class="research-guide">
-        <summary>第一次写综述？先把问题说清楚</summary>
-        <p class="hint">填写研究对象、任务和边界，再用一个具体问题开始检索。已有明确主题时可以直接运行。</p>
-        <div class="brief-grid">
-          <label>研究对象<input id="briefObject" maxlength="200" placeholder="例如：病理切片图像" /></label>
-          <label>研究任务<input id="briefTask" maxlength="200" placeholder="例如：用深度学习识别肿瘤区域" /></label>
-          <label>范围与限制<input id="briefBoundaries" maxlength="300" placeholder="例如：公开数据、小样本、可复现的方法" /></label>
-          <label>想回答的问题<input id="briefQuestion" maxlength="300" placeholder="例如：小样本条件下，哪些方法值得复现？" /></label>
-        </div>
-        <label class="brief-scope"><input type="checkbox" id="includeFoundations" />同时查找较早的基础文献候选（是否属于经典须人工确认）</label>
-        <button id="composeBrief" type="button" class="mini">用对象与任务填写主题</button>
-      </details>
       <p class="ask-note seed-hint" id="seedHint" hidden></p>
       <input type="file" id="uploadFiles" accept=".pdf" multiple hidden />
       <input type="file" id="findUploadFiles" accept=".pdf" hidden />
@@ -107,6 +95,18 @@
           <input type="checkbox" id="mockToggle" checked />
           <span class="track"><span class="knob"></span></span>
           <span class="switch-text">离线语料</span>
+        </label>
+        <label class="limit-pick view-year" id="yearPick" title="检索只覆盖最近这几年；无上限表示不按年份过滤（会更容易带进旧文，是否经典需人工判断）">
+          近
+          <select id="yearSel">
+            <option value="3">3</option>
+            <option value="5" selected>5</option>
+            <option value="10">10</option>
+            <option value="12">12</option>
+            <option value="15">15</option>
+            <option value="0">无上限</option>
+          </select>
+          年
         </label>
         <label class="check" id="optFault" title="第三篇论文首次下载超时，用来演示降级与重试">
           <input type="checkbox" id="faultToggle" checked /> 注入一次下载超时
@@ -435,6 +435,6 @@
   </footer>
 </dialog>
 
-<script src="/web/app.js?v=64"></script>
+<script src="/web/app.js?v=65"></script>
 </body>
 </html>

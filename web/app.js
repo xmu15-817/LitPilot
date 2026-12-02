@@ -409,7 +409,6 @@ function applySession() {
   // 「找论文」只要输入框、篇数、上传；下载超时/确认检索词/运行提示都属于写综述
   const finding = module === "find";
   $("reviewOpts").hidden = finding;
-  $("researchGuide").hidden = module !== "review";
   $("findOpts").hidden = !finding;
   $("similarBtn").hidden = !finding;
   if ($("seedHint")) {
@@ -435,13 +434,11 @@ function applySession() {
   }
   if (module === "review") {
     $("askLabel").textContent = MODE_UI.review.label;
-    $("runBtn").textContent = MODE_UI.review.button;
     $("hintBtn").textContent = MODE_UI.review.button;
+    // runBtn 的文案由 syncRunButtons 决定（运行 / 暂停任务 / 继续任务），这里不能写死
     $("topic").placeholder = MODE_UI.review.placeholder;
     $("topic").value = s ? s.topic || "" : "";
-    const brief = s?.researchBrief || {};
-    for (const [key, id] of Object.entries({ object: "briefObject", task: "briefTask", boundaries: "briefBoundaries", question: "briefQuestion" })) $(id).value = brief[key] || "";
-    $("includeFoundations").checked = !!s?.includeFoundations;
+    if (s && Number.isFinite(s.recentYears)) $("yearSel").value = String(s.recentYears);
     renderUploads();
     openReviewSession();
   } else if (module === "find") {
@@ -965,21 +962,14 @@ async function boot() {
     if (file) await findSimilar(file);
   };
   const savedLimit = localStorage.getItem("litpilot.limit");
-  const saveBrief = () => {
-    const session = activeSession();
-    if (session && state.module === "review") {
-      session.researchBrief = readResearchBrief();
-      session.includeFoundations = $("includeFoundations").checked;
-      saveSessions();
-    }
-  };
-  for (const id of ["briefObject", "briefTask", "briefBoundaries", "briefQuestion", "includeFoundations"]) $(id).onchange = saveBrief;
-  $("composeBrief").onclick = () => {
-    const brief = readResearchBrief();
-    const topic = [brief.object, brief.task].filter(Boolean).join("：") || brief.question;
-    if (topic) { $("topic").value = topic; saveBrief(); activeSession().topic = topic; saveSessions(); }
-  };
   if (savedLimit) $("limitSel").value = savedLimit;
+  const savedYears = localStorage.getItem("litpilot.years");
+  if (savedYears !== null) $("yearSel").value = savedYears;
+  $("yearSel").onchange = () => {
+    localStorage.setItem("litpilot.years", $("yearSel").value);
+    const s = activeSession();
+    if (s && state.module === "review") { s.recentYears = Number($("yearSel").value); saveSessions(); }
+  };
   $("limitSel").onchange = () => {
     localStorage.setItem("litpilot.limit", $("limitSel").value);
     // 带入的论文还没跑：改上限就把提示里的"取前几篇"同步刷新
@@ -1646,8 +1636,8 @@ async function startRun(topic, seeds) {
         topic,
         mock: $("mockToggle").checked,
         inject_fault: $("faultToggle").checked,
-        research_brief: readResearchBrief(),
-        include_foundations: $("includeFoundations").checked,
+        // 近 N 年：0 = 不按年份过滤
+        recent_years: Number($("yearSel").value),
         seed: seeds && seeds.length ? seeds : undefined,
         // 用户上传的论文：和检索结果一起进入分析，表格里会标「用户上传」
         uploads: (activeSession()?.uploads || []).map((u) => u.paper),
@@ -2536,6 +2526,7 @@ async function openReviewSession() {
     state.runId = null;          // 看的是空会话：和"哪一轮"解绑，切回来才会重建
     showStage("steps");
     $("toSteps").hidden = false;
+    syncRunButtons();            // 切到空会话："运行"，且不显示结束任务
     return;
   }
   const wanted = s.runId && s.runs.some((r) => r.runId === s.runId) ? s.runId : s.runs[0].runId;
@@ -2556,6 +2547,9 @@ async function openReviewSession() {
   showView(s.view === "results" ? "results" : "steps");
   $("toResults").hidden = !data;
   if (!data) showStage("steps");
+  // 关键：切回正在跑的会话时，按钮要显示"暂停任务/继续任务 + 结束任务"，
+  // 而不是被 applySession 里的模板重置成"运行"
+  syncRunButtons();
 }
 
 /* ---------- 论文核对 ---------- */
@@ -2998,10 +2992,6 @@ async function clearSettings() {
 /* ---------- 学生阅读任务 ---------- */
 let learningSequence = 0;
 
-function readResearchBrief() {
-  return Object.fromEntries(Object.entries({ object: "briefObject", task: "briefTask", boundaries: "briefBoundaries", question: "briefQuestion" })
-    .map(([key, id]) => [key, $(id).value.trim()]));
-}
 
 function studyGuideHtml(guide) {
   return `<p><strong>本轮研究问题：</strong>${esc(guide.research_question)}</p>

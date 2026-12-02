@@ -64,6 +64,7 @@ class State:
     hold: asyncio.Event | None = None
     research_brief: dict = field(default_factory=dict)
     include_foundations: bool = False
+    recent_years: int | None = None
     evaluation: dict = field(default_factory=dict)
 
     def all_claims(self) -> list[Claim]:
@@ -529,6 +530,7 @@ async def _execute(
     review_mode: str = "overview",
     research_brief: dict | None = None,
     include_foundations: bool = False,
+    recent_years: int | None = None,
     capture_evaluation: bool = False,
     enable_critic: bool = True,
 ) -> RunResult:
@@ -553,7 +555,7 @@ async def _execute(
     else:
         cap = max(1, limit)
     st = State(topic=topic, mock=mock, inject_fault=inject_fault, hold=hold_for(run_id), review_mode=review_mode,
-               uploads={p.paper_id for p in uploads}, research_brief=research_brief or {}, include_foundations=include_foundations)
+               uploads={p.paper_id for p in uploads}, research_brief=research_brief or {}, include_foundations=include_foundations, recent_years=recent_years)
 
     tr.emit("planner", f"开始：「{_short(topic, 40)}」", status="info",
             detail={"mode": "mock（离线演示语料）" if mock else "live（arXiv + DeepSeek）",
@@ -654,7 +656,9 @@ async def _execute(
             await _hold_point(st, tr)
             # 检索这一侧仍给 50 的上限：外部源一次最多也就回这么多，再要也没有
             papers, source = await search_papers(plan["queries"], mock=mock, limit=cap or 50,
-                                                  topic=topic, mode=review_mode, include_foundations=include_foundations)
+                                                 topic=topic, mode=review_mode,
+                                                 include_foundations=include_foundations,
+                                                 recent_years=st.recent_years)
         except ToolError as exc:
             st.failures += 1
             tr.emit("search", f"检索失败：{errors.explain(exc.reason)}", tool="search_papers", status="error",
@@ -681,7 +685,8 @@ async def _execute(
             head = f"使用你勾选的 {len(st.papers)} 篇论文（{source}）"
             decision = "跳过主题检索，直接精读勾选的论文"
     else:
-        window = "基础候选与近年进展" if include_foundations else f"近 {config.RECENT_YEARS} 年"
+        years = config.RECENT_YEARS if st.recent_years is None else st.recent_years
+        window = "不按年份过滤" if years == 0 else f"近 {years} 年"
         head = f"检索到 {len(st.papers)} 篇候选（{source}，{window}）"
         decision = f"取前 {len(st.papers)} 篇进入抽取流程"
     tr.emit(
