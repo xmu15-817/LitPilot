@@ -41,7 +41,9 @@ def main() -> None:
         page = c.get(f"{BASE}/app")
         print("/app:", page.status_code, len(page.text), "bytes")
         assert page.status_code == 200
-        for marker in ("记忆库", "研究判断", "接下来聚焦哪个方向"):
+        # 「记忆库」已并入「本轮详情」里的指标/抽取/召回三块（见 README），
+        # 原来的「研究判断」卡也改名成「本轮材料观察与待验证方向」。
+        for marker in ("本轮详情", "本轮材料观察与待验证方向", "接下来聚焦哪个方向"):
             assert marker in page.text, f"app.html 少了「{marker}」区块"
         assert 'class="install"' not in page.text, "正式页不该出现「安装客户端」"
         js = c.get(f"{BASE}/web/app.js")

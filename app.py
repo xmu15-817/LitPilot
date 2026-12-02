@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import traceback
 import uuid
 import hashlib
 from pathlib import Path
@@ -672,7 +673,9 @@ async def create_run(req: RunRequest) -> dict:
         )
     seeds = [await _seed_to_paper(s, i) for i, s in enumerate(req.seed or []) if s.title.strip()]
     # 用户上传的论文：pdf_path 已经指向本地文件，fetch_pdf 会直接读它
-    up = [Paper(**s.model_dump(exclude={"origin"}), origin="用户上传") for s in (req.uploads or [])]
+    # Paper 没有 origin 字段（上传标记只挂在表格行 TableRow 上）；多塞的这个
+    # kwarg 会被 pydantic 静默丢掉，读代码的人却以为上传标记生效了。
+    up = [Paper(**s.model_dump(exclude={"origin"})) for s in (req.uploads or [])]
     if not mock and not config.llm_ready():
         raise HTTPException(
             status_code=400,

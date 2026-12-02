@@ -73,7 +73,10 @@ def _allowed_lines() -> set[str]:
 def _tracked_files() -> list[Path]:
     res = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True)
     if res.returncode != 0:
-        return [p for p in ROOT.rglob("*") if p.is_file()]
+        # 没有 .git（比如别人直接解压 zip）时退回工作区扫描，
+        # 必须复用 _workspace_files 的跳过规则，否则会把 .venv 里的
+        # 第三方代码也算进来，报出「私钥内容」这类假警报。
+        return _workspace_files()
     return [ROOT / line.strip() for line in res.stdout.splitlines() if line.strip()]
 
 

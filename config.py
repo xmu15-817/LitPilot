@@ -299,6 +299,13 @@ def delete_connection(conn_id: str) -> bool:
     _persist_connections()
     if DEEPSEEK_BASE_URL == conn["base_url"] and (not conn["key"] or conn["key"] == DEEPSEEK_API_KEY):
         apply_llm_settings(api_key="")
+        # 只清内存不够：.env 里还留着 DEEPSEEK_API_KEY 那一行，下次启动又把
+        # 刚删掉的 key 读回来，用户会看到"删了 key 重启又连上了"。
+        try:
+            write_env({"DEEPSEEK_API_KEY": "", "DEEPSEEK_BASE_URL": DEEPSEEK_BASE_URL,
+                       "DEEPSEEK_MODEL": DEEPSEEK_MODEL})
+        except OSError:
+            pass  # 只读卷：内存里已经生效，重启会退回，这是环境限制
     return True
 
 

@@ -9,6 +9,8 @@ tests/.tmp/
 .packages/
 .wheels/
 tools/eval_run.log
+# jieba 的分词缓存，运行时生成
+jieba.cache
 __pycache__/
 *.pyc
 # 用户上传的文件（测试也会写这里），不进版本库

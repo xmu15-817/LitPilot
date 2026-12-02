@@ -13,12 +13,11 @@ echo [2] project venv + dependency bundle:
 if exist ".venv\Scripts\python.exe" (echo     .venv present) else (echo     .venv MISSING - start.bat will create it)
 if exist ".venv\Scripts\python.exe" (
     ".venv\Scripts\python.exe" --version 2>&1
-    ".venv\Scripts\python.exe" -c "import fastapi, uvicorn, pypdf, pdfplumber; print('    base dependencies OK', fastapi.__version__)" 2>&1
+    ".venv\Scripts\python.exe" -c "import fastapi, uvicorn, pypdf, httpx, dotenv; print('    base dependencies OK', fastapi.__version__)" 2>&1
 )
-if exist ".packages\pydantic" (echo     .packages present) else (echo     .packages MISSING - run scripts\bootstrap_deps.py)
 echo.
 echo [3] new app imports (the same way start.bat does it):
-".venv\Scripts\python.exe" -c "import sys; sys.path.insert(0,'.'); sys.path.append('.packages'); import app; print('    app import OK, routes:', len(app.app.routes))" 2>&1
+".venv\Scripts\python.exe" -c "import sys; sys.path.insert(0,'.'); import app; print('    app import OK, routes:', len(app.app.routes))" 2>&1
 echo.
 echo [4] key files:
 dir /b app.py executor.py planner.py memory.py synth.py schema.py tools\base.py web\index.html .env 2>&1
