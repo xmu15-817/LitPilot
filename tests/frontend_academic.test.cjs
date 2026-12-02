@@ -151,6 +151,18 @@ test('empty results expose database failure and a successful next run clears it'
   assert.doesNotMatch(nodes.get('conclusion').textContent, /检索未完成|网络连接失败/);
 });
 
+test('expanded-topic material is separated and scope labels are escaped',()=>{
+  context.renderResults({run_id:'scoped',topic:'原题',search_topic:'更宽主题',papers:[],scope_history:[{added_count:1,retained_count:1,reused_count:1}],table:[
+    {paper_id:'a',title:'Original paper',paper_type:'empirical',method:'Original',metrics:[],worst_level:'A',used_in_conclusion:true},
+    {paper_id:'b',title:'Background paper',paper_type:'empirical',method:'Background',metrics:[],worst_level:'A',scope_role:'background',scope_note:'<img src=x>',used_in_conclusion:false}
+  ]});
+  assert.doesNotMatch(nodes.get('tbody').innerHTML,/Background paper/);
+  assert.match(nodes.get('scopeBody').innerHTML,/Background paper/);
+  assert.match(nodes.get('scopeBody').innerHTML,/&lt;img src=x&gt;/);
+  assert.equal(nodes.get('expandedScopePanel').hidden,false);
+  assert.match(nodes.get('scopeSummary').textContent,/原题.*更宽主题/);
+});
+
 test('topic map links real materials, escapes text, and blocks unsafe URLs', () => {
   const html = context.topicMapHtml({ axes: [{ label: '<img>', question: 'How?', terms: ['test'], count: 1,
     representatives: [{ title: 'Source', url: 'javascript:alert(1)' }] }] });

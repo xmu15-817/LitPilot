@@ -1,6 +1,7 @@
 """Explicit focus constraints plus multi-keyword matching before relevance ranking."""
 import math
 import re
+from tools.query_syntax import parse, render, matches
 
 GENERIC = set("all abs not synthesis learning model models method methods based using via new deep neural network networks analysis study studies approach system systems data results survey review benchmark evaluation generation efficient towards toward large language languages training framework performance application applications artificial intelligence machine experiment experiments empirical comparative research for the and with on of to in a an".split())
 AI = re.compile(r"\b(ai|artificial intelligence|machine learning|deep learning|neural|llms?|computer vision|reinforcement learning|transformers?|cnn|gnn|rnn|lstm|svm|random forests?|videomae|foundation models?|large (?:language|vision|multimodal) models?|conversational (?:\w+ ){0,4}agents?)\b|人工智能|深度学习|机器学习", re.I)
@@ -26,6 +27,7 @@ def contains(text, term):
 class Gate:
     def __init__(self, queries, topic=""):
         self.queries = queries
+        self.boolean = [parse(q) for q in queries if re.search(r'\b(?:AND|OR|NOT)\b|[()]', q)]
         intent = " ".join([topic, *queries]).casefold()
         self.focus = [aliases for pattern, aliases in FOCUS_FAMILIES if re.search(pattern, intent)]
         self.allow_bibliometric = bool(re.search(r"bibliometric|scientometric|文献计量|科学计量", intent))
@@ -46,6 +48,10 @@ class Gate:
                 return "未同时命中核心研究对象：" + " / ".join(aliases[:3])
         if self.require_ai and not AI.search(text):
             return "命中研究对象，但题名/摘要未体现 AI 方法关联"
+        if self.boolean:
+            if not any(matches(tree, text, contains, GENERIC) is not False for tree in self.boolean):
+                return "未满足检索式中的核心概念组合（同义表述按OR匹配）"
+            return ""
         if self.focus:
             if self.qualifiers and not all(contains(text, term) for term in self.qualifiers):
                 return "缺少共同保留的主题限定词：" + "、".join(sorted(self.qualifiers))
@@ -60,6 +66,8 @@ class Gate:
 
 
 def conjunctive_query(query):
+    if re.search(r'\b(?:AND|OR|NOT)\b|[()]', query):
+        return render(parse(query), arxiv=True)
     if ":" in query:
         return query.strip()
     gate = Gate([query])

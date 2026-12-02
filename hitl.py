@@ -11,7 +11,7 @@ import asyncio
 from typing import Any
 
 # 90 秒足够一个人读完三条检索词并改一处；再长就变成"演示卡住了"。
-TIMEOUT_S = 90.0
+TIMEOUT_S = 30.0
 
 _GATES: dict[str, dict[str, Any]] = {}
 

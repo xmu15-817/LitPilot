@@ -42,7 +42,7 @@ def targets(result):
                 "machine_located": bool(ev and (getattr(ev, "status", "") == "located" or
                                          getattr(ev, "level", "D") == "A" or
                                          (getattr(ev, "level", "D") == "B" and getattr(ev, "matching_version", 0) >= 2))),
-                "eligible": eligible}
+                "eligible": eligible and result.paper_scopes.get(pid, {}).get("role") != "background"}
         item["fingerprint"] = hashlib.sha256(json.dumps(item, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
         items.append(item)
     for claim in result.claims:
@@ -76,6 +76,28 @@ def snapshot(run_id):
     return {"run_id": run_id, "revision": len(history), "items": items, "history": history,
             "approved": sum(item["review"]["status"] == "approved" for item in items),
             "identity_note": "复核人姓名由使用者自行填写，系统未认证导师身份；人工确认与机器定位分别记录。"}
+
+
+def inherit(parent_run_id, result):
+    """Carry human decisions only when the immutable target fingerprint matches."""
+    with _LOCK:
+        parent = snapshot(parent_run_id)
+        by_key = {(item["id"], item["fingerprint"]): item for item in targets(result)}
+        events = []
+        for item in parent["items"]:
+            decision = item["review"]
+            if decision.get("status") != "approved" or (item["id"], item["fingerprint"]) not in by_key:
+                continue
+            events.append({**decision, "seq": len(events)+1, "inherited_from": parent_run_id})
+        if not events:
+            return
+        path = config.DATA_DIR / "reviews" / f"{result.run_id}.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists():
+            return
+        temporary = path.with_suffix(".jsonl." + uuid.uuid4().hex + ".tmp")
+        temporary.write_text(''.join(json.dumps(event, ensure_ascii=False)+'\n' for event in events), encoding="utf-8")
+        os.replace(temporary, path)
 
 
 def save(run_id, data):

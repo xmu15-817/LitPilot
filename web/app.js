@@ -290,10 +290,10 @@ function openSession(module, id) {
   applySession();
 }
 
-function renameSession(module, id) {
+async function renameSession(module, id) {
   const s = sessionsOf(module).find((x) => x.id === id);
   if (!s) return;
-  const next = prompt("重命名这个会话：", s.title || "");
+  const next = await askText("重命名这个会话：", s.title || "");
   if (next === null) return;
   const title = next.trim().slice(0, 60);
   if (!title) return;
@@ -304,10 +304,10 @@ function renameSession(module, id) {
   if (state.module === module && state.sessionId === id) applySession();
 }
 
-function deleteSession(module, id) {
+async function deleteSession(module, id) {
   const s = sessionsOf(module).find((x) => x.id === id);
   if (!s) return;
-  if (!confirm(`删除「${s.title || "未命名"}」？记录不会保留。`)) return;
+  if (!await askConfirmation(`删除「${s.title || "未命名"}」？会从列表移除，可在提示中撤销。`)) return;
   state.sessions[module] = sessionsOf(module).filter((x) => x.id !== id);
   if (state.module === module && state.sessionId === id) {
     const next = sessionsOf(module)[0];
@@ -341,10 +341,10 @@ function archiveSelected(module) {
   toggleBatch(module);
 }
 
-function deleteSelected(module) {
+async function deleteSelected(module) {
   const sel = state.ui.sel[module] || new Set();
   if (!sel.size) return;
-  if (!confirm(`删除选中的 ${sel.size} 个会话？记录不会保留。`)) return;
+  if (!await askConfirmation(`删除选中的 ${sel.size} 个会话？会从列表移除，可在提示中撤销。`)) return;
   state.sessions[module] = sessionsOf(module).filter((s) => !sel.has(s.id));
   if (state.module === module && !sessionsOf(module).some((s) => s.id === state.sessionId)) {
     const next = sessionsOf(module)[0];
@@ -429,7 +429,7 @@ function applySession() {
   $("rightPane").hidden = module !== "review" || chatting;
   // 右栏只在写综述时存在：其余模块把那一列也收掉，否则右侧会留一条 328px 的空带
   document.querySelector(".workspace").classList.toggle("no-right", module !== "review");
-  $("modeHint").hidden = true;
+  $("streamState").hidden = true;
 
   if (chatting) {
     renderChat();
@@ -547,7 +547,7 @@ async function findSimilar(file, force) {
     if (seq !== state.findSeq) return;
     // 自动判定可能误杀：把理由说清楚，再给一次"就是要当论文用"的机会
     const msg = String(e.message || "");
-    if (msg.includes("不像一篇论文") && confirm(`${msg}\n\n仍然按论文处理吗？`)) {
+    if (msg.includes("不像一篇论文") && await askConfirmation(`${msg}\n\n仍然按论文处理吗？`)) {
       await findSimilar(file, true);
       return;
     }
@@ -663,7 +663,7 @@ function renderChat() {
   // 思考中：占位气泡就放在"下一句 AI 回答"的位置，秒数在这里跳，
   // 不占用发送键（发送键只负责"结束"）。
   const thinking = (state.chatBusy && state.chatBusySession === s.id)
-    ? `<div class="msg assistant thinking" id="chatThinking">
+    ? `<div class="msg assistant thinking">
          <div class="msg-role">LitPilot AI</div>
          <div class="msg-body">思考中… <span id="thinkSecs">0</span> 秒</div>
        </div>`
@@ -845,7 +845,7 @@ async function onReportPicked(e) {
     saveSessions();
     renderChat();
   } catch (err) {
-    alert(whyFailed(err, "上传"));
+    notify(whyFailed(err, "上传"));
   }
 }
 
@@ -860,7 +860,7 @@ async function onRefsPicked(e) {
     try {
       s.refs.push(await uploadChat("ref", f));
     } catch (err) {
-      alert(whyFailed(err, `上传《${f.name}》`));
+      notify(whyFailed(err, `上传《${f.name}》`));
     }
   }
   saveSessions();
@@ -891,7 +891,7 @@ function saveAttach() {
   const s = activeSession();
   if (!s) return;
   const picked = [...$("attachList").querySelectorAll("input[data-att]:checked")].map((i) => i.dataset.att);
-  if (picked.length > 5) { alert("最多选 5 个会话。"); return; }
+  if (picked.length > 5) { notify("最多选 5 个会话。"); return; }
   s.attach = picked;
   saveSessions();
   $("attachDialog").close();
@@ -1010,7 +1010,7 @@ async function boot() {
   $("endBtn").onclick = () => endRun();
   $("verifyCancel").onclick = () => cancelVerify();
   $("topic").addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); });
-  $("topic").addEventListener("input", () => { scheduleIntentHint(); markSessionDirty(); });
+  $("topic").addEventListener("input", markSessionDirty);
 
   // 左栏的点击/勾选/输入都在 boot 顶部统一绑到 onModulesClick / onModulesChange / onModulesInput，
   // 这里不要再绑第二套——两套委托同时挂在 #modules 上，会把模块展开状态toggle 两次（等于没反应）。
@@ -1092,31 +1092,6 @@ function markSessionDirty() {
   saveSessions();
   const row = document.querySelector(`.session[data-session="${s.id}"] .session-title`);
   if (row) row.textContent = s.title;
-}
-
-/* ---------- 意图提示 ---------- */
-let intentTimer = null;
-function scheduleIntentHint() {
-  clearTimeout(intentTimer);
-  intentTimer = setTimeout(async () => {
-    const q = $("topic").value.trim();
-    const hint = $("modeHint");
-    if (q.length < 4 || state.module !== "review") { hint.hidden = true; return; }
-    try {
-      const res = await fetch("/api/intent", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query: q }),
-      });
-      if (!res.ok) return;
-      const data = await res.json();
-      if (data.hint && state.module === "review") {
-        hint.textContent = data.hint + "（点这里切过去）";
-        hint.dataset.mode = "find";
-        hint.hidden = false;
-        hint.onclick = () => { if (hint.dataset.mode) setModule(hint.dataset.mode); };
-      } else hint.hidden = true;
-    } catch { hint.hidden = true; }
-  }, 450);
 }
 
 function submit() {
@@ -1547,19 +1522,9 @@ function alertSeedHint(s) {
 /* ---------- 人机协同：先选方向，或改检索词 ---------- */
 function openGate(detail) {
   $("gateTopicMap").innerHTML = topicMapHtml(detail.topic_map || {});
-  const rows = $("gateRows");
-  rows.innerHTML = "";
+  if ($("gatePanel").hidden) $("gateKeywords").value = "";
+  $("gateKeywords").setCustomValidity("");
   state.gateQueries = (detail.queries || []).slice();
-  state.gateQueries.forEach((q) => {
-    const row = document.createElement("div");
-    row.className = "gate-row";
-    const input = document.createElement("input");
-    input.type = "text";
-    input.value = q;
-    input.spellcheck = false;
-    row.appendChild(input);
-    rows.appendChild(row);
-  });
 
   // 三个可选方向：点一下就直接按它重排检索词（不用再按「继续」）
   const dirs = $("gateDirs");
@@ -1577,7 +1542,7 @@ function openGate(detail) {
 
   $("gatePanel").hidden = false;
   let left = Number(detail.timeout_s || 90);
-  const tick = () => { $("gateCount").textContent = left > 0 ? `${left} 秒后自动继续` : "已超时，按原计划继续"; };
+  const tick = () => { $("gateCount").textContent = left > 0 ? `${left} 秒后自动采用推荐方向` : "已自动采用推荐方向"; };
   tick();
   if (state.gateTimer) clearInterval(state.gateTimer);
   state.gateTimer = setInterval(() => {
@@ -1596,9 +1561,13 @@ function closeGate() {
 
 async function answerGate(queries, direction) {
   const dir = (direction || "").trim();
-  const list = (!dir && queries && queries.length ? queries : dir ? [] : [...$("gateRows").querySelectorAll("input")]
-    .map((i) => i.value.trim()).filter(Boolean)).slice(0, 6);
-  if (!list.length && !dir) { $("gateCount").textContent = "至少选一个方向，或留一条检索词"; return; }
+  const input = $("gateKeywords");
+  const list = dir ? [] : (queries && queries.length ? queries : Workbench.parseGateQueries(input.value));
+  if (!dir && (!list.length || list.length > 6)) {
+    input.setCustomValidity(list.length ? "最多填写 6 组关键词，请合并或删减后再开始。" : "请填写关键词，或直接选择上面的方向。");
+    input.reportValidity(); input.focus(); return;
+  }
+  input.setCustomValidity("");
   closeGate();
   try {
     const r = await fetch(`/api/runs/${state.runId}/answer`, {
@@ -1742,9 +1711,10 @@ function listen(runId) {
       if (status.status === "done") {
         close();
         await loadResult(runId);
-        if (state.runId === runId) { el.hidden = false; el.textContent = "任务已经完成"; }
+        if (state.runId === runId) { el.hidden = false; el.textContent = "已经完成"; el.title = "任务已经完成"; }
       } else if (status.status === "running") {
-        el.hidden = false; el.textContent = "任务仍在运行，已恢复状态检查，后续事件会继续补上";
+        el.hidden = false; el.textContent = "仍在运行";
+        el.title = "任务仍在运行，已恢复状态检查，后续事件会继续补上";
         if (ended) { close(); listen(runId); }
       } else {
         close(); runGone(runId, status.message || "任务已中断，可重新运行。");
@@ -1753,7 +1723,8 @@ function listen(runId) {
       if (!current()) return;
       failures += 1;
       el.hidden = false;
-      el.textContent = "连接断开，暂时无法确认任务状态，正在检查连接…";
+      el.textContent = "检查连接中";
+      el.title = "连接断开，暂时无法确认任务状态，正在检查连接…";
       if (failures >= 5) {
         close(); runGone(runId, "连接持续不可用，无法确认任务状态；刷新页面后可恢复查看，已有事件保留。");
       }
@@ -1853,7 +1824,7 @@ async function endRun() {
       ungrouped: true });
     return;
   }
-  if (!confirm("结束这一轮？已经跑出来的事件会留在 trace 里，可以回放。")) return;
+  if (!await askConfirmation("结束这一轮？已经跑出来的事件会留在 trace 里，可以回放。")) return;
   try {
     const r = await fetch(`/api/runs/${runId}/cancel`, { method: "POST" });
     if (r.status === 404) { runGone(runId, "服务端已经没有这一轮了，可重新运行。"); return; }
@@ -1928,7 +1899,11 @@ function runGone(runId, reason) {
   markStep();
   syncRunButtons();
   const el = $("streamState");
-  if (el) { el.hidden = false; el.textContent = reason; }
+  if (el) {
+    el.hidden = false;
+    el.textContent = reason.includes("取消") ? "已取消" : reason.includes("连接") ? "连接异常" : "已中断";
+    el.title = reason;
+  }
   pushEvent({ node: "planner", status: "warn", ts: new Date().toISOString(),
     title: reason, ungrouped: true });
 }
@@ -1945,6 +1920,9 @@ function resetStage() {
   learningSequence += 1;
   $("studyGuide").hidden = true;
   $("backgroundBody").innerHTML = "";
+  $("scopeBody").innerHTML = "";
+  $("expandedScopePanel").hidden = true;
+  $("scopeSummary").hidden = true;
   $("backgroundPanel").hidden = true;
   $("searchScreening").hidden = true;
   $("conclusion").hidden = true;
@@ -2438,7 +2416,7 @@ function renderResults(data) {
       : (p.url || "").includes("arxiv") ? "开放获取 (arXiv)" : (p.pdf_url ? "本地 PDF" : "—");
     const arxivId = ((p.url || "").match(/arxiv\.org\/abs\/([\d.]+)/i) || [])[1] || "";
     return `<tr class="${r.used_in_conclusion ? "" : "excluded"}" data-paper="${esc(r.paper_id)}">
-      <td><div class="ptitle">${esc(r.title)}</div>${paperTypeHtml(r)}<div class="pmeta">${esc(tags)}</div></td>
+      <td><div class="ptitle">${esc(r.title)}</div>${paperTypeHtml(r)}${r.scope_note ? `<p class="scope-tag">${esc(r.scope_note)}${r.scope_role === "background" ? " · 背景材料" : ""}</p>` : ""}<div class="pmeta">${esc(tags)}</div></td>
       <td>${r.year || "—"}</td>
       ${isBackground(r) ? `<td>${cellEvidenceHtml(r.review_scope, fieldEvidence.review_scope, pdfUrl)}</td>
       <td>${cellEvidenceHtml(r.taxonomy, fieldEvidence.taxonomy, pdfUrl)}</td>
@@ -2454,8 +2432,16 @@ function renderResults(data) {
       }</td>
     </tr>`;
   };
-  const experiments = rows.filter((r) => !isBackground(r));
-  const background = rows.filter(isBackground);
+  const expanded = rows.filter((r) => r.scope_role === "background");
+  const direct = rows.filter((r) => r.scope_role !== "background");
+  const experiments = direct.filter((r) => !isBackground(r));
+  const background = direct.filter(isBackground);
+  $("scopeBody").innerHTML = expanded.map(renderRow).join("");
+  $("expandedScopePanel").hidden = !expanded.length;
+  $("expandedScopeCount").textContent = `${expanded.length} 篇`;
+  const scope = (data.scope_history || []).at(-1);
+  $("scopeSummary").hidden = !scope;
+  $("scopeSummary").textContent = scope ? `原题：${data.topic}；本轮检索：${data.search_topic || data.topic}；新增 ${scope.added_count} 篇，保留 ${scope.retained_count} 篇，复用抽取 ${scope.reused_count} 篇。扩展主题背景材料单列，不据此替代原题结论。` : "";
   $("tbody").innerHTML = experiments.map(renderRow).join("");
   $("backgroundBody").innerHTML = background.map(renderRow).join("");
   $("backgroundPanel").hidden = !background.length;
@@ -2466,7 +2452,7 @@ function renderResults(data) {
   renderScreening(data.search_screening || {}, rows);
   $("rowCounter").textContent = `${rows.length} 篇 · ${rows.filter((r) => r.used_in_conclusion).length} 篇引句可定位`;
   renderComparisons(data.comparisons || [], papers);
-  document.querySelectorAll("#tbody .cell-proof, #backgroundBody .cell-proof").forEach((detail) => {
+  document.querySelectorAll("#tbody .cell-proof, #backgroundBody .cell-proof, #scopeBody .cell-proof").forEach((detail) => {
     detail.addEventListener("click", (event) => event.stopPropagation());
   });
 
@@ -2475,10 +2461,10 @@ function renderResults(data) {
     if (!claimsById.has(c.paper_id)) claimsById.set(c.paper_id, []);
     claimsById.get(c.paper_id).push(c);
   });
-  [...document.querySelectorAll("#tbody tr, #backgroundBody tr")].forEach((tr) => {
+  [...document.querySelectorAll("#tbody tr, #backgroundBody tr, #scopeBody tr")].forEach((tr) => {
     tr.onclick = () => toggleRowDetail(tr, (claimsById.get(tr.dataset.paper) || []).map(toClaimView));
   });
-  [...document.querySelectorAll("#tbody [data-verify], #backgroundBody [data-verify]")].forEach((b) => {
+  [...document.querySelectorAll("#tbody [data-verify], #backgroundBody [data-verify], #scopeBody [data-verify]")].forEach((b) => {
     b.onclick = (e) => {
       e.stopPropagation();
       // 从对比表的行点「核对」：开一个核对会话，切到核对模块再看结果
@@ -3008,7 +2994,7 @@ async function useModel(connId, model) {
 
 async function deleteConnection(connId) {
   const label = (document.querySelector(`.conn[data-conn="${CSS.escape(connId)}"] .conn-name`) || {}).textContent || connId;
-  if (!confirm(`删除「${label}」这组配置？它会连同这组的 API Key 一起删掉。`)) return;
+  if (!await askConfirmation(`删除「${label}」这组配置？它会连同这组的 API Key 一起删掉。`)) return;
   try {
     const r = await fetch("/api/settings/delete", {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -3116,7 +3102,7 @@ async function testSettings() {
 }
 
 async function clearSettings() {
-  if (!confirm("清除已保存的 API Key？清除后会退回离线语料模式。")) return;
+  if (!await askConfirmation("清除已保存的 API Key？清除后会退回离线语料模式。")) return;
   try {
     const r = await fetch("/api/settings", {
       method: "POST", headers: { "Content-Type": "application/json" },

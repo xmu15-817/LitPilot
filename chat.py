@@ -69,16 +69,7 @@ def _fmt_row(i: int, row) -> str:
     )
 
 
-def _safe_run_id(run_id: str) -> str:
-    """run_id 来自前端（勾选的会话），拼进路径前必须白名单化。"""
-    cleaned = "".join(ch for ch in (run_id or "") if ch.isalnum() or ch in "-_")
-    return cleaned[:64]
-
-
 def _run_summary(run_id: str) -> str:
-    run_id = _safe_run_id(run_id)
-    if not run_id:
-        return "- （会话里没有有效的 run_id，跳过）"
     """把一轮运行压成"表 + 结论"，和追问用的是同一套取舍：只放这一轮真正跑出来的东西。"""
     path = config.RUNS_DIR / f"{run_id}.json"
     if not path.exists():

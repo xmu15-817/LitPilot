@@ -76,7 +76,9 @@ class ExecutorGateTest(unittest.TestCase):
         self.assertTrue(ok, "确认后的检索词没有回写进 trace")
         self.assertEqual(ok[0]["detail"]["queries"], ["custom query one", "custom query two"])
         # 检索事件用的是改过的词，而不是 planner 原来那三条
-        search = [e for e in events if e.get("node") == "search"][0]
+        # The topic-map exploration is also a search event; validate the actual
+        # post-gate search rather than relying on its position in the trace.
+        search = [e for e in events if e.get("node") == "search" and e.get("tool") == "search_papers"][0]
         self.assertEqual(search["detail"]["queries"], ["custom query one", "custom query two"])
         self.assertTrue(result.papers is not None)
 
@@ -90,6 +92,10 @@ class ExecutorGateTest(unittest.TestCase):
         events = __import__("trace").load_trace("hitl-timeout")
         self.assertTrue(any("没等到确认" in e.get("title", "") for e in events))
         self.assertFalse(any("按你的修改更新" in e.get("title", "") for e in events))
+        automatic = [e for e in events if e.get("detail", {}).get("automatic")]
+        self.assertTrue(automatic)
+        gate = next(e for e in events if e.get("detail", {}).get("gate") == "queries")
+        self.assertEqual(automatic[-1]["detail"]["direction"], gate["detail"]["directions"][0])
 
 
 class AuthorityTest(unittest.TestCase):

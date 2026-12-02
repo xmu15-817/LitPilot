@@ -15,6 +15,8 @@ from __future__ import annotations
 import asyncio
 import time
 import copy
+import hashlib
+from pathlib import Path
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -28,6 +30,7 @@ import mockdata
 import planner
 import synth
 import exploration
+import recovery
 from schema import (
     Claim, EvidenceLevel, ExtractedField, Judgement, Metrics, Paper, PaperStatus, RunResult,
     TableRow,
@@ -70,6 +73,13 @@ class State:
     coverage: dict = field(default_factory=dict)
     unrecoverable_fetch: set[str] = field(default_factory=set)
     evaluation: dict = field(default_factory=dict)
+    reused: set[str] = field(default_factory=set)
+    paper_scopes: dict = field(default_factory=dict)
+    scope_history: list = field(default_factory=list)
+    search_failure: dict = field(default_factory=dict)
+    requested_limit: int = 5
+    search_topic: str = ""
+    search_queries: list = field(default_factory=list)
 
     def all_claims(self) -> list[Claim]:
         ids = dict.fromkeys(p.paper_id for p in self.papers)
@@ -208,6 +218,10 @@ async def _read_papers(st: State, tr: Trace) -> None:
     queue = asyncio.Queue()
     seen = set()
     for index, paper in enumerate(st.papers):
+        if paper.paper_id in st.reused:
+            tr.emit("extract", f"复用已完成抽取：《{_short(paper.title)}》", status="ok",
+                    detail={"paper_id": paper.paper_id, "reused": True})
+            continue
         if paper.paper_id not in seen:
             seen.add(paper.paper_id)
             queue.put_nowait((index, paper))
@@ -344,6 +358,11 @@ async def _verify(st: State, tr: Trace, paper: Paper, *, retry: bool = False) ->
 def _build(st: State, tr: Trace, *, final: bool) -> None:
     st.rows = build_rows(st.papers, st.fields, st.claims)
     for row in st.rows:
+        scope = st.paper_scopes.get(row.paper_id, {})
+        row.scope_note = scope.get("label", "")
+        if scope.get("role") == "background":
+            row.scope_role = "background"
+            row.used_in_conclusion = False
         if row.paper_id in st.uploads:
             row.origin = "用户上传"
     usable = sum(1 for r in st.rows if r.used_in_conclusion)
@@ -405,6 +424,8 @@ async def _critic(st: State, tr: Trace) -> None:
     """
     suspects = []
     for i, paper in enumerate(st.papers):
+        if paper.paper_id in st.reused:
+            continue
         claims = st.claims.get(paper.paper_id, [])
         weak = [c for c in claims if c.level not in (EvidenceLevel.A, EvidenceLevel.B)]
         if weak or not claims:
@@ -529,7 +550,7 @@ def _metrics(st: State, duration: float, tr: Trace | None = None,
 def _result(run_id: str, st: State, plan: dict, metrics: Metrics, started: str,
             judgement: Judgement | None = None,
             memory_recall: list[dict] | None = None) -> RunResult:
-    return RunResult(
+    return recovery.finish(RunResult(
         run_id=run_id,
         topic=st.topic,
         mock=st.mock,
@@ -543,13 +564,16 @@ def _result(run_id: str, st: State, plan: dict, metrics: Metrics, started: str,
         metrics=metrics,
         started_at=started,
         finished_at=datetime.now().astimezone().isoformat(timespec="seconds"),
-        comparisons=compare_metrics(st.rows),
+        comparisons=compare_metrics([row for row in st.rows if row.scope_role != "background"]),
         timings=list(perf.current().records) if perf.current() else [],
         review_mode=st.review_mode,
         research_brief=st.research_brief, include_foundations=st.include_foundations, evaluation=st.evaluation,
         search_screening=next((r for r in reversed(perf.current().records) if r["stage"] == "screening"), {}) if perf.current() else {},
         topic_map=st.topic_map, coverage=st.coverage,
-    )
+        search_topic=st.search_topic or st.topic, search_queries=st.search_queries,
+        recent_years=st.recent_years, requested_limit=st.requested_limit,
+        paper_scopes=st.paper_scopes, scope_history=st.scope_history,
+    ), st.search_failure)
 
 
 async def execute(run_id: str, topic: str, **kwargs) -> RunResult:
@@ -580,6 +604,9 @@ async def _execute(
     recent_years: int | None = None,
     capture_evaluation: bool = False,
     enable_critic: bool = True,
+    previous: RunResult | None = None,
+    adjustment: dict | None = None,
+    query_override: list[str] | None = None,
 ) -> RunResult:
     started = datetime.now().astimezone().isoformat(timespec="seconds")
     t0 = time.perf_counter()
@@ -603,13 +630,52 @@ async def _execute(
         cap = max(1, limit)
     st = State(topic=topic, mock=mock, inject_fault=inject_fault, hold=hold_for(run_id), review_mode=review_mode,
                uploads={p.paper_id for p in uploads}, research_brief=research_brief or {}, include_foundations=include_foundations, recent_years=recent_years)
+    st.requested_limit = cap or 50
+    st.search_topic = topic
+    adjustment = adjustment or {}
+    if previous:
+        st.topic = previous.topic
+        st.uploads.update(row.paper_id for row in previous.table if row.origin == "用户上传")
+        st.paper_scopes = copy.deepcopy(previous.paper_scopes)
+        st.scope_history = copy.deepcopy(previous.scope_history)
+        st.fields = {f.paper_id: f.model_copy(deep=True) for f in previous.fields}
+        for claim in previous.claims:
+            st.claims.setdefault(claim.paper_id, []).append(claim.model_copy(deep=True))
+        st.reused = {p.paper_id for p in previous.papers if p.status == PaperStatus.FETCHED and
+                     p.paper_id in st.fields and st.claims.get(p.paper_id)}
+        if not mock:
+            for paper in previous.papers:
+                if paper.paper_id not in st.reused:
+                    continue
+                path = Path(paper.pdf_path) if paper.pdf_path else None
+                if not path or not path.is_file() or not paper.document_sha256 or hashlib.sha256(path.read_bytes()).hexdigest() != paper.document_sha256:
+                    st.reused.discard(paper.paper_id)
+                    st.fields.pop(paper.paper_id, None)
+                    st.claims.pop(paper.paper_id, None)
 
     tr.emit("planner", f"开始：「{_short(topic, 40)}」", status="info",
             detail={"mode": "mock（离线演示语料）" if mock else "live（arXiv + DeepSeek）",
                     "llm": "ready" if config.llm_ready() else "missing key",
                     "inject_fault": "第 3 篇模拟下载超时（演示用，非真实网络故障）" if inject_fault else None})
     brief_text = "；".join(f"{key}：{value}" for key, value in st.research_brief.items() if value)
-    plan = await planner.make_plan(topic + (f"；研究问题资料：{brief_text}" if brief_text else ""), mock=mock)
+    reusable_queries = []
+    if previous and adjustment.get("kind") != "topic":
+        from tools.query_syntax import normalize_query
+        for query in query_override or previous.search_queries:
+            try:
+                reusable_queries.append(normalize_query(query))
+            except ValueError:
+                continue
+    if previous and reusable_queries:
+        plan = {"queries": reusable_queries, "topic_map": copy.deepcopy(previous.topic_map),
+                "steps": previous.plan or planner.STEPS, "query_source": "复用已有检索计划（用户确认调整）",
+                "scope": f"近 {st.recent_years} 年" if st.recent_years else "不限年份"}
+    else:
+        plan = await planner.make_plan(topic + (f"；研究问题资料：{brief_text}" if brief_text and adjustment.get("kind") != "topic" else ""), mock=mock)
+    if query_override:
+        plan["queries"] = query_override
+        plan["query_source"] = "用户确认的补搜条件"
+    st.search_queries = list(plan["queries"])
     plan["research_brief"] = st.research_brief
     st.topic_map = plan.get("topic_map") or exploration.topic_map(topic, plan["queries"])
     pool_limit = min(50, max(15, (cap or 15) * 3))
@@ -648,9 +714,15 @@ async def _execute(
                 "topic_map": st.topic_map,
                 "timeout_s": int(hitl.TIMEOUT_S),
             },
-            decision="方向决定检索什么，不决定怎么评价；不选不改就在超时后按原计划继续",
+            decision="方向决定检索什么，不决定怎么评价；30 秒后自动采用第一个推荐方向",
         )
-        ans = await hitl.wait(run_id, {"queries": plan["queries"]}, timeout_s=hitl.TIMEOUT_S) or {}
+        ans = await hitl.wait(run_id, {"queries": plan["queries"]}, timeout_s=hitl.TIMEOUT_S)
+        automatic_direction = ans is None and bool(options)
+        if ans is None:
+            if options:
+                tr.emit("planner", "没等到确认，自动采用推荐方向", status="info",
+                        detail={"direction": options[0], "automatic": True})
+            ans = {"direction": options[0]} if options else {}
         direction = str(ans.get("direction") or "").strip()
         picked = [q.strip() for q in (ans.get("queries") or []) if str(q).strip()][:6]
         if direction:
@@ -669,7 +741,7 @@ async def _execute(
             plan["direction"] = direction
             tr.emit(
                 "planner",
-                f"按你选的方向重排检索词：{direction}",
+                f"{'按推荐方向自动' if automatic_direction else '按你选的方向'}重排检索词：{direction}",
                 status="ok",
                 detail={"direction": direction, "queries": plan["queries"]},
                 decision=(
@@ -713,7 +785,9 @@ async def _execute(
         await tr.pause(0.2)
 
     seeded_total = len(seeds) if seeds else 0
-    if seeds:
+    if previous and adjustment.get("retry_fulltext"):
+        papers, source = [], "仅重试已有论文全文"
+    elif seeds:
         # 用户在「找论文」里已经挑过一轮：这里不再搜，直接精读他挑的这几篇。
         # 重搜会让"我选的"和"表里的"对不上，这比少一次检索更糟。
         # 前端已按相关度排好序，超出上限时截断的是尾巴。
@@ -725,9 +799,11 @@ async def _execute(
             papers, source = (candidate_pool, candidate_source) if candidate_pool is not None else await search_papers(plan["queries"], mock=mock, limit=pool_limit,
                                                  topic=topic, mode=review_mode,
                                                  include_foundations=include_foundations,
-                                                 recent_years=st.recent_years)
+                                                 recent_years=st.recent_years,
+                                                 **({"anchor_queries": previous.search_queries} if previous and adjustment.get("kind") == "keywords" and previous.search_queries else {}))
         except ToolError as exc:
             st.failures += 1
+            st.search_failure = {"code": exc.code, "reason": exc.reason}
             recorder = perf.current()
             if recorder:
                 previous_screening = next((r for r in reversed(recorder.records) if r["stage"] == "screening"), {})
@@ -735,7 +811,7 @@ async def _execute(
                                 candidates=previous_screening.get("candidates", 0),
                                 kept=previous_screening.get("kept", 0), selected=0,
                                 source_errors=[exc.reason],
-                                failure_reason=errors.explain(exc.reason))
+                                failure_reason=errors.explain(exc.reason), failure_code=exc.code)
             tr.emit("search", f"检索失败：{errors.explain(exc.reason)}", tool="search_papers", status="error",
                     detail={"reason": exc.reason}, decision="本轮无候选，直接输出空结果与失败原因")
             papers, source = [], "failed"
@@ -744,7 +820,7 @@ async def _execute(
         papers = exploration.merge_candidates(uploads, papers)
     latest_screening = next((r for r in reversed(perf.current().records) if r["stage"] == "screening"), {}) if perf.current() else {}
     st.coverage = exploration.coverage(st.topic_map, papers, cap, latest_screening.get("source_errors"))
-    if papers and not seeds:
+    if papers and not seeds and not adjustment.get("retry_fulltext"):
         gaps = [r for r in st.coverage["routes"] if r["count"] < 2]
         extra_queries = list(dict.fromkeys(r["query"] for r in gaps if r["query"] not in plan["queries"]))[:2]
         if extra_queries:
@@ -781,7 +857,35 @@ async def _execute(
         papers = list(uploads) + [p for p in papers if p.paper_id not in up_ids]
         source = f"{source}+用户上传 {len(uploads)} 篇"
 
-    keep = len(papers) if cap is None else max(cap, len(uploads or []))
+    if previous:
+        from tools.relevance import Gate
+        from tools.query_syntax import normalize_query
+        original_queries = []
+        for q in previous.search_queries:
+            try:
+                original_queries.append(normalize_query(q))
+            except ValueError:
+                pass
+        gate = Gate(original_queries, previous.topic)
+        old = [p.model_copy(deep=True) for p in previous.papers]
+        merged = exploration.merge_candidates(old, papers)
+        old_ids = {p.paper_id for p in old}
+        additions = [p for p in merged if p.paper_id not in old_ids][:adjustment.get("additional_limit", 3)]
+        for paper in additions:
+            background = adjustment.get("kind") == "topic" and (not original_queries or bool(gate.reason(paper.title, paper.abstract)))
+            st.paper_scopes[paper.paper_id] = {"kind": adjustment.get("kind", "retry"),
+                "label": recovery.LABELS.get(adjustment.get("kind"), "补搜材料"),
+                "role": "background" if background else "direct", "search_topic": topic,
+                "recent_years": st.recent_years, "parent_run_id": previous.run_id}
+        papers = old + additions
+        st.scope_history.append({**adjustment, "parent_run_id": previous.run_id, "search_topic": topic,
+            "original_topic": previous.topic, "queries": plan["queries"], "recent_years": st.recent_years,
+            "added_count": len(additions), "added_paper_ids": [p.paper_id for p in additions],
+            "retained_count": len(old), "reused_count": len(st.reused), "run_id": run_id})
+        tr.emit("search", f"补搜新增 {len(additions)} 篇，保留 {len(old)} 篇，复用抽取 {len(st.reused)} 篇",
+                detail={"adjustment": st.scope_history[-1]}, decision="原题保留；扩展主题中的背景材料单列，不作为原题结论")
+    st.search_queries = list(plan["queries"])
+    keep = len(papers) if cap is None or previous else max(cap, len(uploads or []))
     st.papers = papers[:keep]
     st.coverage["selected_paper_ids"] = [p.paper_id for p in st.papers]
     if perf.current():
@@ -824,7 +928,7 @@ async def _execute(
     _build(st, tr, final=False)
 
     # Memory：这一轮读到的东西落成条目，下一次同主题运行可以召回（memory.related）。
-    entries = memory.remember(run_id, st.topic, st.papers, st.fields, st.claims, mock=st.mock)
+    entries = memory.remember(run_id, st.topic, [p for p in st.papers if st.paper_scopes.get(p.paper_id, {}).get("role") != "background"], st.fields, st.claims, mock=st.mock)
     complete = sum(1 for e in entries if e["complete"])
     tr.emit(
         "memory",
@@ -863,7 +967,9 @@ async def _execute(
     tr.emit("synth", "整理本轮材料缺口、待验证问题与候选实验",
             status="info", decision="未抽取到不等于作者未报告；本轮材料不能证明领域研究空白")
     await tr.pause(0.2)
-    jd = await synth.judgement(st.topic, st.rows, st.all_claims(), mock=st.mock, history=recall)
+    direct_ids = {r.paper_id for r in st.rows if r.scope_role != "background"}
+    jd = await synth.judgement(st.topic, [r for r in st.rows if r.scope_role != "background"],
+                               [c for c in st.all_claims() if c.paper_id in direct_ids], mock=st.mock, history=recall)
     tr.emit(
         "synth",
         f"研究判断已生成：共识 {len(jd.consensus)} 条 · 分歧 {len(jd.divergence)} 条 · "
@@ -900,6 +1006,9 @@ async def _execute(
     (config.RUNS_DIR / f"{run_id}.json").write_text(
         result.model_dump_json(indent=2), encoding="utf-8"
     )
+    if previous:
+        import reviewing
+        reviewing.inherit(previous.run_id, result)
     tr.emit("done", "运行结束，可回放", status="ok",
             detail={"duration_s": metrics.duration_s, "run_id": run_id},
             decision=compare_paragraph(st.rows))

@@ -6,7 +6,7 @@ import config
 def guide(result):
     cutoff = date.today().year - config.RECENT_YEARS
     readings = [{"paper_id": p.paper_id, "title": p.title,
-                 "role": "基础候选（经典地位待导师确认）" if p.year and p.year < cutoff else "近年进展" if p.year else "年份待确认",
+                 "role": "扩展主题背景（不替代原题证据）" if result.paper_scopes.get(p.paper_id, {}).get("role") == "background" else "基础候选（经典地位待导师确认）" if p.year and p.year < cutoff else "近年进展" if p.year else "年份待确认",
                  "task": "先读摘要与结论，写一句与研究问题的关系，再打开方法/结果页核对证据。"}
                 for p in result.papers]
     actions = ["用一句话说明研究对象、研究任务和范围；避免只有“人工智能应用”这样的大题目。"]

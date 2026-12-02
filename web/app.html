@@ -4,7 +4,9 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>LitPilot · 工作台</title>
-<link rel="stylesheet" href="/web/style.css?v=73" />
+<link rel="stylesheet" href="/web/style.css?v=workbench2" />
+<link rel="stylesheet" href="/web/workbench.css?v=recovery1" />
+<script src="/web/theme-init.js?v=2"></script>
 </head>
 <body>
 <div class="workspace">
@@ -41,6 +43,14 @@
 
   <!-- ============================ 中栏：输入卡 + 阶段卡（步骤 / 对比表 / 找论文 / 核对） ============================ -->
   <main class="center">
+    <header class="runbar" id="runbar" aria-label="任务运行状态">
+      <div class="runbar-summary"><span class="run-dot" aria-hidden="true"></span><strong id="runbarPhase">准备开始</strong><span id="runbarTime">00:00</span></div>
+      <button id="demoBadge" class="chip demo-badge" type="button" title="打开模型设置">离线演示 · 演示语料</button>
+      <div class="runbar-actions" id="runbarActions"></div>
+      <button id="themeToggle" class="btn btn--ghost btn--sm" type="button" title="切换明暗主题">深色</button>
+      <button id="shortcutHelp" class="btn btn--ghost btn--sm" type="button" aria-label="查看快捷键">?</button>
+      <button id="mobileSessions" class="btn btn--ghost btn--sm" type="button" aria-expanded="false">会话</button>
+    </header>
     <section class="card ask" id="askCard">
       <label class="ask-label" for="topic" id="askLabel">输入你想综述的主题，看看别人都做到了什么程度。</label>
       <div class="ask-row" id="askRow">
@@ -68,16 +78,15 @@
           </label>
         </span>
         <button id="endBtn" class="mini danger ask-btn" type="button" hidden title="结束这一轮（trace 保留，可回放）">结束任务</button>
+        <span class="stream-state" id="streamState" role="status" aria-live="polite" aria-atomic="true" hidden></span>
       </div>
       <p class="ask-note seed-hint" id="seedHint" hidden></p>
       <input type="file" id="uploadFiles" accept=".pdf" multiple hidden />
       <input type="file" id="findUploadFiles" accept=".pdf" hidden />
       <div class="upload-list" id="uploadList" hidden></div>
-      <p class="stream-state" id="streamState" hidden>连接中断，正在重连…（重连后会自动补齐事件）</p>
       <p class="ask-note" id="traceEmpty" data-review-only="1">
         点「<span id="hintBtn">运行</span>」，过程会实时填进下面的执行步骤里。步骤默认收起，点标题展开；一轮跑完后这里会切换成对比表与结论。
       </p>
-      <p class="mode-hint" id="modeHint" hidden></p>
       <div class="ask-opts">
         <label class="switch" title="离线语料：不联网、不调用模型，仅演示">
           <input type="checkbox" id="mockToggle" checked />
@@ -97,7 +106,7 @@
             </select>
             篇
           </label>
-          <label class="limit-pick view-year" id="yearPick" title="检索只覆盖最近这几年；无上限表示不按年份过滤（会更容易带进旧文，是否经典需人工判断）">
+          <label class="limit-pick view-year" title="检索只覆盖最近这几年；无上限表示不按年份过滤（会更容易带进旧文，是否经典需人工判断）">
             近
             <select id="yearSel">
               <option value="3">3</option>
@@ -117,19 +126,28 @@
           <input type="checkbox" id="hitlToggle" checked /> 先让我确认检索词
         </label>
       </div>
-      <div class="gate" id="gatePanel" hidden>
+      <div class="gate" id="gatePanel" role="region" aria-labelledby="gateTitle" hidden>
         <div class="gate-head">
-          <span class="gate-title"><strong>先选方向，或直接改检索词</strong><span class="gate-note">（方向决定检索什么，不改就超时按原计划走；最多 6 条检索词）</span></span>
+          <div class="gate-title"><h2 id="gateTitle">选择检索方向</h2><p class="gate-note">先看说明，再点击对应方向开始；也可以在下方自己填写关键词。</p></div>
           <span class="gate-count" id="gateCount"></span>
         </div>
-        <div class="gate-dirs" id="gateDirs" hidden></div>
+        <div class="gate-content">
         <div id="gateTopicMap" class="topic-map"></div>
-        <div class="gate-rows" id="gateRows"></div>
-        <div class="gate-foot">
-          <button id="gateGo" class="primary mini">用这些检索词继续</button>
-          <button id="gateSkip" class="mini">跳过，用原计划</button>
+        <div class="gate-dirs" id="gateDirs" hidden></div>
         </div>
+        <div class="query-editor"><label for="gateKeywords">或自己写关键词</label>
+        <textarea id="gateKeywords" rows="2" maxlength="2000" placeholder="输入你想关注的关键词或检索式；多组之间用分号或换行分隔" aria-describedby="gateKeywordHint"></textarea>
+        <div class="gate-foot">
+          <p class="hint" id="gateKeywordHint">最多 6 组；一个短语可作为一组。Ctrl / ⌘ + Enter 提交。</p>
+          <button id="gateGo" class="mini">用我的关键词开始</button>
+          <button id="gateSkip" class="mini">按当前检索词继续</button>
+        </div></div>
       </div>
+    </section>
+
+    <section class="card recovery-panel" id="recoveryPanel" aria-labelledby="recoveryTitle" hidden>
+      <h2 id="recoveryTitle">材料不足，调整后继续补搜</h2>
+      <div id="recoveryContent"></div>
     </section>
 
     <!-- 核对论文：这张卡只在核对模式下出现，同时承担"输入 + 结果" -->
@@ -152,7 +170,7 @@
       <p class="verify-status" id="verifyStatus" hidden></p>
       <div class="verify-summary" id="verifySummary" hidden></div>
       <div class="table-scroll" id="verifyTableWrap" hidden>
-        <table id="verifyTable">
+        <table>
           <thead>
             <tr><th>#</th><th>原文摘录</th><th>来源</th><th>判定</th><th>置信度</th><th>依据</th></tr>
           </thead>
@@ -173,7 +191,13 @@
           <button class="mini" id="toResults" hidden>查看对比表与结论 →</button>
         </div>
         <div class="stage-body">
-          <ol class="timeline" id="trace"></ol>
+          <nav id="phaseProgress" class="phase-progress" aria-label="五段任务进度"></nav>
+          <section class="inline-logs" aria-labelledby="logTitle">
+            <header class="inline-log-head"><div><h3 id="logTitle" tabindex="-1">运行日志</h3><p class="hint" id="logCount">等待任务开始</p></div><button id="logFollow" class="chip" type="button" aria-pressed="true">跟随最新</button></header>
+            <p id="logSummary" class="log-summary" role="alert" hidden></p>
+            <div id="logViewport" class="log-viewport" tabindex="0" aria-label="运行日志列表"><ol id="logList" class="log-list" role="log" aria-live="polite" aria-relevant="additions"></ol></div>
+          </section>
+          <div hidden><ol class="timeline" id="trace"></ol></div>
         </div>
       </div>
 
@@ -188,7 +212,14 @@
           <details id="topicMapResults" class="topic-map" hidden></details>
           <details id="coverageResults" class="coverage-report" hidden></details>
           <details id="searchScreening" hidden></details>
+          <p id="scopeSummary" class="scope-summary" hidden></p>
           <p class="hint" id="experimentHint"></p>
+          <div class="table-tools" id="tableTools" hidden><div class="filter-chips" role="group" aria-label="筛选对比表">
+            <button class="chip" data-table-filter="grade" aria-pressed="false" type="button">只看 A 级</button>
+            <button class="chip" data-table-filter="located" aria-pressed="false" type="button">有定位</button>
+            <button class="chip" data-table-filter="recent" aria-pressed="false" type="button">近五年</button></div>
+            <span id="filteredCount" class="muted"></span><button id="exportComparison" class="btn btn--secondary btn--sm" type="button">导出对比表</button></div>
+          <div class="review-progress" id="reviewProgress" hidden><span id="reviewCount">复核记录加载中</span><progress id="reviewMeter" value="0" max="1" aria-label="人工确认进度"></progress><button id="nextReview" class="btn btn--ghost btn--sm" type="button">下一处待确认</button></div>
           <div class="table-scroll">
             <table id="table">
               <thead>
@@ -207,6 +238,7 @@
               <tbody id="backgroundBody"></tbody>
             </table></div>
           </details>
+          <details id="expandedScopePanel" class="expanded-scope" hidden><summary>扩展主题背景材料 <span id="expandedScopeCount"></span></summary><p class="hint">这些材料来自更宽的主题，未通过原题相关性约束，单列供了解背景，不纳入原题结论。</p><div class="table-scroll"><table><thead><tr><th>论文</th><th>年份</th><th>方法 / 讨论范围</th><th>数据集 / 分类</th><th>指标 / 主要观点</th><th>引句定位</th><th>获取</th></tr></thead><tbody id="scopeBody"></tbody></table></div></details>
           <p class="conclusion" id="conclusion" hidden></p>
           <details id="reviewTimings" hidden></details>
           <details id="comparability"></details>
@@ -357,11 +389,13 @@
   </main>
 
   <!-- ============================ 右栏：本轮详情（第 n 轮运行 → 指标 / 抽取 / 召回） ============================ -->
-  <aside class="right" id="rightPane">
+  <nav class="drawer-rail" aria-label="详情工具"><button id="drawerToggle" type="button" aria-controls="rightPane" aria-expanded="false" title="本轮详情（]）"><span aria-hidden="true">☷</span><span>详情</span></button><button id="railNext" type="button" title="下一处待确认"><span aria-hidden="true">✓</span><span>复核</span></button></nav>
+  <aside class="right" id="rightPane" aria-label="本轮详情与论文复核" inert>
     <div class="card run-card">
       <div class="card-head">
-        <h2>本轮详情</h2>
+        <h2>本轮详情</h2><button id="closeDrawer" class="btn btn--ghost btn--sm" type="button" aria-label="关闭详情">关闭</button>
       </div>
+      <div id="paperDetails" class="paper-details" hidden></div>
       <div class="runs" id="runs">
         <p class="runs-empty">还没有运行记录。左边新建会话、跑一轮之后，这里会出现「第 1 轮运行」。</p>
       </div>
@@ -441,6 +475,13 @@
   </footer>
 </dialog>
 
-<script src="/web/app.js?v=73"></script>
+<div id="drawerShade" class="drawer-shade" hidden></div>
+<dialog id="actionDialog" class="action-dialog" aria-labelledby="actionTitle"><form method="dialog"><h2 id="actionTitle">确认操作</h2><p id="actionMessage"></p><label id="actionInputLabel" hidden>名称<input id="actionInput" maxlength="60" autocomplete="off" /></label><label class="check" id="actionRememberLabel"><input id="actionRemember" type="checkbox" />不再询问此类操作</label><footer><button class="btn btn--secondary" value="cancel">取消</button><button id="actionAccept" class="btn btn--danger" value="accept">确认</button></footer></form></dialog>
+<dialog id="shortcutsDialog" class="action-dialog" aria-labelledby="shortcutsTitle"><h2 id="shortcutsTitle">快捷键</h2><dl class="shortcut-list"><dt>Ctrl / ⌘ + Enter</dt><dd>运行当前主题</dd><dt>Ctrl / ⌘ + K</dt><dd>聚焦输入</dd><dt>j / k</dt><dd>下一条 / 上一条复核</dd><dt>a</dt><dd>提交当前人工确认</dd><dt>]</dt><dd>展开或收起详情</dd><dt>?</dt><dd>显示快捷键</dd></dl><button data-close="shortcutsDialog" class="btn btn--secondary" type="button">关闭</button></dialog>
+<div id="toastRegion" class="toast-region" role="status" aria-live="polite"></div>
+<nav id="mobileTabs" class="mobile-tabs" aria-label="模块导航"><button data-module="find" type="button">找论文</button><button data-module="review" type="button">写综述</button><button data-module="verify" type="button">核对论文</button><button data-module="chat" type="button">问 AI</button></nav>
+<script src="/web/workbench.js?v=recovery1"></script>
+<script src="/web/app.js?v=recovery1"></script>
+<script src="/web/recovery.js?v=1"></script>
 </body>
 </html>

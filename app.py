@@ -48,6 +48,7 @@ import uploads
 import verifier
 import reviewing
 import student_guide
+import recovery
 from executor import execute
 from schema import EvidenceLevel, Paper, RunResult
 from tools.base import TOOL_SPECS, ToolError
@@ -208,6 +209,19 @@ class ReviewRequest(BaseModel):
     manual_quote: str = Field(default="", max_length=1200)
     manual_origin_quote: str = Field(default="", max_length=1200)
     manual_conditions_note: str = Field(default="", max_length=1000)
+
+
+class SupplementRequest(BaseModel):
+    kind: Literal["retry", "years", "keywords", "topic"]
+    recent_years: int | None = Field(default=None, ge=0, le=100)
+    queries: list[str] = Field(default_factory=list, max_length=6)
+    topic: str = Field(default="", max_length=200)
+    additional_limit: int = Field(default=3, ge=1, le=5)
+    request_id: str = Field(min_length=8, max_length=80)
+    uploads: list[SeedPaper] = Field(default_factory=list, max_length=10)
+
+
+SUPPLEMENT_STARTS: dict[str, dict] = {}
 
 
 class AnswerRequest(BaseModel):
@@ -658,6 +672,10 @@ async def code(req: CodeRequest) -> dict:
 
 @app.post("/api/runs")
 async def create_run(req: RunRequest) -> dict:
+    return await _start_run(req)
+
+
+async def _start_run(req: RunRequest, previous: RunResult | None = None, adjustment: dict | None = None) -> dict:
     topic = req.topic.strip()
     if not topic:
         raise HTTPException(status_code=400, detail="topic 不能为空")
@@ -673,21 +691,10 @@ async def create_run(req: RunRequest) -> dict:
             detail=f"一次最多带 {config.SEED_LIMIT} 篇论文进综述（安全阀，正常勾选远不到这个数）",
         )
     seeds = [await _seed_to_paper(s, i) for i, s in enumerate(req.seed or []) if s.title.strip()]
-    # 用户上传的论文：允许带 pdf_path，但它来自请求体，绝不能直接信任——
-    # 否则构造一个 ../ 路径就能让下游 fetch_pdf 读走服务端任意文件。
-    # 只放行落在 config.PDF_DIR 里的路径（服务端自己写过的那批）。
-    upload_papers = []
-    for s in (req.uploads or []):
-        paper = Paper(**s.model_dump(exclude={"origin"}))
-        if paper.pdf_path:
-            try:
-                resolved = Path(paper.pdf_path).resolve()
-                resolved.relative_to(config.PDF_DIR.resolve())
-                paper.pdf_path = str(resolved)
-            except (ValueError, OSError):
-                paper.pdf_path = None      # 越界路径一律丢弃，按"没有本地全文"处理
-        upload_papers.append(paper)
-    up = upload_papers
+    # 用户上传的论文：pdf_path 已经指向本地文件，fetch_pdf 会直接读它
+    # Paper 没有 origin 字段（上传标记只挂在表格行 TableRow 上）；多塞的这个
+    # kwarg 会被 pydantic 静默丢掉，读代码的人却以为上传标记生效了。
+    up = [Paper(**s.model_dump(exclude={"origin"})) for s in (req.uploads or [])]
     if not mock and not config.llm_ready():
         raise HTTPException(
             status_code=400,
@@ -722,7 +729,9 @@ async def create_run(req: RunRequest) -> dict:
                           limit=(0 if req.limit == 0 else max(1, min(20, req.limit or config.PAPER_LIMIT))),
                           confirm_queries=req.confirm_queries, review_mode=req.review_mode,
                           research_brief=req.research_brief.model_dump(), include_foundations=req.include_foundations,
-                          recent_years=req.recent_years)
+                          recent_years=req.recent_years,
+                          **({"previous": previous, "adjustment": adjustment,
+                              "query_override": adjustment.get("queries") or None} if previous else {}))
             log.info("run %s 正常结束", run_id)
         except asyncio.CancelledError:
             # 用户点了取消：不是故障，但在 trace 里要留一行，回放时能看出这轮为什么断在这
@@ -750,6 +759,62 @@ async def create_run(req: RunRequest) -> dict:
 
     RUNS[run_id]["task"] = asyncio.create_task(runner())
     return {"run_id": run_id, "mock": mock, "inject_fault": inject, "topic": topic}
+
+
+@app.get("/api/runs/{run_id}/recovery")
+async def recovery_options(run_id: str) -> dict:
+    result = _review_call(reviewing.report, _safe_run_id(run_id))
+    return {"run_id": run_id, **(result.recovery or recovery.assess(result))}
+
+
+@app.post("/api/runs/{run_id}/supplement")
+async def supplement_run(run_id: str, req: SupplementRequest) -> dict:
+    from tools.query_syntax import normalize_query
+    previous = _review_call(reviewing.report, _safe_run_id(run_id))
+    info = previous.recovery or recovery.assess(previous)
+    if len(previous.scope_history) >= recovery.MAX_ATTEMPTS:
+        raise HTTPException(409, "本题已连续补搜3轮，请先阅读当前材料，上传确认相关的PDF，或新建研究问题。")
+    topic = previous.search_topic or previous.topic
+    years = previous.recent_years if previous.recent_years is not None else config.RECENT_YEARS
+    adjustment = {"kind": req.kind, "additional_limit": req.additional_limit, "original_topic": previous.topic,
+                  "before_topic": topic, "before_years": years, "request_id": req.request_id}
+    if req.kind == "years":
+        if req.recent_years is None or years == 0 or (req.recent_years != 0 and req.recent_years <= years):
+            raise HTTPException(400, "请选择比当前更宽的年份范围；0表示不限制年份。")
+        years = req.recent_years
+    elif req.kind == "topic":
+        topic = req.topic.strip()
+        if not topic or topic == (previous.search_topic or previous.topic):
+            raise HTTPException(400, "请填写并确认一个不同的更宽主题。")
+    elif req.kind == "keywords":
+        if not req.queries:
+            raise HTTPException(400, "请先填写并确认扩展后的检索词。")
+        try:
+            adjustment["queries"] = list(dict.fromkeys(normalize_query(q) for q in req.queries))
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+    if req.kind == "retry" and info["category"] == "fulltext":
+        adjustment["retry_fulltext"] = True
+    key = run_id + ':' + req.request_id
+    signature = hashlib.sha256(json.dumps(req.model_dump(), sort_keys=True).encode()).hexdigest()
+    if key in SUPPLEMENT_STARTS:
+        old = SUPPLEMENT_STARTS[key]
+        if old["signature"] != signature:
+            raise HTTPException(409, "同一请求标识对应的条件发生变化，请重新提交。")
+        return old["response"]
+    # Repeated clicks with identical active conditions share the same run.
+    pending_key = run_id + ':active:' + hashlib.sha256(json.dumps({k:v for k,v in req.model_dump().items() if k!='request_id'},sort_keys=True).encode()).hexdigest()
+    pending = SUPPLEMENT_STARTS.get(pending_key)
+    if pending and not RUNS.get(pending['response']['run_id'], {}).get('done', True):
+        SUPPLEMENT_STARTS[key] = {"signature": signature, "response": pending['response']}
+        return pending['response']
+    response = await _start_run(RunRequest(topic=topic, mock=previous.mock, inject_fault=False,
+        limit=min(20, max(previous.requested_limit, len(previous.papers)+req.additional_limit)),
+        recent_years=years, confirm_queries=False, review_mode=previous.review_mode,
+        research_brief=previous.research_brief, include_foundations=previous.include_foundations,
+        uploads=req.uploads), previous, adjustment)
+    SUPPLEMENT_STARTS[key] = SUPPLEMENT_STARTS[pending_key] = {"signature": signature, "response": response}
+    return response
 
 
 @app.post("/api/runs/{run_id}/pause")

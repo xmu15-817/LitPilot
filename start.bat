@@ -2,6 +2,7 @@
 chcp 65001 >nul
 set PYTHONIOENCODING=utf-8
 setlocal
+set "LITPILOT_PORT=8004"
 cd /d "%~dp0"
 
 rem LitPilot 唯一入口：planner/executor/memory/synth + 六工具 + A/B/C/D 核对。
@@ -61,20 +62,20 @@ if errorlevel 1 (
 
 if not exist ".env" if exist ".env.example" copy /y ".env.example" ".env" >nul
 
-rem --- Port 8000 already in use? Then LitPilot is probably already running.
-netstat -ano | findstr /r /c:":8000 .*LISTENING" >nul 2>nul
+rem --- Port 8004 already in use? Then LitPilot is probably already running.
+netstat -ano | findstr /r /c:":8004 .*LISTENING" >nul 2>nul
 if not errorlevel 1 (
     echo.
-    echo LitPilot seems to be running already - opening http://127.0.0.1:8000
+    echo LitPilot seems to be running already - opening http://127.0.0.1:8004
     echo If that page does not load, close the other window and run start.bat again.
-    if not defined NO_BROWSER start "" http://127.0.0.1:8000
+    if not defined NO_BROWSER start "" http://127.0.0.1:8004
     exit /b 0
 )
 echo [3/3] Starting LitPilot ...
-echo Open http://127.0.0.1:8000 in your browser.
+echo Open http://127.0.0.1:8004 in your browser.
 echo Keep this window open; closing it stops the program.
 echo.
-if not defined NO_BROWSER start "" http://127.0.0.1:8000
+if not defined NO_BROWSER start "" http://127.0.0.1:8004
 "%PY%" scripts\run_dev.py
 
 echo.
