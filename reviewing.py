@@ -55,7 +55,7 @@ def targets(result):
         for index, metric in enumerate(row.metrics):
             add(f"metric:{row.paper_id}:{index}", "metric", row.paper_id, metric.name,
                 f"{metric.name}={metric.value}；数据集={metric.dataset}；归属={metric.result_origin}", metric.evidence,
-                metric.result_origin == "own_experiment" and metric.origin_evidence.status == "located")
+                metric.result_origin == "own_experiment" and metric.origin_status == "confirmed" and metric.origin_version == 3)
     return items
 
 

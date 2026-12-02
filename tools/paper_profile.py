@@ -31,7 +31,7 @@ def missing_reasons(field, paper=None):
     """These describe extraction limitations, never that authors did not report something."""
     reasons = {}
     original = [m for m in field.metrics if m.result_origin == "own_experiment"]
-    values = {"dataset": field.dataset, "metrics": original, "method": field.method}
+    values = {"dataset": field.dataset, "metrics": field.metrics, "method": field.method}
     for name, value in values.items():
         if value:
             continue
@@ -41,8 +41,6 @@ def missing_reasons(field, paper=None):
             code, message = "abstract_only", "当前仅有摘要，信息不足以建立完整实验记录"
         elif field.paper_type in BACKGROUND and name in {"dataset", "metrics"}:
             code, message = "paper_type_background", "按综述/理论材料整理；尚未建立作者原创实验记录，不等于作者未报告"
-        elif name == "metrics" and field.metrics:
-            code, message = "origin_unconfirmed", "有数值线索，但属于引用成果或归属尚未确认，不作为作者原创实验指标"
         elif field.supplement_status == "failed":
             code, message = "targeted_failed", "定向补抽未成功，原抽取结果已保留，可回原文核对"
         elif field.supplement_status == "no_passages":
@@ -52,5 +50,13 @@ def missing_reasons(field, paper=None):
         else:
             code, message = "not_extracted", "本轮尚未抽取完整，不能据此认定论文未报告"
         reasons[name] = MissingReason(code=code, message=message)
+    if field.metrics and not original and field.paper_type not in BACKGROUND:
+        reasons["metrics"] = MissingReason(code="origin_unconfirmed", message="数值已抽取；引用数值或归属待确认单独统计，不计为字段缺失，也不进入作者实验的直接比较")
     field.missing_reasons = reasons
-    field.complete = bool(field.method and field.dataset and original)
+    from tools.attribution import confirmed_own, numbers
+    field.complete = bool(field.method.strip() and field.dataset.strip()
+                          and any(m.name.strip() and numbers(m.value) for m in field.metrics))
+    field.experiment_ready = (field.complete and
+        all(field.field_evidence.get(k) and field.field_evidence[k].status == "located" for k in ("method", "dataset"))
+        and any(confirmed_own(m) for m in field.metrics))
+    field.completeness_version = 3

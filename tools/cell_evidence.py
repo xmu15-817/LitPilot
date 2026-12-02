@@ -1,9 +1,8 @@
 """Locate cell-specific quotations; never promote quote location into semantic truth."""
-import re
-
 from schema import CellEvidence, Evidence, EvidenceLevel, ExtractedField, Paper
-from tools.verify_citation import normalize, verify_citation
+from tools.verify_citation import verify_citation
 from tools.paper_profile import missing_reasons
+from tools.attribution import contains, numbers, decide
 
 CONDITIONS = ("dataset", "split", "protocol", "metric_definition", "setting", "unit")
 CONDITION_LABELS = {"dataset": "数据集", "split": "数据划分", "protocol": "评测协议",
@@ -11,12 +10,7 @@ CONDITION_LABELS = {"dataset": "数据集", "split": "数据划分", "protocol":
 
 
 def _contains(text, value):
-    value = normalize(value)
-    if not value:
-        return False
-    prefix = r"(?<![\w.])" if value[0].isalnum() or value[0] in "+-" else ""
-    suffix = r"(?!\w|\.\d)" if value[-1].isalnum() else ""
-    return re.search(prefix + re.escape(value) + suffix, normalize(text)) is not None
+    return contains(text, value)
 
 
 def locate(evidence: CellEvidence, paper: Paper, pages, *, required=()) -> CellEvidence:
@@ -49,18 +43,19 @@ def verify_cells(field: ExtractedField, paper: Paper, pages) -> None:
         raw = field.field_evidence.get(name, CellEvidence())
         field.field_evidence[name] = locate(raw, paper, pages)
     for metric in field.metrics:
-        numbers = re.findall(r"(?<![\w.])[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?(?![\w.])", metric.value)
-        required = [metric.name, *numbers] if numbers else [metric.name, metric.value]
+        ns = numbers(metric.value)
+        required = [metric.name, *ns] if ns else [metric.name, metric.value]
         metric.evidence = locate(metric.evidence, paper, pages, required=required)
         metric.origin_evidence = locate(metric.origin_evidence, paper, pages)
-        if metric.result_origin == "own_experiment":
-            attribution = metric.origin_evidence.quote
-            own = re.search(r"\b(we|our|this study|this work)\b|本研究|我们", attribution, re.I)
-            action = re.search(r"evaluat|experiment|achiev|test|measur|collect|train|result|propos|observ|report|\buse\b|实验|评测", attribution, re.I)
-            cited = re.search(r"\bet al\b|reported by|according to|previous (study|work)|\[\d+\]", attribution, re.I)
-            linked = any(_contains(attribution, anchor) for anchor in (metric.name, metric.value, metric.dataset) if anchor)
-            if not numbers or field.paper_type in {"survey", "theory"} or metric.origin_evidence.status != "located" or not own or not action or cited or not linked:
-                metric.result_origin = "unknown"
+        for item in metric.origin_chain:
+            item.evidence = locate(item.evidence, paper, pages)
+            if item.role == "result" and metric.evidence.status != "located":
+                candidate = locate(item.evidence, paper, pages, required=required)
+                if candidate.status == "located":
+                    metric.evidence = candidate
+        metric.numeric_quote_located = (metric.evidence.level == EvidenceLevel.A and bool(ns)
+                                        and all(_contains(metric.evidence.quote, n) for n in ns))
+        decide(metric, field.paper_type)
         for name in CONDITIONS:
             evidence = metric.context_evidence.get(name, CellEvidence())
             metric.context_evidence[name] = locate(evidence, paper, pages,
@@ -73,5 +68,8 @@ def verify_cells(field: ExtractedField, paper: Paper, pages) -> None:
 
 def metric_summary(metric) -> str:
     label = "数值引句已定位，语境待复核" if metric.evidence.status == "located" else "尚未核验"
-    origin = {"own_experiment": "作者原创实验（归属仍需复核）", "cited_work": "引用的他人成果", "unknown": "结果归属尚未确认"}[metric.result_origin]
+    from tools.attribution import confirmed_own
+    origin = ("作者实验（机器已定位归属依据，仍需人工复核）" if confirmed_own(metric)
+              else "引用的他人成果" if metric.result_origin == "cited_work" and metric.origin_status == "confirmed"
+              else "结果归属尚未确认")
     return f"{metric.name}={metric.value}（{origin}；{label}）"

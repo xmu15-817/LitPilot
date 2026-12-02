@@ -176,9 +176,17 @@ class TargetedExtraction(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(call.await_count, 1)
 
     async def test_complete_first_pass_avoids_supplement(self):
-        call = AsyncMock(return_value=original())
+        data = original()
+        # "Complete" now includes the location/condition gaps targeted by the
+        # supplement; raw field presence alone no longer suppresses that step.
+        data["field_evidence"]["method"] = {"quote": RESULT}
+        values = {"dataset": "VisualBench", "split": "test", "protocol": "held-out", "metric_definition": "accuracy", "setting": "zero-shot", "unit": "percent"}
+        conditions = "We evaluate on the VisualBench test split using held-out accuracy in the zero-shot setting, in percent."
+        data["metrics"][0].update(values)
+        data["metrics"][0]["context_evidence"] = {name: {"quote": conditions} for name in values}
+        call = AsyncMock(return_value=data)
         with patch.object(extract.llm, "chat_json", call):
-            field, _, _ = await extract.extract_claims(doc(), [{"name": "Results", "page": 1, "text": RESULT}], pages=[RESULT])
+            field, _, _ = await extract.extract_claims(doc(), [{"name": "Results", "page": 1, "text": RESULT + conditions}], pages=[RESULT, conditions])
         self.assertEqual(call.await_count, 1)
         self.assertEqual(field.supplement_status, "not_needed")
 
@@ -219,7 +227,7 @@ class OriginAndMissing(unittest.TestCase):
         raw["metrics"][0]["origin_evidence"]["quote"] = quote
         field, _ = extract._to_models(doc(), raw, "full_text")
         verify_cells(field, doc(), [RESULT, quote])
-        self.assertEqual(field.metrics[0].result_origin, "unknown")
+        self.assertEqual(field.metrics[0].result_origin, "cited_work")
 
     def test_first_person_statement_must_link_to_the_metric_or_dataset(self):
         raw = original()

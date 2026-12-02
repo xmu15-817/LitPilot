@@ -2072,7 +2072,7 @@ function claimHtml(c) {
 const METRIC_TIPS = {
   ccr: { title: "引用可核对率", text: "表里的结论，有多少条能翻回原文、找到那句原话。A 级是逐字对上，B 级是同一段里几乎一样；只有这两级才算\"引句可定位\"；这不是结论正确率，也不代表表格中的每个数字均已核验。括号里的 15/16 才是真相：分母是全部结论，不会因为抽不出来就少算。" },
   coverage: { title: "结论覆盖", text: "这一轮读了几篇论文，其中几篇真的读出了结论。5/5 就是每篇都有产出；3/5 说明有 2 篇什么都没抽到——它们不会被悄悄从分母里删掉。" },
-  field: { title: "实验字段完整率", text: "实验、数据集及类型待确认材料中，同时抽取到方法、作者实验数据集和作者实验指标的比例。综述/理论材料单独整理，不计入分母；抽取失败仍计入。仅表示字段存在，不代表含义或实验可比性已经核验。历史报告沿用原口径。" },
+  field: { title: "字段填充与证据状态", text: "字段填充率：同时有方法、数据集和数值记录的论文比例，归属待确认也算已抽取。字段定位率：上述字段各有已定位原文。实验就绪率还要求数值的作者实验归属依据通过机器检查。数值分别统计已抽取、已定位、作者实验归属确认、引用数值及待确认。综述/理论材料不计入实验分母；抽取失败保留在分母。归属检查不代表人工确认或可以直接比较。旧报告保留原口径，不回填为新版指标。" },
   levels: { title: "证据等级", text: "每条结论的证据分四档：A 原句逐字找到；B 同一段里几乎一样；C 只核到摘要、或原句定位不到；D 根本没给出处。A、B 才能进结论，C、D 留在表里并标\"已排除\"。这里是各档的条数。" },
   fail: { title: "失败 / 重试", text: "左边是工具失败的次数（下载超时、解析失败、模型没响应……），右边是系统自动重试的次数。每一次失败都写在执行步骤里，不会被藏起来。" },
 };
@@ -2128,7 +2128,10 @@ function metricsRows(m) {
   return `
     <div class="kv-row"><dt>引用可核对率<button class="tip-btn" data-tip="ccr">?</button></dt><dd>${Math.round((m.ccr || 0) * 100)}% (${m.claims_verified || 0}/${m.claims_total || 0})</dd></div>
     <div class="kv-row"><dt>结论覆盖<button class="tip-btn" data-tip="coverage">?</button></dt><dd>${m.papers_with_claims || 0}/${m.papers_total || 0} 篇</dd></div>
-    <div class="kv-row"><dt>实验字段完整率<button class="tip-btn" data-tip="field">?</button></dt><dd>${m.field_papers_total === 0 ? "不适用" : `${Math.round((m.field_completeness || 0) * 100)}%`}</dd></div>
+    <div class="kv-row"><dt>${m.field_definition_version >= 3 ? "字段填充率" : "实验字段完整率（旧口径）"}<button class="tip-btn" data-tip="field">?</button></dt><dd>${m.field_papers_total === 0 ? "不适用" : `${Math.round((m.field_completeness || 0) * 100)}%`}</dd></div>
+    ${m.field_definition_version >= 3 ? `<div class="kv-row"><dt>字段定位 / 实验就绪</dt><dd>${m.field_papers_total === 0 ? "不适用" : `${Math.round((m.field_location_rate || 0) * 100)}% / ${Math.round((m.experiment_ready_rate || 0) * 100)}%`}</dd></div>
+    <div class="kv-row"><dt>数值：已抽取 / 已定位</dt><dd>${m.metric_counts?.extracted || 0} / ${m.metric_counts?.located || 0}</dd></div>
+    <div class="kv-row"><dt>作者实验归属 / 引用 / 待确认</dt><dd>${m.metric_counts?.origin_confirmed || 0} / ${m.metric_counts?.cited || 0} / ${m.metric_counts?.pending || 0}</dd></div>` : ""}
     ${m.background_papers ? `<div class="kv-row"><dt>综述 / 理论材料</dt><dd>${m.background_papers} 篇（单独整理）</dd></div>` : ""}
     <div class="kv-row"><dt>证据等级<button class="tip-btn" data-tip="levels">?</button></dt><dd>${["A", "B", "C", "D"].map((k) => k + ((m.level_dist || {})[k] || 0)).join(" ")}</dd></div>
     <div class="kv-row"><dt>失败 / 重试<button class="tip-btn" data-tip="fail">?</button></dt><dd>${m.failures || 0} / ${m.extract_retries || 0}</dd></div>`;
@@ -2237,11 +2240,15 @@ function metricEvidenceHtml(metric, pdfUrl) {
     const value = metric[key] || "未抽取到";
     return `<div class="metric-condition"><strong>${label}</strong>${cellEvidenceHtml(value, (metric.context_evidence || {})[key], pdfUrl)}</div>`;
   }).join("");
-  const origin = { own_experiment: "作者实验·归属待复核", cited_work: "引用他人成果", unknown: "归属待确认" }[metric.result_origin] || "归属待确认";
+  const origin = metric.origin_version >= 3 && metric.origin_status === "confirmed"
+    ? ({ own_experiment: "作者实验·归属依据已确认（机器）", cited_work: "引用他人成果" }[metric.result_origin] || "归属待确认") : "归属待确认";
+  const roles = { method: "方法来源", setup: "实验设置", result: "结果对象", caption: "表注", source: "数值来源" };
+  const chain = (metric.origin_chain || []).map((item) => `<div>${esc(roles[item.role] || "归属片段")}${cellEvidenceHtml("查看原文", item.evidence, pdfUrl)}</div>`).join("");
   return `<div class="metric-origin">${esc(origin)}</div>` + cellEvidenceHtml(`${metric.name}=${metric.value || "未抽取到"}`, metric.evidence, pdfUrl,
     `<p class="hint">必须核对该数值对应的模型、数据集和表格行列，逐字定位不代表解释正确。</p>
     ${metric.cited_source ? `<p>引用来源（待复核）：${esc(metric.cited_source)}</p>` : ""}
-    <div>结果归属依据${cellEvidenceHtml(origin, metric.origin_evidence, pdfUrl)}</div>${context}`);
+    <p>${esc(metric.origin_note || "旧记录未通过新版归属核验。")}</p>
+    <div>结果归属依据${cellEvidenceHtml(origin, metric.origin_evidence, pdfUrl)}${chain}</div>${context}`);
 }
 
 function isBackground(row) { return ["survey", "theory"].includes(row.paper_type); }
@@ -2261,11 +2268,15 @@ function missingFieldHtml(row, name) {
 
 function metricsHtml(row, pdfUrl) {
   const all = row.metrics || [];
-  const own = all.filter((m) => m.result_origin === "own_experiment");
-  const other = all.filter((m) => m.result_origin !== "own_experiment");
-  return (own.length ? own.map((m) => metricEvidenceHtml(m, pdfUrl)).join("") : missingFieldHtml(row, "metrics")) +
+  if (!all.length) return missingFieldHtml(row, "metrics");
+  const own = all.filter((m) => m.result_origin === "own_experiment" && m.origin_version >= 3 && m.origin_status === "confirmed");
+  const other = all.filter((m) => !own.includes(m));
+  const cited = other.filter((m) => m.result_origin === "cited_work" && m.origin_version >= 3 && m.origin_status === "confirmed").length;
+  const reason = row.missing_reasons?.metrics?.message;
+  return `<p class="hint">已抽取 ${all.length} 条数值，数值引句已定位 ${all.filter((m) => m.numeric_quote_located === true).length} 条；作者实验归属确认 ${own.length} 条，引用 ${cited} 条，待确认 ${other.length - cited} 条。</p>` +
+    own.map((m) => metricEvidenceHtml(m, pdfUrl)).join("") +
     (other.length ? `<details class="cell-proof metric-clues"><summary>引用或归属待确认的数值线索（${other.length}）</summary>
-    <p class="hint">不参加作者原创实验的直接比较。</p>${other.map((m) => metricEvidenceHtml(m, pdfUrl)).join("")}</details>` : "");
+    <p class="hint">不参加作者原创实验的直接比较。${esc(reason || "已有数值，待确认不计为字段缺失。")}${row.supplement_status === "completed" ? "已完成一次定向补抽。" : ""}</p>${other.map((m) => metricEvidenceHtml(m, pdfUrl)).join("")}</details>` : "");
 }
 
 function renderScreening(screening, rows) {

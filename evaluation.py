@@ -9,7 +9,7 @@ from importlib.metadata import PackageNotFoundError, version
 
 import config
 
-VERSION = 2
+VERSION = 3
 
 
 def score(task, result, error=""):
@@ -22,9 +22,11 @@ def score(task, result, error=""):
                       for p in result.papers) if result else 0
     experimental = papers - backgrounds
     no_experiments = None if papers and backgrounds == papers else 0.0
-    own = [m for f in fields if f.paper_type not in {"survey", "theory"} for m in f.metrics
-           if m.result_origin == "own_experiment" and m.value.strip()]
-    grounded = [m for m in own if m.evidence.status == "located" and m.origin_evidence.status == "located"]
+    from tools.attribution import confirmed_own
+    from tools.quality_stats import quality_stats
+    quality = quality_stats(result.papers if result else [], fields)
+    own = [m for f in fields if f.paper_type not in {"survey", "theory"} for m in f.metrics if confirmed_own(m)]
+    grounded = own
     usable = bool(papers and located and not error)
     m = result.metrics if result else None
     return {
@@ -35,11 +37,14 @@ def score(task, result, error=""):
         "papers_with_claims": sum(any(c.paper_id == p.paper_id for c in claims) for p in result.papers) if result else 0,
         "papers_with_located_claims": len({c.paper_id for c in claims if c.level.value in {"A", "B"} and c.evidence.matching_version >= 2}),
         "dataset_rate": sum(bool(f.dataset) for f in fields if f.paper_type not in {"survey", "theory"}) / experimental if experimental else no_experiments,
-        "metric_rate": sum(any(x.result_origin == "own_experiment" and x.value.strip() for x in f.metrics)
+        "metric_rate": sum(any(confirmed_own(x) for x in f.metrics)
                            for f in fields if f.paper_type not in {"survey", "theory"}) / experimental if experimental else no_experiments,
         "own_metric_count": len(own), "grounded_own_metric_count": len(grounded),
-        "indirect_metric_count": sum(x.result_origin != "own_experiment" for f in fields for x in f.metrics),
-        "field_completeness": sum(f.complete for f in fields if f.paper_type not in {"survey", "theory"}) / experimental if experimental else no_experiments,
+        "indirect_metric_count": sum(not confirmed_own(x) for f in fields for x in f.metrics),
+        "field_completeness": quality["field_completeness"] if experimental else no_experiments,
+        "field_location_rate": quality["field_location_rate"] if experimental else no_experiments,
+        "experiment_ready_rate": quality["experiment_ready_rate"] if experimental else no_experiments,
+        "metric_counts": quality["metric_counts"],
         "experimental_papers": experimental, "background_papers": backgrounds,
         "weak_claims": len(claims) - located,
         "retries": m.extract_retries if m else 0, "failures": m.failures if m else 0,
@@ -68,6 +73,9 @@ def aggregate(rows):
             "usable_result_rate": sum(r["usable_result"] for r in rows) / len(rows) if rows else 0,
             "microCcr": sum(r["claims_verified"] for r in rows) / claims if claims else 0,
             "avgFieldCompleteness": mean("field_completeness"), "avgMetricRate": mean("metric_rate"),
+            "avgFieldLocationRate": mean("field_location_rate"), "avgExperimentReadyRate": mean("experiment_ready_rate"),
+            "metric_counts": {k: sum(r.get("metric_counts", {}).get(k, 0) for r in rows)
+                              for k in ("extracted", "located", "origin_confirmed", "cited", "pending")},
             "avgSeconds": mean("seconds"), "p50Seconds": percentile(.5), "p95Seconds": percentile(.95),
             "totalCostUsd": sum(r["cost_usd"] for r in rows),
             "human_correctness": None, "human_status": "pending_independent_review",

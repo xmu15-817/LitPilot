@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "scope": "Curated regression/calibration excerpts, not an independently annotated held-out benchmark. Unless explicitly sourced, excerpts are synthetic. Expected labels were fixed before running the comparison.",
+  "cases": [
+    {"id":"direct-own", "expected":"own_experiment", "quote":"We report 80.1 EM on Natural Questions.", "origin":"We report 80.1 EM on Natural Questions."},
+    {"id":"linked-setup", "expected":"own_experiment", "model":"CalibRAG", "quote":"CalibRAG achieves 80.1 EM on Natural Questions.", "chain":[{"role":"setup", "quote":"We evaluate CalibRAG on Natural Questions."}]},
+    {"id":"linked-method-third-person", "expected":"own_experiment", "model":"CalibRAG", "quote":"CalibRAG achieves 80.1 EM on Natural Questions.", "chain":[{"role":"method", "quote":"This paper introduces CalibRAG for calibrated retrieval."}]},
+    {"id":"rerun-cited-method", "expected":"own_experiment", "model":"DPR", "quote":"DPR achieves 80.1 EM on Natural Questions.", "chain":[{"role":"setup", "quote":"We reimplement DPR [12] and evaluate it on Natural Questions."}]},
+    {"id":"rerun-own-quote-with-reference", "expected":"own_experiment", "quote":"We evaluate DPR [12] and report 80.1 EM on Natural Questions.", "origin":"We evaluate DPR [12] and report 80.1 EM on Natural Questions."},
+    {"id":"method-credit-not-numeric-source", "expected":"own_experiment", "model":"CalibRAG", "quote":"CalibRAG achieves 80.1 EM on Natural Questions.", "chain":[{"role":"method", "quote":"We introduce CalibRAG, inspired by Smith et al. [12]."}]},
+    {"id":"borrowed-results", "expected":"cited_work", "quote":"The results of 80.1 EM are taken from Smith [12].", "origin":"The results of 80.1 EM are taken from Smith [12]."},
+    {"id":"we-report-others", "expected":"cited_work", "quote":"We report that Smith et al. [12] achieved 80.1 EM.", "origin":"We report that Smith et al. [12] achieved 80.1 EM."},
+    {"id":"borrowed-table-source", "expected":"cited_work", "model":"DPR", "quote":"DPR achieves 80.1 EM on Natural Questions.", "chain":[{"role":"source", "quote":"DPR results are copied from Smith [12]."}]},
+    {"id":"conflicting-rerun-and-source", "expected":"unknown", "model":"DPR", "quote":"DPR achieves 80.1 EM on Natural Questions.", "chain":[{"role":"setup", "quote":"We reimplement DPR [12] and evaluate it on Natural Questions."}, {"role":"source", "quote":"DPR results are copied from Smith [12]."}]},
+    {"id":"dataset-cooccurrence-is-not-origin", "expected":"unknown", "model":"CalibRAG", "quote":"CalibRAG achieves 80.1 EM on Natural Questions.", "origin":"We evaluate an unrelated model on Natural Questions."},
+    {"id":"unrelated-method-same-score", "expected":"unknown", "model":"CalibRAG", "quote":"CalibRAG achieves 80.1 EM on Natural Questions.", "origin":"We report 80.1 EM for OtherNet on Natural Questions."},
+    {"id":"negated-experiment", "expected":"unknown", "model":"CalibRAG", "quote":"CalibRAG achieves 80.1 EM on Natural Questions.", "chain":[{"role":"setup", "quote":"We did not evaluate CalibRAG on Natural Questions."}]},
+    {"id":"raw-table-is-not-row-geometry", "expected":"unknown", "model":"CalibRAG", "quote":"Table 1 EM CalibRAG 80.1 OtherNet 80.1", "table":"Table 1", "chain":[{"role":"setup", "quote":"We evaluate CalibRAG on Natural Questions."}]},
+    {"id":"generic-model-label-not-a-link", "expected":"unknown", "model":"model", "quote":"The model achieves 80.1 EM.", "chain":[{"role":"setup", "quote":"We evaluate the model on Natural Questions."}]},
+    {"id":"fabricated-number", "expected":"unknown", "quote":"We report 80.2 EM on Natural Questions.", "origin":"We report 80.2 EM on Natural Questions.", "pages":["We report 80.1 EM on Natural Questions."]},
+    {"id":"changed-polarity", "expected":"unknown", "quote":"We report 80.1 EM on Natural Questions.", "origin":"We report 80.1 EM on Natural Questions.", "pages":["We do not report 80.1 EM on Natural Questions."]},
+    {"id":"actual-negated-report", "expected":"unknown", "quote":"We do not report 80.1 EM on Natural Questions.", "origin":"We do not report 80.1 EM on Natural Questions."},
+    {"id":"survey-discusses-numbers", "expected":"unknown", "paper_type":"survey", "quote":"We report 80.1 EM on Natural Questions.", "origin":"We report 80.1 EM on Natural Questions."},
+    {"id":"unlocated-setup", "expected":"unknown", "model":"CalibRAG", "quote":"CalibRAG achieves 80.1 EM on Natural Questions.", "chain":[{"role":"setup", "quote":"We evaluate CalibRAG on Natural Questions."}], "pages":["CalibRAG achieves 80.1 EM on Natural Questions."]},
+    {"id":"public-rag-flattened-row", "expected":"unknown", "source":"https://arxiv.org/abs/2005.11401", "model":"RAG-Seq.", "value":"44.5", "dataset":"Natural Questions", "quote":"RAG-Seq. 44.5 56.8/68.0 45.2 52.2", "origin":"RAG-Seq. 44.5 56.8/68.0 45.2 52.2", "table":"Table 1", "reason":"The row does not include the metric header; a table hint cannot establish column identity."}
+  ]
+}

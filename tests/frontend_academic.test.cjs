@@ -60,7 +60,7 @@ test('quotation, title and model text are HTML escaped', () => {
 test('cited and unattributed values are clues and missing fields have explicit reasons', () => {
   const html = context.metricsHtml({ supplement_status: 'completed',
     missing_reasons: { metrics: { message: '只有引用成果，不等于作者未报告' } },
-    metrics: [{ name: 'accuracy', value: '95', result_origin: 'cited_work', cited_source: '<Smith>', origin_evidence: { quote: 'Smith reports 95 accuracy.' } }] }, '');
+    metrics: [{ name: 'accuracy', value: '95', result_origin: 'cited_work', origin_version: 3, origin_status: 'confirmed', cited_source: '<Smith>', origin_evidence: { quote: 'Smith reports 95 accuracy.' } }] }, '');
   assert.match(html, /引用他人成果/);
   assert.match(html, /数值线索/);
   assert.match(html, /不参加作者原创实验的直接比较/);
@@ -75,6 +75,36 @@ test('background material is separated from empirical and unknown papers', () =>
   assert.equal(context.isBackground({ paper_type: 'empirical' }), false);
   assert.equal(context.isBackground({}), false);
   assert.match(context.paperTypeHtml({ paper_type: 'unknown' }), /类型待确认/);
+});
+
+test('pending values remain visible and are not labelled as missing', () => {
+  const html = context.metricsHtml({ metrics: [{ name: 'EM', value: '80.1', numeric_quote_located: true, result_origin: 'unknown' }] }, '');
+  assert.match(html, /已抽取 1 条数值/);
+  assert.match(html, /数值引句已定位 1 条/);
+  assert.match(html, /待确认 1 条/);
+  assert.doesNotMatch(html, /未建立原创实验指标/);
+});
+
+test('an old own label is pending and linked provenance is escaped', () => {
+  const html = context.metricsHtml({ metrics: [{ name: 'EM', value: '80.1', result_origin: 'own_experiment',
+    origin_chain: [{ role: 'setup', evidence: { quote: '<script>bad</script>' } }] }] }, '');
+  assert.match(html, /归属确认 0 条/);
+  assert.match(html, /实验设置/);
+  assert.match(html, /&lt;script&gt;/);
+  assert.doesNotMatch(html, /<script>/);
+});
+
+test('run counters distinguish new rates, historical definitions and not applicable', () => {
+  const code = source.slice(source.indexOf('function metricsRows('), source.indexOf('function papersHtml('));
+  vm.runInContext(code, context);
+  const html = context.metricsRows({ field_definition_version: 3, field_completeness: 1,
+    field_location_rate: 1, experiment_ready_rate: 0, field_papers_total: 1,
+    metric_counts: { extracted: 19, located: 19, origin_confirmed: 0, cited: 0, pending: 19 } });
+  assert.match(html, /字段填充率/);
+  assert.match(html, /100% \/ 0%/);
+  assert.match(html, /0 \/ 0 \/ 19/);
+  assert.match(context.metricsRows({ field_completeness: .2 }), /旧口径/);
+  assert.match(context.metricsRows({ field_definition_version: 3, field_papers_total: 0 }), /不适用/);
 });
 
 test('screening shows underfilled coverage and escapes exclusion reasons', () => {

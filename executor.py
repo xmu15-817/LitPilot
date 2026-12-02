@@ -236,6 +236,7 @@ async def _extract(st: State, tr: Trace, paper: Paper, index: int, *, from_abstr
         _merge_supplement(field, previous)
         field.supplement_status = previous.supplement_status
         field.targeted_passages = previous.targeted_passages
+        field.supplement_gaps = previous.supplement_gaps
         missing_reasons(field)
     st.fields[paper.paper_id] = field
     st.claims[paper.paper_id] = claims
@@ -249,6 +250,9 @@ async def _extract(st: State, tr: Trace, paper: Paper, index: int, *, from_abstr
             "dataset": field.dataset,
             "metrics": [f"{m.name}={m.value}" for m in field.metrics],
             "complete": field.complete,
+            "experiment_ready": field.experiment_ready,
+            "completeness_version": field.completeness_version,
+            "supplement_gaps": field.supplement_gaps,
             "paper_type": field.paper_type,
             "supplement_status": field.supplement_status,
             "targeted_passages": field.targeted_passages,
@@ -449,7 +453,8 @@ def _metrics(st: State, duration: float, tr: Trace | None = None,
     all_claims = st.all_claims()
     rate, ok, total = ccr(all_claims)
     extracted = [f for f in st.fields.values()]
-    complete = sum(1 for f in extracted if f.complete and f.paper_type not in {"survey", "theory"})
+    from tools.quality_stats import quality_stats
+    quality = quality_stats(st.papers, extracted)
     papers = len(st.papers)
     background = sum(1 for p in st.papers
                      if (st.fields[p.paper_id].paper_type if p.paper_id in st.fields else p.paper_type) in {"survey", "theory"})
@@ -463,9 +468,7 @@ def _metrics(st: State, duration: float, tr: Trace | None = None,
         papers_with_claims=sum(1 for p in st.papers if st.claims.get(p.paper_id)),
         # Background material has its own fields. Failed experimental/unknown
         # candidates still count in the denominator; they are not silently dropped.
-        field_completeness=round(complete / experimental, 3) if experimental else 0.0,
-        field_papers_total=experimental,
-        background_papers=background,
+        **quality,
         level_dist=_level_counts(all_claims),
         extract_retries=st.retries,
         failures=st.failures,

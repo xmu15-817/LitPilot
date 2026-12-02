@@ -1,0 +1,215 @@
+{
+  "version": 3,
+  "reference_sha256": "780c21640446d0ec0924685b6c58f3dd0bf59fb30d942d6ee895ca26d547b190",
+  "scope": "Curated regression/calibration excerpts, not an independently annotated held-out benchmark. Unless explicitly sourced, excerpts are synthetic. Expected labels were fixed before running the comparison.",
+  "human_correctness": null,
+  "before": {
+    "own_true_positive": 1,
+    "own_false_positive": 3,
+    "own_false_negative": 5,
+    "own_precision": 0.25,
+    "own_recall": 0.16666666666666666,
+    "pending": 17,
+    "label_agreement": 0.47619047619047616
+  },
+  "after": {
+    "own_true_positive": 6,
+    "own_false_positive": 0,
+    "own_false_negative": 0,
+    "own_precision": 1.0,
+    "own_recall": 1.0,
+    "pending": 12,
+    "label_agreement": 1.0
+  },
+  "cases": [
+    {
+      "id": "direct-own",
+      "expected": "own_experiment",
+      "before": "own_experiment",
+      "after": "own_experiment",
+      "status": "confirmed",
+      "numeric_status": "located",
+      "note": "已定位作者实验陈述及同一结果对象的数值依据；解释与可比性仍需复核"
+    },
+    {
+      "id": "linked-setup",
+      "expected": "own_experiment",
+      "before": "unknown",
+      "after": "own_experiment",
+      "status": "confirmed",
+      "numeric_status": "located",
+      "note": "已定位作者实验陈述及同一结果对象的数值依据；解释与可比性仍需复核"
+    },
+    {
+      "id": "linked-method-third-person",
+      "expected": "own_experiment",
+      "before": "unknown",
+      "after": "own_experiment",
+      "status": "confirmed",
+      "numeric_status": "located",
+      "note": "已定位作者实验陈述及同一结果对象的数值依据；解释与可比性仍需复核"
+    },
+    {
+      "id": "rerun-cited-method",
+      "expected": "own_experiment",
+      "before": "unknown",
+      "after": "own_experiment",
+      "status": "confirmed",
+      "numeric_status": "located",
+      "note": "已定位作者实验陈述及同一结果对象的数值依据；解释与可比性仍需复核"
+    },
+    {
+      "id": "rerun-own-quote-with-reference",
+      "expected": "own_experiment",
+      "before": "unknown",
+      "after": "own_experiment",
+      "status": "confirmed",
+      "numeric_status": "located",
+      "note": "已定位作者实验陈述及同一结果对象的数值依据；解释与可比性仍需复核"
+    },
+    {
+      "id": "method-credit-not-numeric-source",
+      "expected": "own_experiment",
+      "before": "unknown",
+      "after": "own_experiment",
+      "status": "confirmed",
+      "numeric_status": "located",
+      "note": "已定位作者实验陈述及同一结果对象的数值依据；解释与可比性仍需复核"
+    },
+    {
+      "id": "borrowed-results",
+      "expected": "cited_work",
+      "before": "unknown",
+      "after": "cited_work",
+      "status": "confirmed",
+      "numeric_status": "located",
+      "note": "已定位明确引用数值的语句；不计为本文重跑的实验"
+    },
+    {
+      "id": "we-report-others",
+      "expected": "cited_work",
+      "before": "unknown",
+      "after": "cited_work",
+      "status": "confirmed",
+      "numeric_status": "located",
+      "note": "已定位明确引用数值的语句；不计为本文重跑的实验"
+    },
+    {
+      "id": "borrowed-table-source",
+      "expected": "cited_work",
+      "before": "unknown",
+      "after": "cited_work",
+      "status": "confirmed",
+      "numeric_status": "located",
+      "note": "已定位明确引用数值的语句；不计为本文重跑的实验"
+    },
+    {
+      "id": "conflicting-rerun-and-source",
+      "expected": "unknown",
+      "before": "unknown",
+      "after": "unknown",
+      "status": "conflict",
+      "numeric_status": "located",
+      "note": "同一对象同时有本文重跑和引用数值的证据，保留冲突，需核对具体实验行"
+    },
+    {
+      "id": "dataset-cooccurrence-is-not-origin",
+      "expected": "unknown",
+      "before": "own_experiment",
+      "after": "unknown",
+      "status": "pending",
+      "numeric_status": "located",
+      "note": "保留已抽取数值；尚缺与该结果对象相连的归属依据"
+    },
+    {
+      "id": "unrelated-method-same-score",
+      "expected": "unknown",
+      "before": "own_experiment",
+      "after": "unknown",
+      "status": "pending",
+      "numeric_status": "located",
+      "note": "保留已抽取数值；尚缺与该结果对象相连的归属依据"
+    },
+    {
+      "id": "negated-experiment",
+      "expected": "unknown",
+      "before": "unknown",
+      "after": "unknown",
+      "status": "pending",
+      "numeric_status": "located",
+      "note": "保留已抽取数值；尚缺与该结果对象相连的归属依据"
+    },
+    {
+      "id": "raw-table-is-not-row-geometry",
+      "expected": "unknown",
+      "before": "unknown",
+      "after": "unknown",
+      "status": "pending",
+      "numeric_status": "located",
+      "note": "已保留表号与数值；尚缺可信的模型行列对应或正文交叉说明，不凭表号确认归属"
+    },
+    {
+      "id": "generic-model-label-not-a-link",
+      "expected": "unknown",
+      "before": "unknown",
+      "after": "unknown",
+      "status": "pending",
+      "numeric_status": "located",
+      "note": "保留已抽取数值；尚缺与该结果对象相连的归属依据"
+    },
+    {
+      "id": "fabricated-number",
+      "expected": "unknown",
+      "before": "unknown",
+      "after": "unknown",
+      "status": "pending",
+      "numeric_status": "unverified",
+      "note": "数值引句尚未逐字对齐，先补充数值证据"
+    },
+    {
+      "id": "changed-polarity",
+      "expected": "unknown",
+      "before": "unknown",
+      "after": "unknown",
+      "status": "pending",
+      "numeric_status": "unverified",
+      "note": "数值引句尚未逐字对齐，先补充数值证据"
+    },
+    {
+      "id": "actual-negated-report",
+      "expected": "unknown",
+      "before": "own_experiment",
+      "after": "unknown",
+      "status": "pending",
+      "numeric_status": "located",
+      "note": "数值引句含实验或报告的否定表述，保留待确认，不作为肯定实验结果"
+    },
+    {
+      "id": "survey-discusses-numbers",
+      "expected": "unknown",
+      "before": "unknown",
+      "after": "unknown",
+      "status": "pending",
+      "numeric_status": "located",
+      "note": "保留已抽取数值；尚缺与该结果对象相连的归属依据"
+    },
+    {
+      "id": "unlocated-setup",
+      "expected": "unknown",
+      "before": "unknown",
+      "after": "unknown",
+      "status": "pending",
+      "numeric_status": "located",
+      "note": "保留已抽取数值；尚缺与该结果对象相连的归属依据"
+    },
+    {
+      "id": "public-rag-flattened-row",
+      "expected": "unknown",
+      "before": "unknown",
+      "after": "unknown",
+      "status": "pending",
+      "numeric_status": "mismatch",
+      "note": "数值引句尚未逐字对齐，先补充数值证据"
+    }
+  ]
+}

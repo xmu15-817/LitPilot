@@ -89,7 +89,7 @@ def _rules(topic, rows, claims):
     if background:
         consensus.append(f"本轮 {len(background)} 篇按综述/理论背景材料整理，不强制填入原创实验对比字段。")
     incomplete = [r for r in rows if r.paper_type not in {"survey", "theory"}
-                  and not (r.method and r.dataset and any(m.result_origin == "own_experiment" for m in r.metrics))]
+                  and not (r.method and r.dataset and any(m.value.strip() for m in r.metrics))]
     if incomplete:
         gaps.append(f"本轮有 {len(incomplete)} 篇未同时抽取到方法、数据集与指标；这是材料整理缺口，不等于作者未报告。")
     pending = sum(m.evidence.status != "located" for r in rows for m in r.metrics)

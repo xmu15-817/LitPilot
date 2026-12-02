@@ -99,7 +99,8 @@ def _run_summary(run_id: str) -> str:
             lines.append("  历史报告未完成范围校验，旧研究判断不作为已核验材料使用。")
     if data.metrics:
         m = data.metrics
-        lines.append(f"  指标：CCR {m.ccr:.0%}、字段完整率 {m.field_completeness:.0%}、"
+        definition = "字段填充率" if m.field_definition_version >= 3 else "实验字段完整率（旧口径）"
+        lines.append(f"  指标：CCR {m.ccr:.0%}、{definition} {m.field_completeness:.0%}、"
                      f"论文 {m.papers_total} 篇、结论 {m.claims_total} 条")
     return "\n".join(lines)
 

@@ -67,6 +67,11 @@ class CellEvidence(BaseModel):
     matched_text: str = ""
 
 
+class OriginEvidence(BaseModel):
+    role: Literal["method", "setup", "result", "caption", "source"]
+    evidence: CellEvidence = Field(default_factory=CellEvidence)
+
+
 class Metric(BaseModel):
     name: str
     value: str
@@ -81,6 +86,13 @@ class Metric(BaseModel):
     result_origin: Literal["own_experiment", "cited_work", "unknown"] = "unknown"
     cited_source: str = ""
     origin_evidence: CellEvidence = Field(default_factory=CellEvidence)
+    result_model: str = ""  # exact subject label, not a translated method description
+    proposed_origin: Literal["own_experiment", "cited_work", "unknown"] = "unknown"
+    origin_chain: list[OriginEvidence] = Field(default_factory=list)
+    origin_status: Literal["pending", "confirmed", "conflict"] = "pending"
+    origin_note: str = "归属尚未核验"
+    origin_version: int = 0
+    numeric_quote_located: bool = False
 
 
 class MissingReason(BaseModel):
@@ -100,7 +112,9 @@ class ExtractedField(BaseModel):
     baseline: str = ""
     limitation: str = ""
     source: str = "full_text"  # full_text | abstract
-    complete: bool = False  # method + dataset + author-origin metrics all present
+    complete: bool = False  # raw method + dataset + numeric observations present
+    experiment_ready: bool = False  # independently located fields and attributed results
+    completeness_version: int = 0
     field_evidence: dict[str, CellEvidence] = Field(default_factory=dict)
     paper_type: PaperType = "unknown"
     type_reason: str = "类型尚未确认"
@@ -111,6 +125,7 @@ class ExtractedField(BaseModel):
     missing_reasons: dict[str, MissingReason] = Field(default_factory=dict)
     supplement_status: Literal["not_needed", "completed", "no_passages", "failed", "abstract_only"] = "not_needed"
     targeted_passages: list[dict] = Field(default_factory=list)
+    supplement_gaps: list[dict] = Field(default_factory=list)
     extraction_chars: int = 0
 
 
@@ -205,6 +220,10 @@ class Metrics(BaseModel):
     # complete / papers_total (NOT complete / papers-that-produced-a-field):
     # a paper whose extraction failed is a missing row, not a neutral one.
     field_completeness: float = 0.0
+    field_definition_version: int = 0  # 3 separates presence, location and attribution
+    field_location_rate: float = 0.0
+    experiment_ready_rate: float = 0.0
+    metric_counts: dict[str, int] = Field(default_factory=dict)
     field_papers_total: int | None = None  # legacy reports did not distinguish background papers
     background_papers: int = 0
     level_dist: dict[str, int] = Field(default_factory=dict)
