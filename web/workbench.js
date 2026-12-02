@@ -5,12 +5,19 @@ const Workbench = (() => {
   function summarize(events, live, now = Date.now()) {
     const result = phases.map(label => ({label, first:null,last:null,papers:new Set(),warn:false,seen:false}));
     const seen = new Set(); let terminal = false;
+    // tool=timing 的事件自带"耗时：X 秒"，是这一阶段真实花掉的时间；
+    // 阶段之间会重叠（抽取和下载并行），不能用时间轴差来算。
+    const spent = new Map();
     for (const ev of events) {
       if (ev.seq && seen.has(ev.seq)) continue;
       if (ev.seq) seen.add(ev.seq);
       terminal ||= ev.node === 'done';
       const i = phaseOf(ev.node); if (i === null) continue;
       const p = result[i], at = Date.parse(ev.ts) || ev.receivedAt || now;
+      if (ev.tool === 'timing') {
+        const m = /([0-9]+(?:\.[0-9]+)?)\s*秒/.exec(ev.title || '');
+        if (m) spent.set(i, (spent.get(i) || 0) + parseFloat(m[1]));
+      }
       p.seen = true; p.first = p.first === null ? at : Math.min(p.first, at); p.last = Math.max(p.last || at, at);
       if (ev.detail?.paper_id) p.papers.add(ev.detail.paper_id);
       for (const paper of Array.isArray(ev.detail?.papers) ? ev.detail.papers : []) if (paper.paper_id) p.papers.add(paper.paper_id);
@@ -22,7 +29,9 @@ const Workbench = (() => {
       const next = result.slice(i+1).find(q => q.first !== null);
       const active = live && !terminal && i === reached;
       const end = active ? now : (next ? Math.max(p.last || 0,next.first) : p.last);
-      return {label:p.label,count:p.papers.size,seconds:p.first === null ? 0 : Math.max(0,(end-p.first)/1000),
+      const span = p.first === null ? 0 : Math.max(0,(end-p.first)/1000);
+      const measured = spent.get(i) || 0;
+      return {label:p.label,count:p.papers.size,seconds:measured || span,
         state:!p.seen ? 'pending' : active ? 'active' : p.warn ? 'warn' : 'done'};
     });
   }
@@ -110,16 +119,51 @@ if (typeof module !== 'undefined') module.exports = Workbench;
       el('drawerShade').hidden=!open; el('drawerToggle').setAttribute('aria-expanded',String(open));
       if(open)el('closeDrawer').focus(); else if(pane.contains(document.activeElement))(drawerReturn?.isConnected?drawerReturn:el('drawerToggle')).focus();
     }
-    function updateTheme(){el('themeToggle').textContent=document.documentElement.dataset.theme==='dark'?'浅色':'深色';el('themeToggle').setAttribute('aria-label',`切换到${el('themeToggle').textContent}主题`);}
-    el('themeToggle').onclick=()=>{document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'light':'dark';persist('litpilot.theme',document.documentElement.dataset.theme);updateTheme();}; updateTheme();
+    const SUN='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4"/></svg>';
+    const MOON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.5 6.5 0 0 0 9.8 9.8z"/></svg>';
+    function updateTheme(){
+      const dark=document.documentElement.dataset.theme==='dark';
+      const label=dark?'月之亮面':'月之暗面';
+      const themeItem=document.querySelector('#settingsMenu [data-act="theme"]');
+      if(themeItem){
+        themeItem.querySelector('svg')?.remove();
+        themeItem.insertAdjacentHTML('afterbegin', dark?SUN:MOON);   // 暗面→太阳，亮面→月亮
+      }
+      if(el('menuThemeLabel'))el('menuThemeLabel').textContent=label;
+      [el('themeToggle')].filter(Boolean).forEach(b=>{
+        b.textContent=label;
+        b.setAttribute('aria-label',`切换到${label}`);
+      });
+    }
+    const toggleTheme=()=>{document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'light':'dark';persist('litpilot.theme',document.documentElement.dataset.theme);updateTheme();};
+    el('themeToggle').onclick=toggleTheme; updateTheme();
     el('demoBadge').onclick=()=>el('settingsBtn').click();
-    el('runbarActions').append(el('endBtn'));
+    // 结束任务留在输入框里（结束任务与暂停并排），不再搬去状态栏
     el('runBtn').classList.add('btn','btn--primary'); el('endBtn').classList.add('btn','btn--danger','btn--sm');
     el('drawerToggle').onclick=()=>drawer(!el('rightPane').classList.contains('open'));
     el('closeDrawer').onclick=()=>drawer(false);el('drawerShade').onclick=()=>drawer(false);
     el('railNext').onclick=()=>nextReview();
     document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>el(b.dataset.close).close());
     el('shortcutHelp').onclick=()=>el('shortcutsDialog').showModal();
+    // 设置菜单：模型与 API / 月之暗面·月之亮面 / 快捷键
+    const settingsMenu=el('settingsMenu');
+    const closeMenu=()=>{settingsMenu.hidden=true;el('settingsBtn').setAttribute('aria-expanded','false');};
+    window.toggleSettingsMenu=()=>{settingsMenu.hidden=!settingsMenu.hidden;el('settingsBtn').setAttribute('aria-expanded',String(!settingsMenu.hidden));};
+    settingsMenu.addEventListener('click',event=>{
+      const item=event.target.closest('[data-act]'); if(!item)return;
+      const act=item.dataset.act;
+      // 主题是"点一下看看效果"的开关，切完菜单要留着，方便来回试；
+      // 其余两项会打开别的弹窗，必须先把菜单收掉。
+      if(act!=='theme')closeMenu();
+      if(act==='models')el('settingsBtn').dispatchEvent(new CustomEvent('open-models'));
+      if(act==='theme')toggleTheme();
+      if(act==='shortcuts')el('shortcutsDialog').showModal();
+    });
+    document.addEventListener('click',event=>{if(!event.target.closest('.settings-wrap'))closeMenu();});
+    document.addEventListener('keydown',event=>{
+      if(event.key==='Escape')closeMenu();
+      if((event.ctrlKey||event.metaKey)&&event.key===','){event.preventDefault();window.toggleSettingsMenu();}
+    });
     el('mobileSessions').onclick=()=>{const open=document.querySelector('.workspace').classList.toggle('sessions-open');el('mobileSessions').setAttribute('aria-expanded',String(open));};
     el('mobileTabs').querySelectorAll('[data-module]').forEach(b=>b.onclick=()=>{setModule(b.dataset.module); document.querySelector('.workspace').classList.remove('sessions-open');el('mobileSessions').setAttribute('aria-expanded','false');});
     el('mockToggle').addEventListener('change',updateBar);
@@ -141,14 +185,28 @@ if (typeof module !== 'undefined') module.exports = Workbench;
     function syncFollow(){el('logFollow').setAttribute('aria-pressed',String(followLogs));el('logFollow').textContent=followLogs?'跟随最新':'继续跟随';}
     el('logFollow').onclick=()=>{followLogs=!followLogs;syncFollow();if(followLogs)el('logViewport').scrollTop=el('logViewport').scrollHeight;};
     el('logViewport').addEventListener('scroll',()=>{const v=el('logViewport');if(followLogs&&v.scrollHeight-v.clientHeight-v.scrollTop>48){followLogs=false;syncFollow();}});
-    wrap('showView',()=>{if(followLogs)requestAnimationFrame(()=>{if(!el('stepsCard').hidden)el('logViewport').scrollTop=el('logViewport').scrollHeight;});});
+    wrap('showView',()=>{updateTotal(Workbench.summarize(events,state.runLive));if(followLogs)requestAnimationFrame(()=>{if(!el('stepsCard').hidden)el('logViewport').scrollTop=el('logViewport').scrollHeight;});});
     function updateProgress() {
       const phases=Workbench.summarize(events,state.runLive);
       if(!el('phaseProgress').children.length) phases.forEach((p,i)=>{const b=document.createElement('button');b.className='phase';b.type='button';b.onclick=()=>showLogs(i);b.innerHTML=`<strong>${i+1} · ${p.label}</strong><small></small><small></small>`;el('phaseProgress').append(b);});
       const labels={pending:'未开始',active:'进行中',done:'已完成',warn:'含待处理项'};
+      updateTotal(phases);
       phases.forEach((p,i)=>{const b=el('phaseProgress').children[i];b.dataset.state=p.state;b.setAttribute('aria-pressed',String(logPhase===i));b.setAttribute('aria-label',`${p.label}，${labels[p.state]}，${p.count}篇，点击${logPhase===i?'恢复全部日志':'查看此阶段日志'}`);b.querySelectorAll('small')[0].textContent=`${p.count} 篇 · ${labels[p.state]}`;b.querySelectorAll('small')[1].textContent=p.state==='pending'?'—':fmtSecs(p.seconds,true);});
       return phases;
     }
+    function updateTotal(phases) {
+      const box = el('stepTotal'); if (!box) return;
+      if (!events.length) { box.textContent = ''; box.dataset.state = ''; return; }
+      const last = events.at(-1);
+      const end = state.runLive ? Date.now() : (Date.parse(last?.ts) || Date.now());
+      const total = startedAt ? Math.max(0, Math.floor((end - startedAt) / 1000)) : 0;
+      const active = phases.find(p => p.state === 'active');
+      box.dataset.state = active ? 'active' : 'done';
+      box.textContent = active
+        ? `· ${active.label}中，已用 ${fmtSecs(total, true)}`
+        : `· 共用时 ${fmtSecs(total, true)}`;
+    }
+
     function updateBar() {
       if(typeof state==='undefined')return;
       const active=state.runLive, phases=updateProgress();
@@ -169,14 +227,19 @@ if (typeof module !== 'undefined') module.exports = Workbench;
       el('runbarTime').textContent=`${String(Math.floor(seconds/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}`;
       el('demoBadge').hidden=!el('mockToggle').checked;
       el('runBtn').hidden=!['review','find'].includes(state.module);
+      // 跑完之后「跟随最新」没有意义：同一位置换成「查看对比表与结论」
+      if(el('logFollow'))el('logFollow').hidden=!active;
+      if(el('toResults'))el('toResults').hidden=active||!result;
       const searching=active&&!state.paused&&phase?.label==='检索'&&el('gatePanel').hidden;
       el('runBtn').classList.toggle('is-loading',searching||finding);
       // Pausing remains available during retrieval; the second click pauses at the next checkpoint.
-      if(searching){el('runBtn').textContent='检索中… · 暂停';el('runBtn').title='暂停任务（在下一个检查点生效）';}
-      else if(active&&!el('gatePanel').hidden&&!state.paused)el('runBtn').textContent='暂停任务';
+      if(searching){el('runBtn').textContent='暂停任务';el('runBtn').classList.add('is-pausing');el('runBtn').title='暂停任务（在下一个检查点生效）';}
+      else if(active&&!el('gatePanel').hidden&&!state.paused){el('runBtn').textContent='暂停任务';el('runBtn').classList.add('is-pausing');}
       else if(finding)el('runBtn').textContent='检索中…';
       else if(state.module==='find')el('runBtn').textContent='查找';
-      else el('runBtn').title='运行 / 暂停 / 继续';
+      else {el('runBtn').classList.remove('is-pausing');el('runBtn').title='运行 / 暂停 / 继续';}
+      // 以最终文案为准：显示「暂停任务」时用描边款，和实心的「运行任务」区分
+      el('runBtn').classList.toggle('is-pausing', el('runBtn').textContent === '暂停任务');
       el('mobileTabs').querySelectorAll('[data-module]').forEach(b=>{if(b.dataset.module===state.module)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
       if(!active&&lastLive&&last?.node==='done'&&last.status!=='error') {
         const previous=document.title;document.title=failure?'检索失败 · LitPilot':'✓ 任务完成 · LitPilot';clearTimeout(completedTitleTimer);completedTitleTimer=setTimeout(()=>{document.title=previous;},3000);notify(failure?'本轮检索未取得可用材料，请查看运行日志':'本轮分析已完成',{error:!!failure});

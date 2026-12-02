@@ -690,11 +690,34 @@ def _squash(s: str) -> str:
     return re.sub(r"[\s,，]", "", s or "")
 
 
+def _num_hit(hay: str, needle: str) -> bool:
+    """数字是否作为**独立数值**出现（有边界），而不是嵌在更长的数里。
+
+    "52.1" 命中 "52.14" / "152.1" 是子串匹配的典型误报：前者多一位小数，后者
+    前面还有数字。所以要求前后都不能紧邻数字或小数点——这也顺带挡住了
+    "50" 命中 "150"、"1" 命中版本号 "v1.2" 这类情况。
+    """
+    start = 0
+    while True:
+        i = hay.find(needle, start)
+        if i < 0:
+            return False
+        before = hay[i - 1] if i > 0 else ""
+        after = hay[i + len(needle)] if i + len(needle) < len(hay) else ""
+        before_ok = not (before.isdigit() or (before == "." and i > 1 and hay[i - 2].isdigit()))
+        after_ok = not (after.isdigit() or (after == "." and i + len(needle) + 1 < len(hay)
+                                            and hay[i + len(needle) + 1].isdigit()))
+        if before_ok and after_ok:
+            return True
+        start = i + 1
+
+
 def _check_numbers(text: str, numbers: list[str]) -> tuple[list[str], list[str]]:
-    """数值是否出现在来源全文中。
+    """数值是否作为独立数值出现在来源全文中。
 
     这是"存在性 + 归因"的粗检：不判断口径（同比/累计/单位），所以只用来把
     "来源里根本没有这个数" 的条目挑出来；口径差异仍要人工看上下文。
+    认定"出现"要求数字有边界（见 ``_num_hit``），否则 52.1 会被 52.14 顶替。
     """
     hay = _squash(text)
     found, missing = [], []
@@ -703,10 +726,10 @@ def _check_numbers(text: str, numbers: list[str]) -> tuple[list[str], list[str]]
         forms = {t}
         if "." in t:
             head, tail = t.split(".", 1)
-            forms |= {f"{head}.{tail.ljust(len(tail) + 1, '0')}" for _ in [0]}
+            forms |= {f"{head}.{tail.ljust(len(tail) + 1, '0')}"}
         for f in list(forms):
             forms |= {f + "%", f + "percent", f + "％"}
-        if any(f in hay for f in forms):
+        if any(_num_hit(hay, f) for f in forms):
             found.append(raw)
         else:
             missing.append(raw)

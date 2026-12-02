@@ -238,6 +238,10 @@ dialog::backdrop { background:var(--scrim); }
 @keyframes shimmer { to { background-position:-200% 0; } }
 #mobileSessions,.mobile-tabs { display:none; }
 .landing { background:var(--bg); }
+/* 品牌块（LP 图标）在任何主题下都保持原样：深底白字，不参与换肤 */
+:root[data-theme="dark"] .brand .mark, :root[data-theme="light"] .brand .mark {
+  background: #1f2328; color: #fff;
+}
 :root[data-theme="dark"] .settings,:root[data-theme="dark"] .attach-dialog { background:var(--paper); color:var(--text); }
 @media(min-width:1600px) { .center { max-width:1680px; } }
 @media(max-width:1180px) { .workspace { grid-template-columns:220px minmax(0,1fr) 56px; gap:12px; padding:12px; } .workspace.no-right,.workspace.chat-mode { grid-template-columns:220px minmax(0,1fr); } .runbar { gap:8px; padding:12px; } }
@@ -259,3 +263,64 @@ dialog::backdrop { background:var(--scrim); }
   .table-tools { gap:8px; } th:first-child,td:first-child { min-width:164px; max-width:180px; }
 }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none !important; transition:none !important; scroll-behavior:auto !important; } }
+
+/* ---------- 本轮改版：紧凑输入、紧凑步骤卡、总用时、内嵌结束任务 ---------- */
+/* 输入框矮一点：36 → 30px 左右的观感 */
+.ask-input { padding: 2px 4px 2px 5px; border-radius: 9px; }
+.ask-input input { padding: 5px 8px; font-size: 14px; }
+.ask-input .ask-btn { height: 30px; min-width: 84px; }
+.ask-input #runBtn { min-width: 92px; }
+
+/* 结束任务：和暂停并排、同高，但用描边+警示色区分于主按钮 */
+.ask-input .end-inline {
+  background: #fff; color: #b3261e; border: 1px solid #e6b8b3;
+  padding: 0 12px; min-width: 84px;
+}
+.ask-input .end-inline:hover { background: #fdf2f1; border-color: #d9534f; }
+
+/* 暂停态：和"运行任务"区分开（描边而非实心） */
+#runBtn.is-pausing { background: #fff; color: var(--accent); border: 1px solid #c9d8f2; }
+
+/* 执行步骤标题行：总用时 + 跟随最新靠右 */
+.steps-head .chip { margin-left: auto; }
+.step-total { font-size: 12.5px; font-weight: 400; color: var(--muted); }
+.step-total[data-state="active"] { color: var(--accent); }
+.step-total[data-state="done"] { color: var(--muted); }
+
+/* 步骤卡压缩：高度降约 25%，间距也收紧 */
+.phase-progress { gap: 10px; margin: 6px 0 12px; }
+.phase { padding: 10px 12px; min-height: 0; }
+.phase strong { font-size: 14px; }
+.phase small { font-size: 11.5px; line-height: 1.45; }
+/* 设置弹窗顶部的两个快捷入口（主题 / 快捷键） */
+.settings-quick { display: flex; gap: 8px; margin-left: auto; }
+.settings-quick .btn { display: inline-flex; align-items: center; gap: 6px; }
+.settings-quick svg { width: 15px; height: 15px; }
+/* 执行步骤标题行的排版 */
+.steps-head { gap: 10px; }
+
+/* ---------- 左下角「设置」弹出菜单（参照对话类应用的账号菜单） ---------- */
+.settings-wrap { position: relative; }
+.settings-menu {
+  position: absolute; left: 0; bottom: calc(100% + 8px);
+  min-width: 232px; padding: 6px; z-index: 40;
+  background: #232a33; color: #e9edf2;
+  border: 1px solid rgba(255,255,255,.08); border-radius: 12px;
+  box-shadow: 0 18px 40px rgba(12,18,26,.35);
+}
+[data-theme="light"] .settings-menu {
+  background: #fff; color: var(--text, #1f2328);
+  border-color: var(--line, #e6e2da); box-shadow: 0 18px 40px rgba(20,30,45,.16);
+}
+.settings-menu[hidden] { display: none; }
+.settings-menu button {
+  width: 100%; display: flex; align-items: center; justify-content: flex-start; gap: 10px;
+  padding: 9px 10px; border: 0; border-radius: 8px; background: transparent;
+  color: inherit; font: inherit; font-size: 13.5px; text-align: left; cursor: pointer;
+}
+.settings-menu button:hover { background: rgba(255,255,255,.08); }
+[data-theme="light"] .settings-menu button:hover { background: #f4f1ea; }
+.settings-menu svg { width: 17px; height: 17px; flex: none; opacity: .85; }
+.settings-menu kbd {
+  margin-left: auto; font: inherit; font-size: 12px; opacity: .55; white-space: nowrap;
+}

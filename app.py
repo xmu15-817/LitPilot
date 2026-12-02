@@ -1412,14 +1412,14 @@ async def verify_report(job_id: str) -> Response:
 @app.get("/api/diagnostics")
 def diagnostics(run_id: str = "") -> FileResponse:
     """导出诊断包：env + 日志尾部 + 这一轮的 json/jsonl（不含 Key）。"""
-    bundle = diag.build_bundle(run_id or None)
+    bundle = diag.build_bundle(_safe_run_id(run_id) if run_id else None)
     return FileResponse(bundle, media_type="application/zip", filename=bundle.name)
 
 
 @app.post("/api/diagnostics/upload")
 def diagnostics_upload(run_id: str = "") -> dict:
     """先保存在本地，再按配置尝试上传；没配地址就如实返回本地路径。"""
-    bundle = diag.build_bundle(run_id or None)
+    bundle = diag.build_bundle(_safe_run_id(run_id) if run_id else None)
     result = diag.upload(bundle)
     result["bundle"] = str(bundle)
     return result

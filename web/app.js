@@ -12,7 +12,7 @@ const $ = (id) => document.getElementById(id);
 
 /* ---------- 常量 ---------- */
 const MODE_UI = {
-  review: { label: "输入你想综述的主题，看看别人都做到了什么程度。", button: "运行", placeholder: "例如：检索增强生成中的片段切分策略对比" },
+  review: { label: "输入你想综述的主题，看看别人都做到了什么程度。", button: "运行任务", placeholder: "例如：检索增强生成中的片段切分策略对比" },
   find: { label: "想找哪篇论文？", button: "查找", placeholder: "论文题名、关键词、arXiv 编号（2005.11401）或 DOI 都行" },
   verify: { label: "要核对哪篇论文？", button: "核对", placeholder: "arXiv 编号（如 2005.11401），或切到下方粘贴正文" },
 };
@@ -1052,7 +1052,8 @@ async function boot() {
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") hideMetricTip(); });
 
   // 模型设置
-  $("settingsBtn").onclick = () => openSettings("models");
+  $("settingsBtn").onclick = () => (window.toggleSettingsMenu ? window.toggleSettingsMenu() : openSettings("models"));
+  document.getElementById("settingsBtn").addEventListener("open-models", () => openSettings("models"));
   $("settingsClose").onclick = () => $("settingsDialog").close();
   $("tabModels").onclick = () => switchSettingsTab("models");
   $("tabApi").onclick = () => switchSettingsTab("api");
@@ -1713,7 +1714,8 @@ function listen(runId) {
         await loadResult(runId);
         if (state.runId === runId) { el.hidden = false; el.textContent = "已经完成"; el.title = "任务已经完成"; }
       } else if (status.status === "running") {
-        el.hidden = false; el.textContent = "仍在运行";
+        el.hidden = true;          // 运行中不额外挂提示条
+        el.textContent = "仍在运行";
         el.title = "任务仍在运行，已恢复状态检查，后续事件会继续补上";
         if (ended) { close(); listen(runId); }
       } else {
@@ -3164,9 +3166,5 @@ function esc(s) {
 
 boot();
 
-/* 诊断包：带上当前这一轮的 run_id（失败时也有，因为是同一轮） */
-document.querySelector("#diagLink")?.addEventListener("click", (e) => {
-  e.preventDefault();
-  const q = state.runId ? `?run_id=${encodeURIComponent(state.runId)}` : "";
-  window.location.href = `/api/diagnostics${q}`;
-});
+/* 诊断包入口已从界面移除；接口仍在（/api/diagnostics?run_id=…），报错时可直接取 */
+

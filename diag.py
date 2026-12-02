@@ -140,8 +140,15 @@ pip-freeze.txt     当时的依赖版本
 """
 
 
+def _safe_id(run_id: str) -> str:
+    """run_id 会拼进文件名，必须白名单化：否则 ../ 能写出目录。"""
+    cleaned = "".join(ch for ch in (run_id or "") if ch.isalnum() or ch in "-_")
+    return cleaned[:64]
+
+
 def build_bundle(run_id: str | None = None) -> Path:
     """打包并返回 zip 路径；同一轮重复导出会生成新文件（不覆盖现场）。"""
+    run_id = _safe_id(run_id) if run_id else None
     DIAG_DIR.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     # run_id 本身带时间戳，再拼一次会变成 diag-时间-时间-runid，太难看
