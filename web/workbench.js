@@ -347,21 +347,105 @@ if (typeof module !== 'undefined') module.exports = Workbench;
         if(Object.values(removed).some(v=>v.length))notify('会话已删除',{undo:()=>{for(const [k,v]of Object.entries(removed)){state.sessions[k].push(...v.filter(s=>!state.sessions[k].some(x=>x.id===s.id)));}saveSessions();renderModules();notify('会话已恢复');}});
       };
     }
+    /* ---------- 快捷键：可改（存在浏览器本地，不跟账号走） ---------- */
+    const KEY_STORE = 'litpilot.keys.v1';
+    const KEY_ACTIONS = [
+      {id:'run',     label:'运行当前主题',   def:'Mod+Enter'},
+      {id:'focus',   label:'聚焦输入框',     def:'Mod+K'},
+      {id:'next',    label:'下一条复核',     def:'J'},
+      {id:'prev',    label:'上一条复核',     def:'K'},
+      {id:'approve', label:'提交当前人工确认', def:'A'},
+      {id:'drawer',  label:'展开或收起详情', def:']'},
+      {id:'help',    label:'显示快捷键面板', def:'?'},
+    ];
+    const DEFAULT_KEYS = Object.fromEntries(KEY_ACTIONS.map(a => [a.id, a.def]));
+    function loadKeys() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(KEY_STORE) || '{}') || {};
+        const out = {...DEFAULT_KEYS};
+        for (const a of KEY_ACTIONS) if (typeof raw[a.id] === 'string' && raw[a.id].trim()) out[a.id] = raw[a.id];
+        return out;
+      } catch { return {...DEFAULT_KEYS}; }
+    }
+    function saveKeys(map) { try { localStorage.setItem(KEY_STORE, JSON.stringify(map)); } catch {} }
+    // 把一次 keydown 归一成 "Mod+Shift+K" 这样的串；字母统一大写，符号保持原样
+    function keyName(e) {
+      const parts = [];
+      if (e.ctrlKey || e.metaKey) parts.push('Mod');
+      if (e.altKey) parts.push('Alt');
+      let key = e.key === ' ' ? 'Space' : e.key;
+      const letter = /^[a-zA-Z]$/.test(key);
+      if (e.shiftKey && (letter || key.length > 1)) parts.push('Shift');
+      parts.push(letter ? key.toUpperCase() : key);
+      return parts.join('+');
+    }
+    function prettyKey(name) {
+      return String(name).split('+').map(p =>
+        p === 'Mod' ? 'Ctrl / ⌘' : p === 'Space' ? '空格' : p).join(' + ');
+    }
+    let capturing = null;
+    function renderShortcuts() {
+      const map = loadKeys(), list = el('shortcutList'); if (!list) return;
+      list.replaceChildren(...KEY_ACTIONS.map(a => {
+        const row = document.createElement('div'); row.className = 'sc-row';
+        const label = document.createElement('span'); label.className = 'sc-label'; label.textContent = a.label;
+        const key = document.createElement('kbd'); key.className = 'sc-key';
+        key.textContent = capturing === a.id ? '按下新键…' : prettyKey(map[a.id]);
+        const btn = document.createElement('button');
+        btn.type = 'button'; btn.className = 'btn btn--ghost btn--sm';
+        btn.textContent = capturing === a.id ? '取消' : '更改';
+        btn.onclick = () => { capturing = capturing === a.id ? null : a.id; renderShortcuts(); };
+        row.append(label, key, btn);
+        return row;
+      }));
+    }
+    function runAction(id) {
+      if (id === 'run') {
+        (state.module === 'verify' ? el('verifyBtn') : state.module === 'chat' ? el('chatSend') : el('runBtn'))?.click();
+        return;
+      }
+      if (id === 'focus') {
+        (state.module === 'chat' ? el('chatInput') : state.module === 'verify' ? el('verifyText') : el('topic'))?.focus();
+        return;
+      }
+      if (id === 'help') { el('shortcutsDialog').showModal(); return; }
+      if (id === 'drawer') { drawer(!el('rightPane').classList.contains('open')); return; }
+      if (state.module !== 'review') return;
+      if (id === 'next') nextReview();
+      else if (id === 'prev') nextReview(-1);
+      else if (id === 'approve') approveReview();
+    }
+    if (el('shortcutsReset')) el('shortcutsReset').onclick = () => {
+      saveKeys({...DEFAULT_KEYS}); capturing = null; renderShortcuts(); notify('快捷键已恢复默认');
+    };
+    if (el('shortcutsDialog')) el('shortcutsDialog').addEventListener('close', () => { capturing = null; renderShortcuts(); });
+    renderShortcuts();
+
     document.addEventListener('keydown',e=>{
       const typing=e.target.matches('input,textarea,select,[contenteditable="true"]');const modal=document.querySelector('dialog[open]');
+      if(capturing){
+        e.preventDefault();e.stopPropagation();
+        if(e.key==='Escape'){capturing=null;renderShortcuts();return;}
+        const name=keyName(e),map=loadKeys();
+        const clash=KEY_ACTIONS.find(a=>a.id!==capturing&&map[a.id]===name);
+        if(clash){notify(`这个组合已经给了「${clash.label}」，换一个`,{error:true});return;}
+        map[capturing]=name;saveKeys(map);capturing=null;renderShortcuts();notify('快捷键已更新');
+        return;
+      }
       if(e.key==='Tab'&&!modal&&el('rightPane').classList.contains('open')){
         const nodes=[...el('rightPane').querySelectorAll('button:not(:disabled),a[href],input:not(:disabled),textarea:not(:disabled),select:not(:disabled),[tabindex="0"]')].filter(n=>n.getClientRects().length);
         const first=nodes[0],last=nodes.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}
       }
-      if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();if(!modal)(state.module==='chat'?el('chatInput'):state.module==='verify'?el('verifyText'):el('topic'))?.focus();return;}
-      if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){if(modal)return;e.preventDefault();(state.module==='verify'?el('verifyBtn'):state.module==='chat'?el('chatSend'):el('runBtn'))?.click();return;}
-      if(modal||typing||e.ctrlKey||e.metaKey||e.altKey)return;
-      if(e.key===']'&&state.module==='review'){e.preventDefault();drawer(!el('rightPane').classList.contains('open'));}
-      else if(e.key==='Escape')drawer(false);
-      else if(e.key==='?'){e.preventDefault();el('shortcutsDialog').showModal();}
-      else if(state.module==='review'&&e.key==='j'){e.preventDefault();nextReview();}
-      else if(state.module==='review'&&e.key==='k'){e.preventDefault();nextReview(-1);}
-      else if(state.module==='review'&&e.key==='a'){e.preventDefault();approveReview();}
+      const bound=KEY_ACTIONS.find(a=>loadKeys()[a.id]===keyName(e));
+      if(e.key==='Escape'&&!modal){drawer(false);}
+      if(!bound)return;
+      // 运行/聚焦带修饰键，输入时也能用；其余是单键，打字和弹窗里必须让位
+      if(bound.id==='run'||bound.id==='focus'){
+        if(modal)return;
+        e.preventDefault();runAction(bound.id);return;
+      }
+      if(modal||typing)return;
+      e.preventDefault();runAction(bound.id);
     });
     // The original renderer clears its list before fetching. Insert the skeleton
     // after that synchronous part, and remove only this invocation's placeholder.
