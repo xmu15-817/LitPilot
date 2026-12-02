@@ -408,6 +408,7 @@ function applySession() {
   $("chatPane").hidden = !chatting;
   // 「找论文」只要输入框、篇数、上传；下载超时/确认检索词/运行提示都属于写综述
   const finding = module === "find";
+  if (module !== "review") stopStepClock();   // 计时只属于写综述界面
   $("reviewOpts").hidden = finding;
   // 「最多 N 篇 + 近 N 年」挪到底行，同样只在写综述时出现
   if ($("reviewScope")) $("reviewScope").hidden = module !== "review" || chatting;
@@ -2599,6 +2600,7 @@ async function openReviewSession() {
     showStage("steps");
     $("toSteps").hidden = false;
     syncRunButtons();            // 切到空会话："运行"，且不显示结束任务
+    stopStepClock();
     return;
   }
   const own = s.live && s.live.live && s.runs.some((r) => r.runId === s.live.runId) ? s.live.runId : null;
@@ -2624,6 +2626,8 @@ async function openReviewSession() {
   // 关键：切回正在跑的会话时，按钮要显示"暂停任务/继续任务 + 结束任务"，
   // 而不是被 applySession 里的模板重置成"运行"
   syncRunButtons();
+  // 秒表同理：切回来要接着走，否则"已用 x 秒"会停在离开时那一刻
+  if (state.runLive) startStepClock(); else stopStepClock();
 }
 
 /* ---------- 论文核对 ---------- */
