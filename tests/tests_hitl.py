@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+from uuid import uuid4
 import sys
 import unittest
 from pathlib import Path
@@ -55,21 +56,23 @@ class GateTest(unittest.TestCase):
 
 class ExecutorGateTest(unittest.TestCase):
     def test_confirmed_queries_replace_plan(self):
+        run_id = f"hitl-yes-{uuid4().hex[:8]}"
+
         async def go():
             task = asyncio.create_task(
-                executor.execute("hitl-yes", "检索增强生成", mock=True, inject_fault=False,
+                executor.execute(run_id, "检索增强生成", mock=True, inject_fault=False,
                                  confirm_queries=True)
             )
             for _ in range(200):
-                if hitl.has_pending("hitl-yes"):
+                if hitl.has_pending(run_id):
                     break
                 await asyncio.sleep(0.01)
-            hitl.answer("hitl-yes", {"queries": ["custom query one", "custom query two"]})
+            hitl.answer(run_id, {"queries": ["custom query one", "custom query two"]})
             result = await task
             return result
 
         result = asyncio.run(go())
-        events = [e for e in __import__("trace").load_trace("hitl-yes")]
+        events = [e for e in __import__("trace").load_trace(run_id)]
         gate = [e for e in events if e.get("detail", {}).get("gate") == "queries"]
         self.assertTrue(gate, "闸门事件没有写进 trace")
         ok = [e for e in events if "按你的修改更新" in e.get("title", "")]
@@ -83,13 +86,15 @@ class ExecutorGateTest(unittest.TestCase):
         self.assertTrue(result.papers is not None)
 
     def test_timeout_continues_with_plan(self):
+        run_id = f"hitl-timeout-{uuid4().hex[:8]}"
+
         async def go():
             with patch.object(executor.hitl, "TIMEOUT_S", 0.1):
-                return await executor.execute("hitl-timeout", "检索增强生成", mock=True,
+                return await executor.execute(run_id, "检索增强生成", mock=True,
                                               inject_fault=False, confirm_queries=True)
 
         asyncio.run(go())
-        events = __import__("trace").load_trace("hitl-timeout")
+        events = __import__("trace").load_trace(run_id)
         self.assertTrue(any("没等到确认" in e.get("title", "") for e in events))
         self.assertFalse(any("按你的修改更新" in e.get("title", "") for e in events))
         automatic = [e for e in events if e.get("detail", {}).get("automatic")]
