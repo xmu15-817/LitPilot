@@ -246,8 +246,9 @@ if (typeof module !== 'undefined') module.exports = Workbench;
       const active = phases.find(p => p.state === 'active');
       box.dataset.state = active ? 'active' : 'done';
       box.textContent = active
-        ? `· ${active.label}中，已用 ${fmtSecs(total, true)} · 阶段可并行，历时有重叠`
-        : `· 共用时 ${fmtSecs(total, true)} · 阶段可并行，历时有重叠`;
+        ? `（${active.label}中，已用 ${fmtSecs(total, true)}）`
+        : `（已完成，用时 ${fmtSecs(total, true)}）`;
+      box.title = '阶段可并行，历时有重叠；卡片上的历时包含等待与重试。';
     }
 
     function updateBar() {
