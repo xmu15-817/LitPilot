@@ -54,7 +54,10 @@ def assess(result, failure=None):
     category = failure.get("code", "") or screening.get("failure_code", "")
     if not category and reason:
         category = "filtered_out" if re.search("筛|剔除|无关", reason) else "network" if re.search("HTTP|超时|连接|timeout", reason, re.I) else "no_results"
-    if direct and len(full) < len(direct):
+    if result.execution_budget.get("partial"):
+        category = "time_budget"
+        reason = "本轮达到时间预算，已保留当前材料。可按原条件继续处理，复用已经完成的论文抽取。"
+    elif direct and len(full) < len(direct):
         category = "fulltext"
         reason = f"已找到 {len(direct)} 篇相关论文，其中 {len(direct)-len(full)} 篇当前未取得可用全文；可重试下载或上传 PDF。扩大主题不能解决全文权限问题。"
     elif category == "network" or (not category and screening.get("source_errors")):

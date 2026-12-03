@@ -296,6 +296,7 @@ class RunResult(BaseModel):
     requested_limit: int = 5
     recovery: dict = Field(default_factory=dict)
     scope_history: list[dict] = Field(default_factory=list)
+    execution_budget: dict = Field(default_factory=dict)
     paper_scopes: dict[str, dict] = Field(default_factory=dict)
 
 

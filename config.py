@@ -80,6 +80,9 @@ FETCH_TIMEOUT_S = float(os.getenv("LITPILOT_FETCH_TIMEOUT", "25"))
 PARSE_TIMEOUT_S = float(os.getenv("LITPILOT_PARSE_TIMEOUT", "90"))
 MAX_EXTRACT_RETRY = int(os.getenv("LITPILOT_MAX_EXTRACT_RETRY", "2"))
 READ_CONCURRENCY = max(1, min(4, int(os.getenv("LITPILOT_READ_CONCURRENCY", "2"))))
+REVIEW_TIME_BUDGET_S = max(1.0, min(225.0, float(os.getenv("LITPILOT_REVIEW_TIME_BUDGET", "225"))))
+EXTRACTION_TIMEOUT_S = max(0.1, float(os.getenv("LITPILOT_EXTRACTION_TIMEOUT", "45")))
+SUPPLEMENT_TIMEOUT_S = max(0.1, float(os.getenv("LITPILOT_SUPPLEMENT_TIMEOUT", "15")))
 FULLTEXT_LOOKUP_TIMEOUT_S = max(0.1, float(os.getenv("LITPILOT_FULLTEXT_LOOKUP_TIMEOUT", "4")))
 
 # Offline / no-key mode: the whole trace pipeline still runs.

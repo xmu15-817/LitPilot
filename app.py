@@ -181,6 +181,7 @@ class ResearchBrief(BaseModel):
 
 
 class RunRequest(BaseModel):
+    processing_budget_s: int | None = Field(default=None, ge=30, le=3600)
     topic: str
     mock: bool | None = None
     inject_fault: bool | None = None
@@ -212,6 +213,7 @@ class ReviewRequest(BaseModel):
 
 
 class SupplementRequest(BaseModel):
+    processing_budget_s: int | None = Field(default=None, ge=30, le=3600)
     kind: Literal["retry", "years", "keywords", "topic"]
     recent_years: int | None = Field(default=None, ge=0, le=100)
     queries: list[str] = Field(default_factory=list, max_length=6)
@@ -729,6 +731,7 @@ async def _start_run(req: RunRequest, previous: RunResult | None = None, adjustm
                           limit=(0 if req.limit == 0 else max(1, min(20, req.limit or config.PAPER_LIMIT))),
                           confirm_queries=req.confirm_queries, review_mode=req.review_mode,
                           research_brief=req.research_brief.model_dump(), include_foundations=req.include_foundations,
+                          processing_budget_s=req.processing_budget_s,
                           recent_years=req.recent_years,
                           **({"previous": previous, "adjustment": adjustment,
                               "query_override": adjustment.get("queries") or None} if previous else {}))
@@ -812,7 +815,7 @@ async def supplement_run(run_id: str, req: SupplementRequest) -> dict:
         limit=min(20, max(previous.requested_limit, len(previous.papers)+req.additional_limit)),
         recent_years=years, confirm_queries=False, review_mode=previous.review_mode,
         research_brief=previous.research_brief, include_foundations=previous.include_foundations,
-        uploads=req.uploads), previous, adjustment)
+        uploads=req.uploads, processing_budget_s=req.processing_budget_s), previous, adjustment)
     SUPPLEMENT_STARTS[key] = SUPPLEMENT_STARTS[pending_key] = {"signature": signature, "response": response}
     return response
 

@@ -102,7 +102,8 @@ async def make_plan(topic: str, *, mock: bool = False) -> dict:
     mapping = None
     if not mock and config.llm_ready():
         try:
-            expanded = await _llm_queries(topic)
+            import asyncio
+            expanded = await asyncio.wait_for(_llm_queries(topic), timeout=20)
             queries = expanded["queries"]
             mapping = expanded.get("topic_map")
             source = "模型扩展"

@@ -420,9 +420,7 @@ function applySession() {
     else $("seedHint").hidden = true;
   }
   $("askRow").classList.toggle("find-mode", finding);
-  $("optFault").hidden = finding;
   $("optHitl").hidden = finding;
-  $("traceEmpty").hidden = finding;
   $("askCard").hidden = module === "verify" || chatting;
   $("stage").hidden = chatting;
   $("verifyBlock").hidden = module !== "verify" || chatting;
@@ -442,7 +440,6 @@ function applySession() {
     if (prev && prev !== state.runId && state.es) { state.es.close(); state.es = null; state.esRunId = null; }
     
     $("askLabel").textContent = MODE_UI.review.label;
-    $("hintBtn").textContent = MODE_UI.review.button;
     // runBtn 的文案由 syncRunButtons 决定（运行 / 暂停任务 / 继续任务），这里不能写死
     $("topic").placeholder = MODE_UI.review.placeholder;
     $("topic").value = s ? s.topic || "" : "";
@@ -453,7 +450,6 @@ function applySession() {
     $("endBtn").hidden = true;      // 结束任务只属于写综述，别在找论文里误伤那一轮
     $("askLabel").textContent = MODE_UI.find.label;
     $("runBtn").textContent = MODE_UI.find.button;
-    $("hintBtn").textContent = MODE_UI.find.button;
     $("topic").placeholder = MODE_UI.find.placeholder;
     $("topic").value = s ? s.query || "" : "";
     state.findPicked = new Set();
@@ -1641,6 +1637,7 @@ async function startRun(topic, seeds) {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         topic,
+        processing_budget_s: window.processingBudgetSeconds?.(),
         mock: $("mockToggle").checked,
         inject_fault: $("faultToggle").checked,
         // 近 N 年：0 = 不按年份过滤
@@ -1917,7 +1914,6 @@ function resetStage() {
   stopStepClock();
   state.stepTimes = {};
   renderStepGroups();
-  $("traceEmpty").hidden = false;
   $("tbody").innerHTML = "";
   learningSequence += 1;
   $("studyGuide").hidden = true;
@@ -1953,7 +1949,6 @@ function pushEvent(ev) {
   const node = ev.node || "step";
   let step = STEP_OF[node] || state.step || 1;
   if (step < state.step) step = state.step;   // Critic 会回跑前几步，别把同一阶段拆成两组
-  $("traceEmpty").hidden = true;
 
   // 记这一步的首/末事件时间：用来在步骤名后面显示"已用 x 秒 / 用时 x 秒"。
   // 跑的时候用收到的时间（毫秒精度）；回放旧 trace 才退回事件里的 ts（只到秒）。

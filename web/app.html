@@ -6,7 +6,7 @@
 <title>LitPilot · 工作台</title>
 <link rel="icon" type="image/png" href="/web/logo.png?v=1" />
 <link rel="stylesheet" href="/web/style.css?v=logo2" />
-<link rel="stylesheet" href="/web/workbench.css?v=reading-layout1" />
+<link rel="stylesheet" href="/web/workbench.css?v=demo-settings1" />
 <script src="/web/theme-init.js?v=2"></script>
 </head>
 <body>
@@ -44,6 +44,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h.01M8 14.5h8"/></svg>
           <span>快捷键</span><kbd>?</kbd>
         </button>
+        <button id="optFault" role="menuitemcheckbox" aria-checked="false" type="button" data-act="fault-mode"
+                title="演示模式会模拟第3篇论文首次下载超时；点击可切换模式。">运行模式</button>
+        <button class="settings-suboption" role="menuitem" type="button" data-act="budget" hidden>处理时间预算</button>
+        <input type="checkbox" id="faultToggle" hidden />
       </div>
       <button class="settings-btn" id="settingsBtn" type="button" title="设置（模型、主题、快捷键）" aria-haspopup="menu" aria-expanded="false">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6h.09A1.7 1.7 0 0 0 10.11 3V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15.14 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.09a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.03z"/></svg>
@@ -99,9 +103,6 @@
       <input type="file" id="uploadFiles" accept=".pdf" multiple hidden />
       <input type="file" id="findUploadFiles" accept=".pdf" hidden />
       <div class="upload-list" id="uploadList" hidden></div>
-      <p class="ask-note" id="traceEmpty" data-review-only="1">
-        点「<span id="hintBtn">运行</span>」，过程会实时填进下面的执行步骤里。步骤默认收起，点标题展开；一轮跑完后这里会切换成对比表与结论。
-      </p>
       <div class="ask-opts">
         <label class="switch" title="离线语料：不联网、不调用模型，仅演示">
           <input type="checkbox" id="mockToggle" checked />
@@ -134,9 +135,6 @@
             年
           </label>
         </span>
-        <label class="check" id="optFault" title="第三篇论文首次下载超时，用来演示降级与重试">
-          <input type="checkbox" id="faultToggle" checked /> 注入一次下载超时
-        </label>
         <label class="check" id="optHitl" title="拆解完先停一下，把检索词给你看一眼；不改就点继续">
           <input type="checkbox" id="hitlToggle" checked /> 先让我确认检索词
         </label>
@@ -480,6 +478,20 @@
 </dialog>
 
 <!-- 在线问AI：附加会话（最多 5 个会话） -->
+<dialog id="processingBudgetDialog" class="action-dialog" aria-labelledby="processingBudgetTitle">
+  <form id="processingBudgetForm">
+    <h2 id="processingBudgetTitle">处理时间预算</h2>
+    <label class="settings-field" for="processingBudgetInput">每轮自动处理时长（秒）
+      <input id="processingBudgetInput" type="number" min="30" max="3600" step="1" required aria-describedby="processingBudgetHint" />
+    </label>
+    <p id="processingBudgetHint" class="hint">可设置 30～3600 秒，默认 225 秒。较长预算允许更多抽取和复核。等待确认和主动暂停单独计时，结果保存还需少量时间。</p>
+    <p class="hint">保存后用于新任务和后续补搜。设置保存在当前浏览器，达到预算会保留已有结果。</p>
+    <footer>
+      <button type="button" class="btn btn--secondary" data-close="processingBudgetDialog">取消</button>
+      <button type="submit" class="btn btn--primary">保存</button>
+    </footer>
+  </form>
+</dialog>
 <dialog id="attachDialog" class="settings attach-dialog" aria-labelledby="attachTitle">
   <header class="settings-head">
     <h2 id="attachTitle">附加会话</h2>
@@ -499,8 +511,8 @@
 <dialog id="shortcutsDialog" class="action-dialog" aria-labelledby="shortcutsTitle"><h2 id="shortcutsTitle">快捷键</h2><p class="hint" id="shortcutHint">点「更改」再按一组新键；Esc 取消。快捷键存在浏览器本地，换设备不跟随。</p><div class="shortcut-list" id="shortcutList"></div><div class="shortcut-foot"><button id="shortcutsReset" class="btn btn--ghost btn--sm" type="button">恢复默认</button><button data-close="shortcutsDialog" class="btn btn--secondary" type="button">关闭</button></div></dialog>
 <div id="toastRegion" class="toast-region" role="status" aria-live="polite"></div>
 <nav id="mobileTabs" class="mobile-tabs" aria-label="模块导航"><button data-module="find" type="button">找论文</button><button data-module="review" type="button">写综述</button><button data-module="verify" type="button">核对论文</button><button data-module="chat" type="button">问 AI</button></nav>
-<script src="/web/workbench.js?v=phase-clock2"></script>
-<script src="/web/app.js?v=reading-layout1"></script>
-<script src="/web/recovery.js?v=2"></script>
+<script src="/web/workbench.js?v=demo-settings1"></script>
+<script src="/web/app.js?v=custom-budget1"></script>
+<script src="/web/recovery.js?v=custom-budget1"></script>
 </body>
 </html>

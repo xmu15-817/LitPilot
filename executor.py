@@ -80,6 +80,10 @@ class State:
     requested_limit: int = 5
     search_topic: str = ""
     search_queries: list = field(default_factory=list)
+    deadline: float | None = None
+    budget_limits: list[str] = field(default_factory=list)
+    budget_call_active: bool = False
+    time_budget_s: float = 225
 
     def all_claims(self) -> list[Claim]:
         ids = dict.fromkeys(p.paper_id for p in self.papers)
@@ -131,12 +135,51 @@ async def _hold_point(st: State, tr: Trace) -> None:
         return
     tr.emit("planner", "已暂停：等你点「继续任务」", status="wait",
             decision="暂停不消耗额度，已完成的中间结果都还在；点「结束任务」则保留 trace 直接收尾")
+    waiting = time.monotonic()
     await hold.wait()
+    if st.deadline is not None and not st.budget_call_active:
+        st.deadline += time.monotonic() - waiting
     tr.emit("planner", "继续运行", status="info", decision="从暂停的那个检查点接着跑")
 
 
 def _short(title: str, n: int = 46) -> str:
     return title if len(title) <= n else title[: n - 1] + "…"
+
+
+async def _budget_call(st, tr, node, label, call, seconds, reserve=20):
+    seconds *= max(1, st.time_budget_s / 225)
+    task = asyncio.create_task(call)
+    end = time.monotonic() + seconds
+    previous_tick = time.monotonic()
+    was_paused = False
+    st.budget_call_active = True
+    try:
+        while True:
+            now = time.monotonic()
+            is_paused = st.hold is not None and not st.hold.is_set()
+            if was_paused or is_paused:
+                paused = now - previous_tick
+                end += paused
+                if st.deadline is not None:
+                    st.deadline += paused
+            previous_tick = now
+            was_paused = is_paused
+            remaining = min(end - now, st.deadline - now - reserve) if st.deadline is not None else end - now
+            if remaining <= 0:
+                raise asyncio.TimeoutError
+            done, _ = await asyncio.wait({task}, timeout=min(.25, remaining))
+            if done:
+                return task.result()
+    except asyncio.TimeoutError as exc:
+        st.budget_limits.append(label)
+        tr.emit(node, f"{label}达到时间预算，保留已有材料继续收尾", status="warn",
+                detail={"time_budget_s": seconds, "partial": True})
+        raise ToolError(label, "达到时间预算，部分材料仍待处理", retryable=False, code="time_budget") from exc
+    finally:
+        st.budget_call_active = False
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
 
 
 def _level_counts(claims: list[Claim]) -> dict[str, int]:
@@ -258,17 +301,23 @@ async def _extract(st: State, tr: Trace, paper: Paper, index: int, *, from_abstr
     attempt = 0
     previous = st.fields.get(paper.paper_id)
     allow_supplement = previous is None or previous.supplement_status in {"not_needed", "abstract_only"}
+    def save_initial(field, claims):
+        if previous is None:
+            st.fields[paper.paper_id] = field
+            st.claims[paper.paper_id] = claims
     while True:
         try:
             field, claims, label = await perf.measured("extraction", extract_claims(
                 paper, sections, mock=st.mock, from_abstract=from_abstract, hint=hint,
                 pages=st.pages.get(paper.paper_id),
                 allow_supplement=allow_supplement,
+                on_initial=save_initial, time_scale=max(1, st.time_budget_s / 225),
             ), paper_id=paper.paper_id, source="摘要线索" if from_abstract else "全文抽取")
             break
         except ToolError as exc:
             attempt += 1
-            if not exc.retryable or attempt > config.MAX_EXTRACT_RETRY:
+            retries = config.MAX_EXTRACT_RETRY if st.mock else min(1, config.MAX_EXTRACT_RETRY)
+            if not exc.retryable or attempt > retries:
                 st.failures += 1
                 tr.emit(
                     "extract", f"《{tag}》抽取失败：{errors.explain(exc.reason)}", tool="extract_claims", status="error",
@@ -573,6 +622,8 @@ def _result(run_id: str, st: State, plan: dict, metrics: Metrics, started: str,
         search_topic=st.search_topic or st.topic, search_queries=st.search_queries,
         recent_years=st.recent_years, requested_limit=st.requested_limit,
         paper_scopes=st.paper_scopes, scope_history=st.scope_history,
+        execution_budget={"limit_s": st.time_budget_s, "limited_stages": st.budget_limits,
+                          "partial": bool(st.budget_limits)},
     ), st.search_failure)
 
 
@@ -607,6 +658,7 @@ async def _execute(
     previous: RunResult | None = None,
     adjustment: dict | None = None,
     query_override: list[str] | None = None,
+    processing_budget_s: int | None = None,
 ) -> RunResult:
     started = datetime.now().astimezone().isoformat(timespec="seconds")
     t0 = time.perf_counter()
@@ -631,6 +683,11 @@ async def _execute(
     st = State(topic=topic, mock=mock, inject_fault=inject_fault, hold=hold_for(run_id), review_mode=review_mode,
                uploads={p.paper_id for p in uploads}, research_brief=research_brief or {}, include_foundations=include_foundations, recent_years=recent_years)
     st.requested_limit = previous.requested_limit if previous else cap or 50
+    st.time_budget_s = config.REVIEW_TIME_BUDGET_S if processing_budget_s is None else processing_budget_s
+    st.deadline = time.monotonic() + st.time_budget_s
+
+    async def bounded_search(*args, **kwargs):
+        return await _budget_call(st, tr, "search", "文献检索", search_papers(*args, **kwargs), 30)
     st.search_topic = topic
     adjustment = adjustment or {}
     if previous:
@@ -695,7 +752,7 @@ async def _execute(
     if confirm_queries and not seeds:
         tr.emit("search", "先探索候选材料，建立主题地图", status="info")
         try:
-            candidate_pool, candidate_source = await search_papers(plan["queries"], mock=mock, limit=pool_limit,
+            candidate_pool, candidate_source = await bounded_search(plan["queries"], mock=mock, limit=pool_limit,
                 topic=topic, mode=review_mode, include_foundations=include_foundations, recent_years=st.recent_years)
             preview = exploration.coverage(st.topic_map, candidate_pool, cap)
             st.topic_map["axes"] = preview["routes"]
@@ -716,7 +773,9 @@ async def _execute(
             },
             decision="方向决定检索什么，不决定怎么评价；30 秒后自动采用第一个推荐方向",
         )
+        waiting = time.monotonic()
         ans = await hitl.wait(run_id, {"queries": plan["queries"]}, timeout_s=hitl.TIMEOUT_S)
+        st.deadline += time.monotonic() - waiting
         automatic_direction = ans is None and bool(options)
         if ans is None:
             if options:
@@ -796,7 +855,7 @@ async def _execute(
         try:
             await _hold_point(st, tr)
             # 检索这一侧仍给 50 的上限：外部源一次最多也就回这么多，再要也没有
-            papers, source = (candidate_pool, candidate_source) if candidate_pool is not None else await search_papers(plan["queries"], mock=mock, limit=pool_limit,
+            papers, source = (candidate_pool, candidate_source) if candidate_pool is not None else await bounded_search(plan["queries"], mock=mock, limit=pool_limit,
                                                  topic=topic, mode=review_mode,
                                                  include_foundations=include_foundations,
                                                  recent_years=st.recent_years,
@@ -829,7 +888,7 @@ async def _execute(
             tr.emit("search", "按覆盖缺口补充检索", status="info", detail={"queries": extra_queries, "routes": [r["label"] for r in gaps]})
             before = len(papers)
             try:
-                extra, extra_source = await search_papers(extra_queries, mock=mock, limit=pool_limit,
+                extra, extra_source = await bounded_search(extra_queries, mock=mock, limit=pool_limit,
                     topic=topic, mode=review_mode, include_foundations=include_foundations,
                     recent_years=st.recent_years, anchor_queries=plan["queries"])
                 papers = exploration.merge_candidates(papers, extra)
@@ -935,7 +994,10 @@ async def _execute(
     )
     await tr.pause(0.3)
 
-    await _read_papers(st, tr)
+    try:
+        await _budget_call(st, tr, "extract", "逐篇精读", _read_papers(st, tr), 140)
+    except ToolError:
+        st.failures += 1
 
     _build(st, tr, final=False)
 
@@ -956,7 +1018,10 @@ async def _execute(
         first.evaluation = {}
         st.evaluation["no_critic"] = first.model_dump(mode="json")
     if enable_critic:
-        await _critic(st, tr)
+        try:
+            await _budget_call(st, tr, "critic", "补充复核", _critic(st, tr), 25)
+        except ToolError:
+            st.failures += 1
     _build(st, tr, final=True)
 
     # 聚类：5 篇论文往往在谈三四件不同的事。分组只是阅读导航，不参与结论与指标——
@@ -980,8 +1045,18 @@ async def _execute(
             status="info", decision="未抽取到不等于作者未报告；本轮材料不能证明领域研究空白")
     await tr.pause(0.2)
     direct_ids = {r.paper_id for r in st.rows if r.scope_role != "background"}
-    jd = await synth.judgement(st.topic, [r for r in st.rows if r.scope_role != "background"],
-                               [c for c in st.all_claims() if c.paper_id in direct_ids], mock=st.mock, history=recall)
+    direct_rows = [r for r in st.rows if r.scope_role != "background"]
+    direct_claims = [c for c in st.all_claims() if c.paper_id in direct_ids]
+    try:
+        jd = await _budget_call(st, tr, "synth", "综合归纳",
+                               synth.judgement(st.topic, direct_rows, direct_claims, mock=st.mock, history=recall),
+                               15, reserve=0)
+    except ToolError:
+        jd = await synth.judgement(st.topic, direct_rows, direct_claims, mock=True, history=recall)
+    if st.budget_limits:
+        note = "本轮部分步骤达到时间预算，已保留现有抽取与证据，仍需补充处理：" + "、".join(dict.fromkeys(st.budget_limits))
+        jd.scope_note = note + "。" + jd.scope_note
+        jd.gaps.insert(0, note)
     tr.emit(
         "synth",
         f"研究判断已生成：共识 {len(jd.consensus)} 条 · 分歧 {len(jd.divergence)} 条 · "
@@ -1024,8 +1099,9 @@ async def _execute(
             reviewing.inherit(previous.run_id, result)
         except OSError as exc:
             tr.emit("review", "复核记录读取或保存失败，请在原轮次查看", status="warn", detail={"reason": str(exc)})
-    tr.emit("done", "运行结束，可回放", status="ok",
-            detail={"duration_s": metrics.duration_s, "run_id": run_id},
+    tr.emit("done", "已保留当前结果，可继续补充处理" if st.budget_limits else "运行结束，可回放",
+            status="warn" if st.budget_limits else "ok",
+            detail={"duration_s": metrics.duration_s, "run_id": run_id, "partial": bool(st.budget_limits)},
             decision=compare_paragraph([r for r in st.rows if r.scope_role != "background"]))
     tr.close()
     return result

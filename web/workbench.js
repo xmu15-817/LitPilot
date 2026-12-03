@@ -68,7 +68,11 @@ if (typeof module !== 'undefined') module.exports = Workbench;
   const safe = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   let dialogQueue = Promise.resolve();
   const preference = key => { try { return localStorage.getItem(key); } catch { return null; } };
-  const persist = (key,value) => { try { localStorage.setItem(key,value); } catch {} };
+  const persist = (key,value) => { try { localStorage.setItem(key,value); return true; } catch { return false; } };
+  window.processingBudgetSeconds = () => {
+    const seconds = Number(preference('litpilot.processingBudgetSeconds'));
+    return Number.isInteger(seconds) && seconds >= 30 && seconds <= 3600 ? seconds : 225;
+  };
   window.notify = (message, options = {}) => {
     const region = el('toastRegion'); if (!region) return;
     const error=options.error ?? /失败|无法|不能|原因：/.test(String(message));
@@ -144,6 +148,20 @@ if (typeof module !== 'undefined') module.exports = Workbench;
     el('shortcutHelp').onclick=()=>el('shortcutsDialog').showModal();
     // 设置菜单：模型与 API / 月之暗面·月之亮面 / 快捷键
     const settingsMenu=el('settingsMenu');
+    function updateFaultMode(){
+      const checked=el('faultToggle').checked;
+      el('optFault').textContent=checked?'演示模式':'运行模式';
+      el('optFault').setAttribute('aria-checked',String(checked));
+      settingsMenu.querySelector('[data-act="budget"]').hidden=!checked;
+    }
+    el('faultToggle').checked=preference('litpilot.injectFault')==='true';
+    updateFaultMode();
+    el('faultToggle').addEventListener('change',()=>{
+      updateFaultMode();
+      if(!persist('litpilot.injectFault',String(el('faultToggle').checked))){
+        notify('当前选择已应用，浏览器未能保存本次设置。',{error:true});
+      }
+    });
     const closeMenu=()=>{settingsMenu.hidden=true;el('settingsBtn').setAttribute('aria-expanded','false');};
     window.toggleSettingsMenu=()=>{settingsMenu.hidden=!settingsMenu.hidden;el('settingsBtn').setAttribute('aria-expanded',String(!settingsMenu.hidden));};
     settingsMenu.addEventListener('click',event=>{
@@ -151,12 +169,30 @@ if (typeof module !== 'undefined') module.exports = Workbench;
       const act=item.dataset.act;
       // 主题是"点一下看看效果"的开关，切完菜单要留着，方便来回试；
       // 其余两项会打开别的弹窗，必须先把菜单收掉。
-      if(act!=='theme')closeMenu();
+      if(!['theme','fault-mode'].includes(act))closeMenu();
       if(act==='models')el('settingsBtn').dispatchEvent(new CustomEvent('open-models'));
       if(act==='theme')toggleTheme();
+      if(act==='fault-mode'){
+        el('faultToggle').checked=!el('faultToggle').checked;
+        el('faultToggle').dispatchEvent(new Event('change'));
+      }
       if(act==='shortcuts')el('shortcutsDialog').showModal();
+      if(act==='budget'){
+        el('processingBudgetInput').value=window.processingBudgetSeconds();
+        el('processingBudgetDialog').showModal();
+      }
     });
     document.addEventListener('click',event=>{if(!event.target.closest('.settings-wrap'))closeMenu();});
+    el('processingBudgetForm').addEventListener('submit',event=>{
+      event.preventDefault();
+      if(!el('processingBudgetForm').reportValidity())return;
+      if(!persist('litpilot.processingBudgetSeconds',el('processingBudgetInput').value)){
+        notify('浏览器未能保存设置，请检查浏览器存储权限。',{error:true});
+        return;
+      }
+      el('processingBudgetDialog').close();
+      notify(`处理时间预算已保存为 ${window.processingBudgetSeconds()} 秒，新任务开始生效。`);
+    });
     document.addEventListener('keydown',event=>{
       if(event.key==='Escape')closeMenu();
       if((event.ctrlKey||event.metaKey)&&event.key===','){event.preventDefault();window.toggleSettingsMenu();}
@@ -218,6 +254,7 @@ if (typeof module !== 'undefined') module.exports = Workbench;
       if(active && !el('gatePanel').hidden)label='等待选择检索方向';
       if(!active&&state.module==='review'&&failure)label='检索失败 · 无可用材料';
       else if(!active&&state.module==='review'&&result?.recovery?.needs_attention)label=['network','fulltext','invalid_query'].includes(result.recovery.category)?'本轮存在缺口 · 已保留材料':'材料不足 · 可调整补搜';
+      if(!active&&state.module==='review'&&result?.execution_budget?.partial)label='已收尾 · 部分材料待补充';
       el('runbarPhase').textContent=label;el('runbar').dataset.status=active?(state.paused?'paused':'running'):(last?.status==='error'||failure?'error':'idle');
       const now=active?Date.now():(Date.parse(last?.ts)||startedAt);
       const seconds=startedAt&&now?Math.max(0,Math.floor((now-startedAt)/1000)):0;

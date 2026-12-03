@@ -3,7 +3,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   const el=id=>document.getElementById(id);
   const safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   let data=null,info=null,epoch=0,busy=false,choice=null;
-  const labels={network:'数据库连接异常',no_results:'当前条件没有找到候选',year_window:'当前年份范围内材料不足',filtered_out:'候选未通过原题相关性筛选',fulltext:'部分相关论文未取得全文',invalid_query:'检索式格式需要调整',too_few:'相关材料数量不足',complete:'本轮材料已更新'};
+  const labels={time_budget:'本轮已收尾，部分材料待补充',network:'数据库连接异常',no_results:'当前条件没有找到候选',year_window:'当前年份范围内材料不足',filtered_out:'候选未通过原题相关性筛选',fulltext:'部分相关论文未取得全文',invalid_query:'检索式格式需要调整',too_few:'相关材料数量不足',complete:'本轮材料已更新'};
   const yearsText=n=>Number(n)===0?'不限年份':`近 ${n??5} 年`;
   const wrap=(name,after)=>{const base=window[name];window[name]=function(...args){const value=base.apply(this,args);after(...args);return value;};};
   const panel=el('recoveryPanel'),content=el('recoveryContent'),toggle=el('recoveryToggle');
@@ -22,13 +22,14 @@ document.addEventListener('DOMContentLoaded',()=>{
   async function load(result){
     const ticket=++epoch;data=result;info=result.recovery?.version?result.recovery:null;choice=null;
     if(!info){try{const r=await fetch(`/api/runs/${encodeURIComponent(result.run_id)}/recovery`);if(r.ok){const value=await r.json();if(ticket!==epoch)return;info=value;}}catch{}}
+    if(info&&result.execution_budget?.partial)info={...info,category:'time_budget',needs_attention:true,reason:'本轮达到时间预算，已保留当前材料。可按原条件继续处理，复用已经完成的论文抽取。'};
     if(ticket!==epoch||state.module!=='review'||state.runId!==result.run_id)return;
     if(!info || (!info.needs_attention&&!(result.scope_history||[]).length)){hide();return;}
     if(localStorage.getItem(`litpilot.recovery.finished.${result.run_id}`)==='1'){hide();return;}
     render();
   }
   function render(){
-    if(!data||!info)return;const p=info.proposals||{},network=['network','fulltext','invalid_query'].includes(info.category);
+    if(!data||!info)return;const p=info.proposals||{},network=['network','fulltext','invalid_query','time_budget'].includes(info.category);
     panel.hidden=false;setExpanded(!content.hidden);
     el('recoveryTitle').textContent=labels[info.category]||'调整条件后继续补搜';
     const years=data.recent_years??5,last=(data.scope_history||[]).at(-1);
@@ -55,7 +56,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     try{
       if(!await askConfirmation(`确认补搜？\n原题：${parent.topic}\n${difference}\n保留已有 ${parent.papers.length} 篇，最多新增3篇，已完成抽取的论文会复用。\n扩展主题中的背景材料单列；不会自动继续扩大范围。`))return;
       if(!state.sessions.review.includes(owner))return;
-      const body={kind,...changes,additional_limit:3,uploads:(owner.uploads||[]).map(u=>u.paper)};
+      const body={kind,...changes,additional_limit:3,processing_budget_s:window.processingBudgetSeconds?.(),uploads:(owner.uploads||[]).map(u=>u.paper)};
       const key=`litpilot.recovery.pending.${parent.run_id}`,signature=JSON.stringify(body);let previous;
       try{previous=JSON.parse(localStorage.getItem(key)||'null');}catch{}
       body.request_id=previous?.signature===signature?previous.request_id:crypto.randomUUID();

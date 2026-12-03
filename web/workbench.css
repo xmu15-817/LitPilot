@@ -320,6 +320,7 @@ dialog::backdrop { background:var(--scrim); }
   color: inherit; font: inherit; font-size: 13.5px; text-align: left; cursor: pointer;
 }
 .settings-menu button:hover { background: rgba(255,255,255,.08); }
+.settings-menu .settings-suboption { padding-left:28px; margin-top:4px; font-size:13px; }
 [data-theme="light"] .settings-menu button:hover { background: #f4f1ea; }
 .settings-menu svg { width: 17px; height: 17px; flex: none; opacity: .85; }
 .settings-menu kbd {
