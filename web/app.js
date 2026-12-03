@@ -122,7 +122,7 @@ function sessionTitle(module, payload) {
 }
 
 function createSession(module) {
-  const s = { id: newId(), module, at: Date.now(), title: "新会话", view: "steps" };
+  const s = { id: newId(), module, at: Date.now(), title: "新会话", view: "steps", mock: false };
   if (module === "review") { s.topic = ""; s.runs = []; s.uploads = []; }
   if (module === "find") { s.query = ""; s.items = []; s.rerank = ""; s.notes = []; }
   if (module === "verify") { s.arxiv = ""; s.text = ""; s.report = null; }
@@ -401,6 +401,7 @@ function applySession() {
   if (state.findActive) { state.findActive.close(); state.findActive = null; }
   state.findSeq += 1;
   const s = activeSession();
+  $("mockToggle").checked = !!s?.mock;
   const module = state.module;
   const chatting = module === "chat";
   // 聊天时把工作区收成两列（左栏 + 对话），右栏直接让出空间
@@ -420,7 +421,6 @@ function applySession() {
     else $("seedHint").hidden = true;
   }
   $("askRow").classList.toggle("find-mode", finding);
-  $("optHitl").hidden = finding;
   $("askCard").hidden = module === "verify" || chatting;
   $("stage").hidden = chatting;
   $("verifyBlock").hidden = module !== "verify" || chatting;
@@ -898,8 +898,11 @@ async function boot() {
   state.sessions = loadSessions();
   state.openModules = { review: true };
 
-  const h = await refreshHealth();
-  if (h) $("mockToggle").checked = h.llm_ready ? h.default_mock : true;
+  await refreshHealth();
+  $("mockToggle").addEventListener("change", () => {
+    const session = activeSession();
+    if (session) { session.mock = $("mockToggle").checked; saveSessions(); }
+  });
 
   // 左栏：搜索 / 批量 / 重命名 / 归档，全部走事件委托
   $("modules").addEventListener("click", onModulesClick);
@@ -1613,7 +1616,7 @@ async function startRun(topic, seeds) {
   if ((!seeds || !seeds.length) && s && s.pendingSeeds && s.pendingSeeds.length) {
     seeds = s.pendingSeeds;
   }
-  if (s) { s.topic = topic; s.title = topic; saveSessions(); renderModules(); }
+  if (s) { s.topic = topic; s.title = topic; s.mock = $("mockToggle").checked; saveSessions(); renderModules(); }
   $("topic").value = topic;
 
   state.stepTimes = {};
@@ -1647,7 +1650,7 @@ async function startRun(topic, seeds) {
         uploads: (activeSession()?.uploads || []).map((u) => u.paper),
         // 每轮最多读几篇：0 = 不设上限（找到几篇用几篇，后端按 50 兜底）
         limit: Number($("limitSel").value),
-        confirm_queries: !(seeds && seeds.length) && $("hitlToggle").checked,
+        confirm_queries: true,
       }),
     });
   } catch (e) { return stopWith(`无法连接后端：${e.message}`); }

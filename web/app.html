@@ -105,7 +105,7 @@
       <div class="upload-list" id="uploadList" hidden></div>
       <div class="ask-opts">
         <label class="switch" title="离线语料：不联网、不调用模型，仅演示">
-          <input type="checkbox" id="mockToggle" checked />
+          <input type="checkbox" id="mockToggle" />
           <span class="track"><span class="knob"></span></span>
           <span class="switch-text">离线语料</span>
         </label>
@@ -135,9 +135,6 @@
             年
           </label>
         </span>
-        <label class="check" id="optHitl" title="拆解完先停一下，把检索词给你看一眼；不改就点继续">
-          <input type="checkbox" id="hitlToggle" checked /> 先让我确认检索词
-        </label>
       </div>
       <div class="gate" id="gatePanel" role="region" aria-labelledby="gateTitle" hidden>
         <div class="gate-head">
@@ -512,7 +509,7 @@
 <div id="toastRegion" class="toast-region" role="status" aria-live="polite"></div>
 <nav id="mobileTabs" class="mobile-tabs" aria-label="模块导航"><button data-module="find" type="button">找论文</button><button data-module="review" type="button">写综述</button><button data-module="verify" type="button">核对论文</button><button data-module="chat" type="button">问 AI</button></nav>
 <script src="/web/workbench.js?v=demo-settings1"></script>
-<script src="/web/app.js?v=custom-budget1"></script>
+<script src="/web/app.js?v=session-defaults1"></script>
 <script src="/web/recovery.js?v=custom-budget1"></script>
 </body>
 </html>
