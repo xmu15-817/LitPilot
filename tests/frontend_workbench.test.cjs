@@ -2,7 +2,38 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs');
 const {join}=require('node:path');
-const {summarize,matches,csvCell,parseGateQueries,gateOptions,reviewFailure}=require('../web/workbench.js');
+const {timing,summarize,matches,csvCell,parseGateQueries,gateOptions,reviewFailure}=require('../web/workbench.js');
+
+test('direction selection freezes total and phase clocks across replay, then resumes without counting the wait',()=>{
+  const base=Date.parse('2026-12-04T00:00:00Z');
+  const event=(seq,node,seconds,detail={})=>({seq,node,ts:new Date(base+seconds*1000).toISOString(),detail});
+  const events=[event(1,'planner',0),event(2,'planner',5,{gate:'queries',timeout_s:null})];
+  for(const seconds of [6,60,600]) {
+    assert.equal(timing([...events,events[1]],true,base+seconds*1000).seconds(base),5);
+    assert.equal(summarize(events,true,base+seconds*1000)[0].seconds,5);
+  }
+  events.push(event(3,'planner',65,{gate_resolved:'queries',waited_s:60}));
+  assert.equal(timing(events,true,base+68000).waiting,false);
+  assert.equal(timing(events,true,base+68000).seconds(base),8);
+  events.push(event(4,'fetch',70,{paper_id:'a'}),event(5,'done',80));
+  assert.equal(timing(events,false,base+90000).seconds(base),20);
+  assert.equal(summarize(events,false,base+90000)[0].seconds,10);
+  assert.deepEqual(summarize(events,false,base+90000),summarize(events,false,base+900000));
+});
+
+test('historical gates resume on query confirmation or automatic direction and cancelled waits stop at completion',()=>{
+  const base=Date.parse('2026-12-04T00:00:00Z');
+  const event=(seconds,detail={},node='planner')=>({node,ts:new Date(base+seconds*1000).toISOString(),detail});
+  const start=[event(0),event(4,{gate:'queries'})];
+  for(const detail of [{queries:['q']},{direction:'技术',automatic:true}]) {
+    assert.equal(timing([...start,event(34,detail)],true,base+40000).seconds(base),10);
+  }
+  assert.equal(timing([...start,event(34,{},'done')],false,base+999000).seconds(base),4);
+  // Timing events and failed answer requests must leave the selection wait open.
+  const unrelated=[...start,{...event(10,{queries:['q']}),tool:'timing'},event(11)];
+  assert.equal(timing(unrelated,true,base+40000).waiting,true);
+  assert.equal(timing(unrelated,true,base+40000).seconds(base),4);
+});
 
 test('a finished trace with failed search is a failure, while a recovered search with results remains successful',()=>{
   const events=[{node:'search',tool:'search_papers',status:'error',detail:{reason:'21篇候选被筛除'}},{node:'search',tool:'search_papers',status:'error',detail:{source:'failed',papers:[]}},{node:'done',status:'ok'}];
@@ -46,6 +77,22 @@ test('completed progress stops wall clock and preserves warnings',()=>{
   const events=[{node:'extract',status:'warn',ts:'2026-12-02T10:00:00Z'},{node:'done',status:'ok',ts:'2026-12-02T10:00:05Z'}];
   assert.equal(summarize(events,false,Date.now())[2].state,'warn');assert.equal(summarize(events,false,Date.now())[2].seconds,5);
   assert.ok(summarize(events,true).every(p=>p.state!=='active'));
+});
+
+test('critic after a draft table becomes active and parallel paper work remains visible',()=>{
+  const start=Date.parse('2026-12-03T10:00:00Z');
+  const event=(node,seconds,status='ok',paper_id)=>({node,status,ts:new Date(start+seconds*1000).toISOString(),detail:{paper_id}});
+  const events=[event('table',0),event('critic',1,'warn','a')];
+  let phases=summarize(events,true,start+4000);
+  assert.equal(phases[3].state,'active');assert.equal(phases[4].state,'done');
+  events.push(event('fetch',4,'info','b'),event('extract',5,'info','a'));
+  phases=summarize(events,true,start+6000);
+  assert.equal(phases[1].state,'active');assert.equal(phases[2].state,'active');
+  events.push(event('extract',7,'ok','a'),event('verify',8,'ok','a'),event('extract',9,'info','b'));
+  phases=summarize(events,true,start+10000);
+  assert.equal(phases[1].state,'done');assert.equal(phases[2].state,'active');
+  events.push(event('done',11));
+  assert.ok(summarize(events,true,start+12000).every(p=>p.state!=='active'));
 });
 test('worker progress and memory writes do not extend retrieval into the reading phase',()=>{
   const start=Date.parse('2026-12-03T10:00:00Z');

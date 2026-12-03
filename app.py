@@ -214,7 +214,7 @@ class ReviewRequest(BaseModel):
 
 class SupplementRequest(BaseModel):
     processing_budget_s: int | None = Field(default=None, ge=30, le=3600)
-    kind: Literal["retry", "years", "keywords", "topic"]
+    kind: Literal["retry", "years", "keywords", "topic", "pending"]
     recent_years: int | None = Field(default=None, ge=0, le=100)
     queries: list[str] = Field(default_factory=list, max_length=6)
     topic: str = Field(default="", max_length=200)
@@ -798,6 +798,8 @@ async def supplement_run(run_id: str, req: SupplementRequest) -> dict:
             raise HTTPException(400, str(exc)) from exc
     if req.kind == "retry" and info["category"] == "fulltext":
         adjustment["retry_fulltext"] = True
+    if req.kind == "pending":
+        adjustment["retry_pending"] = True
     key = run_id + ':' + req.request_id
     signature = hashlib.sha256(json.dumps(req.model_dump(), sort_keys=True).encode()).hexdigest()
     if key in SUPPLEMENT_STARTS:

@@ -1541,6 +1541,11 @@ function openGate(detail) {
   });
 
   $("gatePanel").hidden = false;
+  if (state.gateTimer) { clearInterval(state.gateTimer); state.gateTimer = null; }
+  if (detail.timeout_s === null) {
+    $("gateCount").textContent = "等待你确认后继续";
+    return;
+  }
   let left = Number(detail.timeout_s || 90);
   const tick = () => { $("gateCount").textContent = left > 0 ? `${left} 秒后自动采用推荐方向` : "已自动采用推荐方向"; };
   tick();
@@ -2487,6 +2492,14 @@ function renderResults(data) {
   $("table").hidden = !experiments.length;
   renderScreening(data.search_screening || {}, rows);
   $("rowCounter").textContent = `${rows.length} 篇 · ${rows.filter((r) => r.used_in_conclusion).length} 篇引句可定位`;
+  const completedIds = new Set(data.processing_progress?.version
+    ? data.processing_progress.completed_paper_ids || []
+    : (data.fields || []).filter(f => (data.claims || []).some(c => c.paper_id === f.paper_id)).map(f => f.paper_id));
+  const completedCount = papers.filter(p => p.status === "fetched" && completedIds.has(p.paper_id)).length;
+  const pendingCount = papers.length - completedCount;
+  $("processingProgress").hidden = !papers.length;
+  $("completionCounts").textContent = `候选 ${papers.length} 篇 · 抽取完成 ${completedCount} 篇 · 待处理 ${pendingCount} 篇`;
+  $("retryPending").hidden = !pendingCount;
   renderComparisons(data.comparisons || [], papers);
   document.querySelectorAll("#tbody .cell-proof, #backgroundBody .cell-proof, #scopeBody .cell-proof").forEach((detail) => {
     detail.addEventListener("click", (event) => event.stopPropagation());
@@ -2695,11 +2708,14 @@ async function openReviewSession() {
     let pendingGate = null;
     for (const ev of events) {
       if (ev.detail?.gate === "queries") pendingGate = ev;
-      else if (ev.detail?.queries || ev.node === "done") pendingGate = null;
+      else if (ev.detail?.gate_resolved === "queries" || ev.detail?.queries || ev.detail?.direction || ev.node === "done") pendingGate = null;
     }
     if (!finished && pendingGate) {
-      const remaining = Math.ceil(Number(pendingGate.detail.timeout_s || 90) - (Date.now() - Date.parse(pendingGate.ts)) / 1000);
-      if (remaining > 0) openGate({ ...pendingGate.detail, timeout_s: remaining });
+      if (pendingGate.detail.timeout_s === null) openGate(pendingGate.detail);
+      else {
+        const remaining = Math.ceil(Number(pendingGate.detail.timeout_s || 90) - (Date.now() - Date.parse(pendingGate.ts)) / 1000);
+        if (remaining > 0) openGate({ ...pendingGate.detail, timeout_s: remaining });
+      }
     }
     markStep();
     if (!finished && (!state.es || state.esRunId !== runId)) listen(runId);

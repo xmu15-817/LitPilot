@@ -222,6 +222,11 @@
           <h2>对比表与结论 <span class="muted" id="rowCounter">0 篇</span></h2>
         </div>
         <div class="stage-body">
+          <section id="processingProgress" class="processing-progress" aria-label="论文处理完成度" hidden>
+            <strong id="completionCounts"></strong>
+            <button id="retryPending" class="btn btn--secondary btn--sm" type="button" hidden>只处理待完成论文</button>
+            <p class="hint">抽取完成表示已生成字段与结论，原文定位情况可在各项依据中查看。</p>
+          </section>
           <section id="beginnerOverview" class="beginner-overview" hidden></section>
           <p class="conclusion" id="conclusion" hidden></p>
           <section class="judge" id="judgeBlock" hidden>
@@ -508,8 +513,8 @@
 <dialog id="shortcutsDialog" class="action-dialog" aria-labelledby="shortcutsTitle"><h2 id="shortcutsTitle">快捷键</h2><p class="hint" id="shortcutHint">点「更改」再按一组新键；Esc 取消。快捷键存在浏览器本地，换设备不跟随。</p><div class="shortcut-list" id="shortcutList"></div><div class="shortcut-foot"><button id="shortcutsReset" class="btn btn--ghost btn--sm" type="button">恢复默认</button><button data-close="shortcutsDialog" class="btn btn--secondary" type="button">关闭</button></div></dialog>
 <div id="toastRegion" class="toast-region" role="status" aria-live="polite"></div>
 <nav id="mobileTabs" class="mobile-tabs" aria-label="模块导航"><button data-module="find" type="button">找论文</button><button data-module="review" type="button">写综述</button><button data-module="verify" type="button">核对论文</button><button data-module="chat" type="button">问 AI</button></nav>
-<script src="/web/workbench.js?v=demo-settings1"></script>
-<script src="/web/app.js?v=session-defaults1"></script>
-<script src="/web/recovery.js?v=custom-budget1"></script>
+<script src="/web/workbench.js?v=gate-clock1"></script>
+<script src="/web/app.js?v=gate-clock1"></script>
+<script src="/web/recovery.js?v=pending-retry2"></script>
 </body>
 </html>

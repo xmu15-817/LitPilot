@@ -321,6 +321,8 @@ dialog::backdrop { background:var(--scrim); }
 }
 .settings-menu button:hover { background: rgba(255,255,255,.08); }
 .settings-menu .settings-suboption { padding-left:28px; margin-top:4px; font-size:13px; }
+.processing-progress { display:flex; align-items:center; flex-wrap:wrap; gap:12px; padding:12px 16px; margin-bottom:16px; background:var(--surface-subtle); border:1px solid var(--line); border-radius:10px; }
+.processing-progress p { flex-basis:100%; margin:0; }
 [data-theme="light"] .settings-menu button:hover { background: #f4f1ea; }
 .settings-menu svg { width: 17px; height: 17px; flex: none; opacity: .85; }
 .settings-menu kbd {

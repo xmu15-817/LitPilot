@@ -77,3 +77,20 @@ test('a trace response arriving after a session switch is ignored', async () => 
   assert.equal(env.calls.length, 1);
   assert.equal(env.calls[0], 'reset');
 });
+
+test('manual query gate survives reconnect without acquiring a countdown', async () => {
+  const event = {node:'planner', ts:'2026-01-01T00:00:00Z', detail:{gate:'queries',timeout_s:null,queries:['topic']}};
+  const env = replaySetup(async () => [event]);
+  await env.context.openReviewSession();
+  const gate = env.calls.find(x => Array.isArray(x) && x[0] === 'gate');
+  assert.ok(gate);
+  assert.equal(gate[1].timeout_s, null);
+});
+
+test('reconnect after confirmation does not reopen a resolved direction gate', async () => {
+  const events=[{node:'planner',detail:{gate:'queries',timeout_s:null}},
+    {node:'planner',detail:{gate_resolved:'queries',waited_s:60}}];
+  const env=replaySetup(async()=>events);
+  await env.context.openReviewSession();
+  assert.equal(env.calls.some(x=>Array.isArray(x)&&x[0]==='gate'),false);
+});

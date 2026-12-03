@@ -156,6 +156,26 @@ class IncrementalExecution(unittest.IsolatedAsyncioTestCase):
         search.assert_not_awaited()
         self.assertEqual(len(result.papers),len(self.parent.papers))
 
+    async def test_pending_retry_reuses_only_finished_extraction_without_search(self):
+        import mockdata
+        pending = next(p for p in mockdata.search('retrieval augmented generation', 5)
+                       if p.paper_id != self.parent.papers[0].paper_id)
+        self.parent.papers.append(pending)
+        self.parent.fields.append(ExtractedField(paper_id=pending.paper_id, method='partial'))
+        read = AsyncMock(wraps=executor._first_pass_paper)
+        with patch.object(executor, 'search_papers', AsyncMock()) as search, patch.object(executor, '_first_pass_paper', read):
+            result = await executor.execute('pending-child', self.parent.topic, mock=True,
+                inject_fault=False, limit=4, previous=self.parent,
+                adjustment={'kind':'pending','retry_pending':True}, enable_critic=False)
+        search.assert_not_awaited()
+        self.assertEqual(read.await_count, 1)
+        self.assertEqual(read.call_args.args[2].paper_id, pending.paper_id)
+        self.assertEqual(result.scope_history[-1]['reused_count'], 1)
+        self.assertEqual(result.scope_history[-1]['added_count'], 0)
+        self.assertEqual(set(result.processing_progress['completed_paper_ids']),
+                         {p.paper_id for p in self.parent.papers})
+        self.assertEqual((config.RUNS_DIR/'parent.json').read_bytes(), self.original)
+
     async def test_broader_background_does_not_enter_original_conclusions(self):
         new = Paper(paper_id='chemistry', title='Organic synthesis of a chemical compound')
         async def read(st, tr, p, index):

@@ -84,6 +84,7 @@ class State:
     budget_limits: list[str] = field(default_factory=list)
     budget_call_active: bool = False
     time_budget_s: float = 225
+    completed_papers: set[str] = field(default_factory=set)
 
     def all_claims(self) -> list[Claim]:
         ids = dict.fromkeys(p.paper_id for p in self.papers)
@@ -231,6 +232,7 @@ async def _parse_and_extract(st: State, tr: Trace, paper: Paper, index: int, *, 
                              hint: str = "") -> None:
     tag = _short(paper.title)
     status = "retry" if retry else "ok"
+    st.completed_papers.discard(paper.paper_id)
     try:
         parsed = await parse_sections(paper, mock=st.mock)
     except ToolError as exc:
@@ -297,6 +299,7 @@ async def _extract(st: State, tr: Trace, paper: Paper, index: int, *, from_abstr
     sections = [] if from_abstract else st.sections.get(paper.paper_id, [])
     await _hold_point(st, tr)
     status = "retry" if retry else "ok"
+    tr.emit("extract", f"《{tag}》开始抽取", status="info", detail={"paper_id": paper.paper_id})
 
     attempt = 0
     previous = st.fields.get(paper.paper_id)
@@ -372,10 +375,13 @@ async def _verify(st: State, tr: Trace, paper: Paper, *, retry: bool = False) ->
     if field:
         verify_cells(field, paper, pages)
     if not claims:
+        st.completed_papers.discard(paper.paper_id)
         return
     for claim in claims:
         if claim.evidence:
             claim.evidence = verify_citation(claim.evidence, paper, pages)
+    if paper.status == PaperStatus.FETCHED and field:
+        st.completed_papers.add(paper.paper_id)
 
     counts = _level_counts(claims)
     bad = counts["C"] + counts["D"]
@@ -624,6 +630,7 @@ def _result(run_id: str, st: State, plan: dict, metrics: Metrics, started: str,
         paper_scopes=st.paper_scopes, scope_history=st.scope_history,
         execution_budget={"limit_s": st.time_budget_s, "limited_stages": st.budget_limits,
                           "partial": bool(st.budget_limits)},
+        processing_progress={"version": 1, "completed_paper_ids": sorted(st.completed_papers | st.reused)},
     ), st.search_failure)
 
 
@@ -700,6 +707,8 @@ async def _execute(
             st.claims.setdefault(claim.paper_id, []).append(claim.model_copy(deep=True))
         st.reused = {p.paper_id for p in previous.papers if p.status == PaperStatus.FETCHED and
                      p.paper_id in st.fields and st.claims.get(p.paper_id)}
+        if previous.processing_progress.get("version"):
+            st.reused.intersection_update(previous.processing_progress.get("completed_paper_ids", []))
         if not mock:
             for paper in previous.papers:
                 if paper.paper_id not in st.reused:
@@ -760,6 +769,7 @@ async def _execute(
         except ToolError as exc:
             tr.emit("search", "主题探索暂未取得材料，可确认关键词后重试", status="warn", detail={"reason": exc.reason})
         options = [axis["label"] for axis in st.topic_map["axes"]]
+        confirmation_timeout = hitl.TIMEOUT_S if inject_fault else None
         tr.emit(
             "planner",
             "暂停：先选方向，或直接改检索词",
@@ -769,13 +779,16 @@ async def _execute(
                 "queries": plan["queries"],
                 "directions": options,
                 "topic_map": st.topic_map,
-                "timeout_s": int(hitl.TIMEOUT_S),
+                "timeout_s": confirmation_timeout,
             },
-            decision="方向决定检索什么，不决定怎么评价；30 秒后自动采用第一个推荐方向",
+            decision="演示模式按倒计时继续" if inject_fault else "等待用户手动确认后继续检索",
         )
         waiting = time.monotonic()
-        ans = await hitl.wait(run_id, {"queries": plan["queries"]}, timeout_s=hitl.TIMEOUT_S)
-        st.deadline += time.monotonic() - waiting
+        ans = await hitl.wait(run_id, {"queries": plan["queries"]}, timeout_s=confirmation_timeout)
+        waited_s = time.monotonic() - waiting
+        st.deadline += waited_s
+        tr.emit("planner", "检索方向等待已结束，继续处理", status="ok",
+                detail={"gate_resolved": "queries", "waited_s": round(waited_s, 3)})
         automatic_direction = ans is None and bool(options)
         if ans is None:
             if options:
@@ -844,7 +857,7 @@ async def _execute(
         await tr.pause(0.2)
 
     seeded_total = len(seeds) if seeds else 0
-    if previous and adjustment.get("retry_fulltext"):
+    if previous and (adjustment.get("retry_fulltext") or adjustment.get("retry_pending")):
         papers, source = [], "仅重试已有论文全文"
     elif seeds:
         # 用户在「找论文」里已经挑过一轮：这里不再搜，直接精读他挑的这几篇。
@@ -879,7 +892,7 @@ async def _execute(
         papers = exploration.merge_candidates(uploads, papers)
     latest_screening = next((r for r in reversed(perf.current().records) if r["stage"] == "screening"), {}) if perf.current() else {}
     st.coverage = exploration.coverage(st.topic_map, papers, cap, latest_screening.get("source_errors"))
-    if papers and not seeds and not adjustment.get("retry_fulltext"):
+    if papers and not seeds and not (adjustment.get("retry_fulltext") or adjustment.get("retry_pending")):
         gaps = [r for r in st.coverage["routes"] if r["count"] < 2]
         extra_queries = list(dict.fromkeys(r["query"] for r in gaps if r["query"] not in plan["queries"]))[:2]
         if extra_queries:

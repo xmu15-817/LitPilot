@@ -4,7 +4,7 @@ import re
 from tools.query_syntax import normalize_query
 
 MAX_ATTEMPTS = 3
-LABELS = {"retry": "原条件重试", "years": "扩大年份补充", "keywords": "扩展关键词补充", "topic": "扩展主题补充"}
+LABELS = {"retry": "原条件重试", "years": "扩大年份补充", "keywords": "扩展关键词补充", "topic": "扩展主题补充", "pending": "处理待完成论文"}
 
 
 def wider_topic(topic):

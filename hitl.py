@@ -21,7 +21,7 @@ def has_pending(run_id: str) -> bool:
     return bool(gate) and not gate["event"].is_set()
 
 
-async def wait(run_id: str, payload: dict, timeout_s: float = TIMEOUT_S) -> dict | None:
+async def wait(run_id: str, payload: dict, timeout_s: float | None = TIMEOUT_S) -> dict | None:
     """挂起当前运行，返回用户的答复；超时返回 None（调用方按默认值继续）。"""
     gate: dict[str, Any] = {
         "event": asyncio.Event(),

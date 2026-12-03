@@ -55,6 +55,37 @@ class GateTest(unittest.TestCase):
 
 
 class ExecutorGateTest(unittest.TestCase):
+    def test_run_mode_waits_for_manual_confirmation_past_demo_timeout(self):
+        run_id = f"hitl-manual-{uuid4().hex[:8]}"
+
+        async def go():
+            with patch.object(executor.hitl, "TIMEOUT_S", 0.02):
+                task = asyncio.create_task(executor.execute(
+                    run_id, "检索增强生成", mock=True, inject_fault=False,
+                    confirm_queries=True, limit=1))
+                try:
+                    for _ in range(500):
+                        if hitl.has_pending(run_id):
+                            break
+                        await asyncio.sleep(0.01)
+                    self.assertTrue(hitl.has_pending(run_id))
+                    await asyncio.sleep(0.1)
+                    self.assertFalse(task.done())
+                    self.assertTrue(hitl.answer(run_id, {"queries": ["retrieval augmented generation"]}))
+                    await task
+                finally:
+                    if not task.done():
+                        task.cancel()
+                        await asyncio.gather(task, return_exceptions=True)
+
+        asyncio.run(go())
+        events = __import__("trace").load_trace(run_id)
+        gate = next(e for e in events if e.get("detail", {}).get("gate") == "queries")
+        self.assertIsNone(gate["detail"]["timeout_s"])
+        self.assertFalse(any(e.get("detail", {}).get("automatic") for e in events))
+        resumed = next(e for e in events if e.get("detail", {}).get("gate_resolved") == "queries")
+        self.assertGreaterEqual(resumed["detail"]["waited_s"], 0.1)
+
     def test_confirmed_queries_replace_plan(self):
         run_id = f"hitl-yes-{uuid4().hex[:8]}"
 
@@ -91,7 +122,7 @@ class ExecutorGateTest(unittest.TestCase):
         async def go():
             with patch.object(executor.hitl, "TIMEOUT_S", 0.1):
                 return await executor.execute(run_id, "检索增强生成", mock=True,
-                                              inject_fault=False, confirm_queries=True)
+                                              inject_fault=True, confirm_queries=True)
 
         asyncio.run(go())
         events = __import__("trace").load_trace(run_id)

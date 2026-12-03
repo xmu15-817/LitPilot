@@ -15,6 +15,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     center.classList.toggle('recovery-open',!panel.hidden&&expanded);
   }
   toggle.addEventListener('click',()=>setExpanded(content.hidden));
+  el('retryPending').addEventListener('click',()=>submit('pending',{}));
   function hide(){panel.hidden=true;center.classList.remove('recovery-open');}
   function reset(){epoch++;data=null;info=null;choice=null;hide();setExpanded(true);}
   wrap('resetStage',reset);wrap('applySession',reset);wrap('syncRunButtons',()=>{if(state.runLive)hide();});
@@ -24,6 +25,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     if(!info){try{const r=await fetch(`/api/runs/${encodeURIComponent(result.run_id)}/recovery`);if(r.ok){const value=await r.json();if(ticket!==epoch)return;info=value;}}catch{}}
     if(info&&result.execution_budget?.partial)info={...info,category:'time_budget',needs_attention:true,reason:'本轮达到时间预算，已保留当前材料。可按原条件继续处理，复用已经完成的论文抽取。'};
     if(ticket!==epoch||state.module!=='review'||state.runId!==result.run_id)return;
+    el('retryPending').disabled=!info?.can_supplement;
     if(!info || (!info.needs_attention&&!(result.scope_history||[]).length)){hide();return;}
     if(localStorage.getItem(`litpilot.recovery.finished.${result.run_id}`)==='1'){hide();return;}
     render();
@@ -51,10 +53,11 @@ document.addEventListener('DOMContentLoaded',()=>{
   }
   async function submit(kind,changes){
     if(busy||!data||!info?.can_supplement)return;const parent=data,owner=activeSession(),sessionId=state.sessionId;
-    const difference=kind==='years'?`${yearsText(parent.recent_years??5)} → ${yearsText(changes.recent_years)}`:kind==='topic'?`主题「${parent.search_topic||parent.topic}」→「${changes.topic}」`:kind==='keywords'?`检索式更新为：\n${changes.queries.join('\n')}`:'条件不变，重试本轮失败步骤。';
+    const difference=kind==='years'?`${yearsText(parent.recent_years??5)} → ${yearsText(changes.recent_years)}`:kind==='topic'?`主题「${parent.search_topic||parent.topic}」→「${changes.topic}」`:kind==='keywords'?`检索式更新为：\n${changes.queries.join('\n')}`:kind==='pending'?'保留本轮候选，只处理待完成的论文，复用已完成抽取。':'条件不变，重试本轮失败步骤。';
     busy=true;
     try{
-      if(!await askConfirmation(`确认补搜？\n原题：${parent.topic}\n${difference}\n保留已有 ${parent.papers.length} 篇，最多新增3篇，已完成抽取的论文会复用。\n扩展主题中的背景材料单列；不会自动继续扩大范围。`))return;
+      const confirmation=kind==='pending'?`继续处理待完成论文？\n原题：${parent.topic}\n${difference}\n本次不新增候选论文。`:`确认补搜？\n原题：${parent.topic}\n${difference}\n保留已有 ${parent.papers.length} 篇，最多新增3篇，已完成抽取的论文会复用。\n扩展主题中的背景材料单列；不会自动继续扩大范围。`;
+      if(!await askConfirmation(confirmation))return;
       if(!state.sessions.review.includes(owner))return;
       const body={kind,...changes,additional_limit:3,processing_budget_s:window.processingBudgetSeconds?.(),uploads:(owner.uploads||[]).map(u=>u.paper)};
       const key=`litpilot.recovery.pending.${parent.run_id}`,signature=JSON.stringify(body);let previous;
@@ -62,6 +65,7 @@ document.addEventListener('DOMContentLoaded',()=>{
       body.request_id=previous?.signature===signature?previous.request_id:crypto.randomUUID();
       localStorage.setItem(key,JSON.stringify({signature,request_id:body.request_id}));
       el('recoveryContent').querySelectorAll('button').forEach(b=>b.disabled=true);
+      el('retryPending').disabled=true;
       const r=await fetch(`/api/runs/${encodeURIComponent(parent.run_id)}/supplement`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
       const response=await r.json();if(!r.ok){if(r.status<500)localStorage.removeItem(key);throw Error(response.detail||'补搜启动失败');}
       localStorage.removeItem(key);owner.runs=owner.runs||[];
@@ -70,6 +74,6 @@ document.addEventListener('DOMContentLoaded',()=>{
       if(state.module!=='review'||state.sessionId!==sessionId||state.runId!==parent.run_id)return;
       resetStage();state.runId=response.run_id;state.runLive=true;state.paused=false;showView('steps');startStepClock();syncRunButtons();renderRuns();listen(response.run_id);
     }catch(e){notify(e.message,{error:true});if(data?.run_id===parent.run_id)render();}
-    finally{busy=false;}
+    finally{busy=false;el('retryPending').disabled=!info?.can_supplement;}
   }
 });

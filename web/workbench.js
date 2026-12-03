@@ -6,14 +6,50 @@ const Workbench = (() => {
     if (node === 'memory' && /写入记忆/.test(event.title || '')) return 4;
     return {planner:0,search:0,memory:0,fetch:1,parse:1,extract:2,verify:3,critic:3,table:4,synth:4,done:4}[node] ?? null;
   }
+  function timing(events, live, now = Date.now()) {
+    const intervals = [], seen = new Set(); let waitingAt = null, lastAt = now, terminal = false;
+    for (const ev of events) {
+      if (ev.seq && seen.has(ev.seq)) continue;
+      if (ev.seq) seen.add(ev.seq);
+      const at = Date.parse(ev.ts) || ev.receivedAt || now, detail = ev.detail || {};
+      lastAt = at;
+      if (detail.gate === 'queries') waitingAt ??= at;
+      else if (waitingAt !== null && (detail.gate_resolved === 'queries' || ev.node === 'done'
+        || (ev.tool !== 'timing' && (detail.queries || detail.direction || detail.automatic)))) {
+        intervals.push([waitingAt, Math.max(waitingAt, at)]); waitingAt = null;
+      }
+      terminal ||= ev.node === 'done';
+    }
+    const end = live && !terminal ? now : lastAt;
+    const waiting = waitingAt !== null && live && !terminal;
+    if (waitingAt !== null) intervals.push([waitingAt, Math.max(waitingAt, end)]);
+    const seconds = (start, until = end) => {
+      if (start == null || !Number.isFinite(until)) return 0;
+      const excluded = intervals.reduce((sum,[a,b]) => sum + Math.max(0, Math.min(b,until)-Math.max(a,start)),0);
+      return Math.max(0, (until-start-excluded)/1000);
+    };
+    return {waiting, end, seconds};
+  }
   function summarize(events, live, now = Date.now()) {
+    const clock = timing(events, live, now);
     const result = phases.map(label => ({label, first:null,last:null,papers:new Set(),warn:false,seen:false}));
-    const seen = new Set(); let terminal = false;
+    const seen = new Set(), pending = new Map(); let terminal = false, current = 0;
     for (const ev of events) {
       if (ev.seq && seen.has(ev.seq)) continue;
       if (ev.seq) seen.add(ev.seq);
       terminal ||= ev.node === 'done';
       const i = phaseOf(ev.node, ev); if (i === null) continue;
+      if (ev.tool !== 'timing') current = i;
+      const paperId = ev.detail?.paper_id;
+      if (ev.detail?.partial) pending.clear();
+      if (paperId && ev.tool !== 'timing') {
+        if (ev.node === 'fetch' && ev.status === 'info') pending.set(paperId, 1);
+        if (ev.node === 'extract' && ev.status === 'info') pending.set(paperId, 2);
+        if (ev.node === 'critic' && ev.status === 'warn' && !ev.detail?.skipped_retry) pending.set(paperId, 3);
+        if (['extract', 'verify'].includes(ev.node) && ['ok', 'warn', 'retry', 'error'].includes(ev.status) && !(ev.status === 'retry' && ev.detail?.reason)) pending.delete(paperId);
+        if (ev.node === 'critic' && (['ok', 'error'].includes(ev.status) || ev.detail?.skipped_retry)) pending.delete(paperId);
+        if (ev.node === 'fetch' && ev.status === 'error') pending.delete(paperId);
+      }
       const p = result[i], at = Date.parse(ev.ts) || ev.receivedAt || now;
       p.seen = true; p.first = p.first === null ? at : Math.min(p.first, at); p.last = Math.max(p.last || at, at);
       if (ev.detail?.paper_id) p.papers.add(ev.detail.paper_id);
@@ -21,13 +57,13 @@ const Workbench = (() => {
       for (const row of Array.isArray(ev.detail?.rows) ? ev.detail.rows : []) if (row.paper_id) p.papers.add(row.paper_id);
       p.warn ||= ['error','warn'].includes(ev.status);
     }
-    const reached = result.reduce((n,p,i) => p.seen ? i : n, 0);
+    const activePhases = new Set([...pending.values(), current]);
     return result.map((p,i) => {
       const laterStarts = result.slice(i+1).filter(q => q.first !== null).map(q => q.first);
-      const active = live && !terminal && i === reached;
-      // Parallel tools report their own durations in the log. Cards show elapsed wall time.
+      const active = live && !terminal && activePhases.has(i);
+      // Phase clocks exclude direction-selection waits, including replayed waits.
       const end = active ? now : Math.max(p.last ?? 0, laterStarts.length ? Math.min(...laterStarts) : 0);
-      const seconds = p.first === null ? 0 : Math.max(0,(end-p.first)/1000);
+      const seconds = p.first === null ? 0 : clock.seconds(p.first,end);
       return {label:p.label,count:p.papers.size,seconds,
         state:!p.seen ? 'pending' : active ? 'active' : p.warn ? 'warn' : 'done'};
     });
@@ -58,7 +94,7 @@ const Workbench = (() => {
     if(search?.detail?.source!=='failed')return '';
     return events.findLast(e=>e.node==='search'&&e.status==='error'&&e.detail?.reason)?.detail.reason||'检索未取得可用材料，请查看下方错误记录。';
   }
-  return {phases, phaseOf, summarize, matches, csvCell, parseGateQueries, gateOptions, reviewFailure};
+  return {phases, phaseOf, timing, summarize, matches, csvCell, parseGateQueries, gateOptions, reviewFailure};
 })();
 if (typeof module !== 'undefined') module.exports = Workbench;
 
@@ -224,20 +260,19 @@ if (typeof module !== 'undefined') module.exports = Workbench;
       if(!el('phaseProgress').children.length) phases.forEach((p,i)=>{const b=document.createElement('button');b.className='phase';b.type='button';b.onclick=()=>showLogs(i);b.innerHTML=`<strong>${i+1} · ${p.label}</strong><small></small><small></small>`;el('phaseProgress').append(b);});
       const labels={pending:'未开始',active:'进行中',done:'已完成',warn:'含待处理项'};
       updateTotal(phases);
-      phases.forEach((p,i)=>{const b=el('phaseProgress').children[i];b.dataset.state=p.state;b.setAttribute('aria-pressed',String(logPhase===i));b.setAttribute('aria-label',`${p.label}，${labels[p.state]}，${p.count}篇，点击${logPhase===i?'恢复全部日志':'查看此阶段日志'}`);b.title='阶段历时包含等待及重试，不同论文的处理阶段可重叠。';b.querySelectorAll('small')[0].textContent=`${p.count} 篇 · ${labels[p.state]}`;b.querySelectorAll('small')[1].textContent=p.state==='pending'?'—':`历时 ${fmtSecs(p.seconds,true)}`;});
+      phases.forEach((p,i)=>{const b=el('phaseProgress').children[i];b.dataset.state=p.state;b.setAttribute('aria-pressed',String(logPhase===i));b.setAttribute('aria-label',`${p.label}，${labels[p.state]}，${p.count}篇，点击${logPhase===i?'恢复全部日志':'查看此阶段日志'}`);b.title='阶段计时包含处理与重试，不计选择方向的等待。';b.querySelectorAll('small')[0].textContent=`${p.count} 篇 · ${labels[p.state]}`;b.querySelectorAll('small')[1].textContent=p.state==='pending'?'—':`历时 ${fmtSecs(p.seconds,true)}`;});
       return phases;
     }
     function updateTotal(phases) {
       const box = el('stepTotal'); if (!box) return;
       if (!events.length) { box.textContent = ''; box.dataset.state = ''; return; }
-      const last = events.at(-1);
-      const end = state.runLive && last?.node !== 'done' ? Date.now() : (Date.parse(last?.ts) || last.receivedAt);
-      const total = startedAt ? Math.max(0, Math.floor((end - startedAt) / 1000)) : 0;
-      const active = phases.find(p => p.state === 'active');
+      const clock = Workbench.timing(events,state.runLive);
+      const total = Math.floor(clock.seconds(startedAt));
+      const active = phases.filter(p => p.state === 'active').map(p => p.label).join('、');
       box.dataset.state = active ? 'active' : 'done';
-      box.textContent = active
-        ? `· ${active.label}中，已用 ${fmtSecs(total, true)} · 阶段可并行，历时有重叠`
-        : `· 共用时 ${fmtSecs(total, true)} · 阶段可并行，历时有重叠`;
+      box.textContent = clock.waiting ? `· 等待选择方向，计时暂停 · 已用 ${fmtSecs(total,true)}` : active
+        ? `· ${active}中，已用 ${fmtSecs(total, true)}`
+        : `· 共用时 ${fmtSecs(total, true)}`;
     }
 
     function updateBar() {
@@ -256,8 +291,7 @@ if (typeof module !== 'undefined') module.exports = Workbench;
       else if(!active&&state.module==='review'&&result?.recovery?.needs_attention)label=['network','fulltext','invalid_query'].includes(result.recovery.category)?'本轮存在缺口 · 已保留材料':'材料不足 · 可调整补搜';
       if(!active&&state.module==='review'&&result?.execution_budget?.partial)label='已收尾 · 部分材料待补充';
       el('runbarPhase').textContent=label;el('runbar').dataset.status=active?(state.paused?'paused':'running'):(last?.status==='error'||failure?'error':'idle');
-      const now=active?Date.now():(Date.parse(last?.ts)||startedAt);
-      const seconds=startedAt&&now?Math.max(0,Math.floor((now-startedAt)/1000)):0;
+      const seconds=Math.floor(Workbench.timing(events,active).seconds(startedAt));
       el('runbarTime').textContent=`${String(Math.floor(seconds/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}`;
       el('demoBadge').hidden=!el('mockToggle').checked;
       el('runBtn').hidden=!['review','find'].includes(state.module);
@@ -283,7 +317,9 @@ if (typeof module !== 'undefined') module.exports = Workbench;
     wrap('pushEvent',ev=>{
       if(ev.seq && events.some(e=>e.seq===ev.seq))return;
       const at=Date.parse(ev.ts)||Date.now();startedAt=startedAt===null?at:Math.min(startedAt,at);
-      events.push({...ev,receivedAt:Date.now()});renderLogs();updateBar();
+      events.push({...ev,receivedAt:Date.now()});
+      if(!el('gatePanel').hidden&&!Workbench.timing(events,state.runLive).waiting)closeGate();
+      renderLogs();updateBar();
     });
     wrap('resetStage',()=>{events=[];logPhase=null;followLogs=true;syncFollow();currentRun=null;startedAt=null;snapshot=null;reviewIndex=-1;reviewEpoch++;result=null;el('paperDetails').hidden=true;el('runs').hidden=false;el('tableTools').hidden=true;renderLogs(true);updateBar();});
     wrap('syncRunButtons',updateBar); wrap('applySession',()=>{drawer(false);updateBar();});
