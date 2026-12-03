@@ -343,13 +343,16 @@ dialog::backdrop { background:var(--scrim); }
 .sc-row .btn { min-width: 58px; }
 .shortcut-foot { display: flex; justify-content: space-between; gap: 10px; }
 
-/* 演示模式 / 处理时间预算：并排一行，宽度各半 */
-.settings-menu-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 4px; }
-.settings-menu-row button {
-  justify-content: center; padding: 8px 6px; font-size: 12.5px; white-space: nowrap;
+/* 演示模式：整行占满；处理时间预算收成框内右侧的下划线「设置」 */
+.settings-mode-row { position: relative; display: block; margin-top: 4px; }
+.settings-mode-row [data-act="fault-mode"] { width: 100%; justify-content: flex-start; padding-right: 52px; }
+.settings-mode-row .inline-setting {
+  position: absolute; right: 12px; top: 50%; transform: translateY(-50%);
+  width: auto; padding: 2px 0; border: 0; border-radius: 0; background: transparent;
+  font-size: 12px; line-height: 1.2; color: var(--muted);
+  text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
 }
-/* 运行模式下只剩「运行 / 演示模式」一个按钮：让它独占整行，别留半格空白 */
-.settings-menu-row button:only-child { grid-column: 1 / -1; }
+.settings-mode-row .inline-setting:hover { color: var(--accent); background: transparent; }
 
 /* Text actions share a visible boundary in both themes. */
 details > summary {
