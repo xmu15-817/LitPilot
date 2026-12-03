@@ -2032,13 +2032,12 @@ function groupIsOpen(g) {
 
 function fmtSecs(secs, precise) {
   const s = Math.max(0, secs);
-  if (s < 60) {
-    // 已完成的短步骤显示一位小数，否则快的一步全是"0 秒"，看着像没计时
-    if (precise && s < 10) return `${s.toFixed(1)} 秒`;
-    return `${Math.round(s)} 秒`;
-  }
-  const m = Math.floor(s / 60);
-  return `${m} 分 ${Math.round(s % 60)} 秒`;
+  // 1 秒以上一律取整：实时跳动的小数没有意义，结束后也不该留一位小数
+  if (s < 1) return precise ? `${s.toFixed(1)} 秒` : `${Math.round(s)} 秒`;
+  const total = Math.round(s);
+  if (total < 60) return `${total} 秒`;
+  const m = Math.floor(total / 60);
+  return `${m} 分 ${total % 60} 秒`;
 }
 
 /* 步骤名后面的用时：跑着写"执行中，已用"，跑完写"已完成，用时"。

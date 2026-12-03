@@ -345,6 +345,17 @@ dialog::backdrop { background:var(--scrim); }
 .sc-row .btn { min-width: 58px; }
 .shortcut-foot { display: flex; justify-content: space-between; gap: 10px; }
 
+/* 演示模式：整行占满；处理时间预算收成框内右侧的下划线「设置」 */
+.settings-mode-row { position: relative; display: block; margin-top: 4px; }
+.settings-mode-row [data-act="fault-mode"] { width: 100%; justify-content: flex-start; padding-right: 52px; }
+.settings-mode-row .inline-setting {
+  position: absolute; right: 12px; top: 50%; transform: translateY(-50%);
+  width: auto; padding: 2px 0; border: 0; border-radius: 0; background: transparent;
+  font-size: 12px; line-height: 1.2; color: var(--muted);
+  text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+}
+.settings-mode-row .inline-setting:hover { color: var(--accent); background: transparent; }
+
 /* Text actions share a visible boundary in both themes. */
 details > summary {
   width:fit-content; max-width:100%; min-height:32px; padding:4px 10px;

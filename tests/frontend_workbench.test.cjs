@@ -2,7 +2,25 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs');
 const {join}=require('node:path');
+const vm=require('node:vm');
 const {timing,summarize,matches,csvCell,parseGateQueries,gateOptions,reviewFailure}=require('../web/workbench.js');
+
+test('the stale-stream safeguard preserves a long manual wait but stops an abandoned task clock',()=>{
+  const source=readFileSync(join(__dirname,'../web/workbench.js'),'utf8');
+  const clockSource=source.slice(source.indexOf('const STALE_MS ='),source.indexOf('    function updateProgress()'));
+  const now=Date.parse('2026-12-04T10:00:00Z'),old=new Date(now-600000).toISOString();
+  const context=vm.createContext({state:{runLive:true},events:[{node:'search',ts:old}],Date:class extends Date {static now(){return now;}},Workbench:{timing}});
+  vm.runInContext(clockSource,context);
+  assert.equal(context.liveNow(),false);
+  context.events.push({node:'planner',ts:old,detail:{gate:'queries',timeout_s:null}});
+  assert.equal(context.liveNow(),true);
+  context.events.push({node:'planner',ts:old,detail:{gate_resolved:'queries'}});
+  assert.equal(context.liveNow(),false);
+  context.events.push({node:'search',ts:new Date(now-1000).toISOString()});
+  assert.equal(context.liveNow(),true);
+  context.state.runLive=false;
+  assert.equal(context.liveNow(),false);
+});
 
 test('direction selection freezes total and phase clocks across replay, then resumes without counting the wait',()=>{
   const base=Date.parse('2026-12-04T00:00:00Z');

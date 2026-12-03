@@ -254,9 +254,21 @@ if (typeof module !== 'undefined') module.exports = Workbench;
     function syncFollow(){el('logFollow').setAttribute('aria-pressed',String(followLogs));el('logFollow').textContent=followLogs?'跟随最新':'继续跟随';}
     el('logFollow').onclick=()=>{followLogs=!followLogs;syncFollow();if(followLogs)el('logViewport').scrollTop=el('logViewport').scrollHeight;};
     el('logViewport').addEventListener('scroll',()=>{const v=el('logViewport');if(followLogs&&v.scrollHeight-v.clientHeight-v.scrollTop>48){followLogs=false;syncFollow();}});
-    wrap('showView',()=>{updateTotal(Workbench.summarize(events,state.runLive));if(followLogs)requestAnimationFrame(()=>{if(!el('stepsCard').hidden)el('logViewport').scrollTop=el('logViewport').scrollHeight;});});
+    wrap('showView',()=>{updateTotal(Workbench.summarize(events,liveNow()));if(followLogs)requestAnimationFrame(()=>{if(!el('stepsCard').hidden)el('logViewport').scrollTop=el('logViewport').scrollHeight;});});
+    // 页面开着过夜、SSE 早已断开时，state.runLive 可能还停在 true。
+    // 只要两分钟没有新事件，就不再把它当"正在跑"，秒表停在最后一个事件上。
+    const STALE_MS = 120000;
+    function liveNow() {
+      if (!state.runLive) return false;
+      // Manual direction selection can legitimately wait longer than the stale limit.
+      if (Workbench.timing(events,true).waiting) return true;
+      const last = events.at(-1); if (!last) return true;
+      const ts = Date.parse(last.ts) || last.receivedAt || 0;
+      return !ts || (Date.now() - ts) < STALE_MS;
+    }
+
     function updateProgress() {
-      const phases=Workbench.summarize(events,state.runLive);
+      const phases=Workbench.summarize(events,liveNow());
       if(!el('phaseProgress').children.length) phases.forEach((p,i)=>{const b=document.createElement('button');b.className='phase';b.type='button';b.onclick=()=>showLogs(i);b.innerHTML=`<strong>${i+1} · ${p.label}</strong><small></small><small></small>`;el('phaseProgress').append(b);});
       const labels={pending:'未开始',active:'进行中',done:'已完成',warn:'含待处理项'};
       updateTotal(phases);
@@ -266,13 +278,13 @@ if (typeof module !== 'undefined') module.exports = Workbench;
     function updateTotal(phases) {
       const box = el('stepTotal'); if (!box) return;
       if (!events.length) { box.textContent = ''; box.dataset.state = ''; return; }
-      const clock = Workbench.timing(events,state.runLive);
+      const clock = Workbench.timing(events,liveNow());
       const total = Math.floor(clock.seconds(startedAt));
       const active = phases.filter(p => p.state === 'active').map(p => p.label).join('、');
       box.dataset.state = active ? 'active' : 'done';
-      box.textContent = clock.waiting ? `· 等待选择方向，计时暂停 · 已用 ${fmtSecs(total,true)}` : active
-        ? `· ${active}中，已用 ${fmtSecs(total, true)}`
-        : `· 共用时 ${fmtSecs(total, true)}`;
+      box.textContent = clock.waiting ? `（等待选择方向，计时暂停，已用 ${fmtSecs(total,true)}）` : active
+        ? `（${active}中，已用 ${fmtSecs(total, true)}）`
+        : `（共用时 ${fmtSecs(total, true)}）`;
     }
 
     function updateBar() {
@@ -291,7 +303,7 @@ if (typeof module !== 'undefined') module.exports = Workbench;
       else if(!active&&state.module==='review'&&result?.recovery?.needs_attention)label=['network','fulltext','invalid_query'].includes(result.recovery.category)?'本轮存在缺口 · 已保留材料':'材料不足 · 可调整补搜';
       if(!active&&state.module==='review'&&result?.execution_budget?.partial)label='已收尾 · 部分材料待补充';
       el('runbarPhase').textContent=label;el('runbar').dataset.status=active?(state.paused?'paused':'running'):(last?.status==='error'||failure?'error':'idle');
-      const seconds=Math.floor(Workbench.timing(events,active).seconds(startedAt));
+      const seconds=Math.floor(Workbench.timing(events,liveNow()).seconds(startedAt));
       el('runbarTime').textContent=`${String(Math.floor(seconds/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}`;
       el('demoBadge').hidden=!el('mockToggle').checked;
       el('runBtn').hidden=!['review','find'].includes(state.module);
@@ -315,6 +327,9 @@ if (typeof module !== 'undefined') module.exports = Workbench;
       lastLive=active;
     }
     wrap('pushEvent',ev=>{
+      // 换了新一轮：上一轮的事件不能混进这次的计时里（否则会算出几十小时）
+      if(ev.run_id && currentRun && ev.run_id!==currentRun){events.length=0;startedAt=null;}
+      if(ev.run_id)currentRun=ev.run_id;
       if(ev.seq && events.some(e=>e.seq===ev.seq))return;
       const at=Date.parse(ev.ts)||Date.now();startedAt=startedAt===null?at:Math.min(startedAt,at);
       events.push({...ev,receivedAt:Date.now()});
