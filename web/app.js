@@ -2285,21 +2285,57 @@ function coverageHtml(report) {
 }
 
 function beginnerSummaryHtml(summary, data) {
-  if (!summary?.version) return "";
+  if (!summary?.version && !data.topic && !(data.table || []).length) return "";
+  summary = summary?.version ? summary : { sections: {}, note: "按本轮论文整理，展开依据可查看引句与页码。" };
   const claims = new Map((data.claims || []).map((c) => [c.claim_id, c]));
   const papers = new Map((data.papers || []).map((p, i) => [p.paper_id, { ...p, index: i }]));
-  const titles = { overview: "先理解这个主题", concepts: "关键概念", routes: "研究路线", synthesis: "综合总结", disagreements: "分歧与可能解释", reading_order: "建议阅读顺序" };
+  const rows = new Map((data.table || []).filter(r => r.scope_role !== "background").map(r => [r.paper_id, r]));
+  const sections = summary.sections || {};
+  const excerpt = (value, limit = 100) => {
+    const text = String(value || "尚未提供");
+    if (text.length <= limit) return `<p>${esc(text)}</p>`;
+    const sentence = text.slice(0, limit).search(/[。！？]/);
+    const end = sentence >= 0 ? sentence + 1 : limit;
+    return `<p>${esc(text.slice(0, end))}</p><details class="analysis-more"><summary>展开说明</summary><p>${esc(text.slice(end))}</p></details>`;
+  };
   const proof = (ids) => (ids || []).map((id) => {
     const c = claims.get(id), p = c && papers.get(c.paper_id), ev = c?.evidence;
     if (!c || !p || !ev) return "";
     const url = p.pdf_path && Number.isInteger(ev.page) && ev.page > 0 ? `/api/runs/${encodeURIComponent(data.run_id)}/papers/${p.index}/pdf#page=${ev.page}` : "";
-    return `<div><strong>${esc(p.title)}</strong><p>${esc(c.text)}</p><blockquote>${esc(ev.quote || "")}</blockquote>${url ? `<a href="${url}" target="_blank" rel="noopener">打开原文第 ${ev.page} 页</a>` : ""}</div>`;
+    return `<div class="analysis-source"><strong>${esc(p.title)}</strong><span class="analysis-state">原文引句 · ${Number.isInteger(ev.page) && ev.page > 0 ? `第 ${ev.page} 页` : "页码待定位"}</span><p>${esc(c.text)}</p><blockquote>${esc(ev.quote || "")}</blockquote>${url ? `<a href="${url}" target="_blank" rel="noopener">打开原文第 ${ev.page} 页</a>` : ""}</div>`;
   }).join("");
-  return `<h3>主题入门与分析</h3><p class="hint">${esc(summary.note || "")}</p>` + Object.entries(titles).map(([key, title]) => {
-    const blocks = summary.sections?.[key] || [];
-    if (!blocks.length) return "";
-    return `<section><h4>${title}</h4>${blocks.map((b) => `<article><p>${b.kind === "interpretation" ? '<strong>可能解释，待核对。</strong>' : ""}${esc(b.text)}</p><details><summary>查看原文依据</summary>${proof(b.claim_ids)}</details></article>`).join("")}</section>`;
+  const evidence = (ids) => {
+    const refs = [...new Set(ids || [])].filter(id => claims.get(id)?.evidence && papers.has(claims.get(id).paper_id));
+    const count = new Set(refs.map(id => claims.get(id).paper_id)).size;
+    return refs.length ? `<details class="analysis-evidence"><summary>依据 · ${count} 篇</summary>${proof(refs)}</details>` : '<span class="analysis-state">暂无可定位依据</span>';
+  };
+  const blocks = (items = [], concepts = false) => items.map(b => {
+    const text = String(b.text || "");
+    const separator = concepts ? text.search(/[：:]/) : -1;
+    const named = separator > 0 && separator <= 30;
+    return `<article class="analysis-item"><div class="analysis-item-head">${named ? `<h4>${esc(text.slice(0, separator))}</h4>` : ""}<span class="analysis-state">${b.kind === "interpretation" ? "可能解释，待核对" : b.kind === "reading" ? "阅读建议" : "机器归纳"}</span></div>${excerpt(named ? text.slice(separator + 1) : text, concepts ? 85 : 140)}${evidence(b.claim_ids)}</article>`;
   }).join("");
+  const routes = sections.routes?.length ? sections.routes : [...rows.values()].map(row => ({
+    text: row.key_findings || row.method || row.review_scope || "尚未整理研究发现",
+    paper_ids: [row.paper_id],
+    claim_ids: (data.claims || []).filter(c => c.paper_id === row.paper_id && ["A", "B"].includes(c.level)).map(c => c.claim_id)
+  }));
+  const routeRows = routes.map(route => {
+    const ids = [...new Set([...(route.paper_ids || []), ...(route.claim_ids || []).map(id => claims.get(id)?.paper_id)])];
+    const related = ids.map(id => rows.get(id)).filter(Boolean);
+    if (!related.length) return "";
+    return `<tr><th scope="row">${related.map(row => `<strong>${esc(row.title)}</strong>${excerpt(row.method || row.review_scope || "研究路线待确认", 70)}`).join("")}</th><td>${excerpt(related.map(row => row.task || row.review_scope || "研究问题待确认").join("；"), 90)}</td><td>${excerpt(related.map(row => row.dataset || row.taxonomy || row.review_scope || "材料信息待补充").join("；"), 90)}</td><td><span class="analysis-state">机器归纳</span>${excerpt(route.text, 100)}${evidence(route.claim_ids)}</td><td>${excerpt(related.map(row => row.limitation || "限制条件尚待核对原文").join("；"), 90)}</td></tr>`;
+  }).join("");
+  const finding = sections.synthesis?.[0] || sections.overview?.[0];
+  const gaps = data.judgement?.gaps || [];
+  return `<section class="analysis-brief"><h3>主题概览</h3><div class="analysis-brief-grid"><article><h4>研究问题</h4>${excerpt(data.research_brief?.question || data.topic, 100)}</article><article><h4>本轮主要发现</h4><span class="analysis-state">机器归纳</span>${excerpt(finding?.text || "本轮尚无足够材料形成综合发现", 110)}${evidence(finding?.claim_ids)}</article><article><h4>材料限制</h4>${excerpt(gaps[0] || summary.note || "本轮材料覆盖与实验条件仍需核对", 110)}</article></div></section>
+    ${sections.concepts?.length ? `<section class="analysis-section"><h3>关键概念</h3><div class="analysis-concepts">${blocks(sections.concepts, true)}</div></section>` : ""}
+    ${routeRows ? `<section class="analysis-section"><h3>研究路线对比</h3><div class="analysis-routes-scroll" role="region" aria-label="研究路线对比" tabindex="0"><table class="analysis-routes"><thead><tr><th>研究路线 / 论文</th><th>研究什么</th><th>使用什么材料</th><th>得到什么发现</th><th>有什么限制</th></tr></thead><tbody>${routeRows}</tbody></table></div></section>` : ""}
+    ` + [["overview", "主题解释"], ["synthesis", "本轮综合结论"], ["disagreements", "分歧与可能解释"]].map(([key, title]) =>
+      sections[key]?.length ? key === "overview"
+        ? `<details class="analysis-reading"><summary>${title}</summary>${blocks(sections[key])}</details>`
+        : `<section class="analysis-section"><h3>${title}</h3>${blocks(sections[key])}</section>` : ""
+    ).join("") + (sections.reading_order?.length ? `<details class="analysis-reading"><summary>建议阅读顺序</summary>${blocks(sections.reading_order)}</details>` : "");
 }
 
 function cellEvidenceHtml(value, evidence, pdfUrl, extra = "") {

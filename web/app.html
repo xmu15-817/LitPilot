@@ -6,7 +6,7 @@
 <title>LitPilot · 工作台</title>
 <link rel="icon" type="image/png" href="/web/logo.png?v=1" />
 <link rel="stylesheet" href="/web/style.css?v=logo2" />
-<link rel="stylesheet" href="/web/workbench.css?v=sc2" />
+<link rel="stylesheet" href="/web/workbench.css?v=reading-layout1" />
 <script src="/web/theme-init.js?v=2"></script>
 </head>
 <body>
@@ -228,10 +228,39 @@
         </div>
         <div class="stage-body">
           <section id="beginnerOverview" class="beginner-overview" hidden></section>
+          <p class="conclusion" id="conclusion" hidden></p>
+          <section class="judge" id="judgeBlock" hidden>
+            <h3 class="judge-title">本轮材料观察与待验证方向 <span class="muted" id="judgeSource"></span></h3>
+            <p class="hint" id="researchScope"></p>
+            <div class="judge-grid">
+              <div class="j-block">
+                <h4><span class="dot ok"></span>本轮材料观察</h4>
+                <ul id="jConsensus"></ul>
+              </div>
+              <div class="j-block">
+                <h4><span class="dot warn"></span>可比性限制</h4>
+                <ul id="jDivergence"></ul>
+              </div>
+              <div class="j-block">
+                <h4><span class="dot gap"></span>本轮材料缺口</h4>
+                <ul id="jGaps"></ul>
+              </div>
+            </div>
+            <div class="inspire" id="hypothesisBlock" hidden>
+              <h4>待验证问题 <span class="muted">包含对应材料和扩大检索、原文核验步骤</span></h4>
+              <ul id="jHypotheses"></ul>
+            </div>
+            <div class="inspire" id="inspireBlock" hidden>
+              <h4>候选实验 <span class="muted">尚未验证可行性与新颖性，须由导师复核</span></h4>
+              <ul id="jInspiration"></ul>
+            </div>
+          </section>
+
           <details id="topicMapResults" class="topic-map" hidden></details>
           <details id="coverageResults" class="coverage-report" hidden></details>
           <details id="searchScreening" hidden></details>
           <p id="scopeSummary" class="scope-summary" hidden></p>
+          <h3 class="paper-table-heading">逐篇论文表</h3>
           <p class="hint" id="experimentHint"></p>
           <div class="table-tools" id="tableTools" hidden><div class="filter-chips" role="group" aria-label="筛选对比表">
             <button class="chip" data-table-filter="grade" aria-pressed="false" type="button">只看 A 级</button>
@@ -257,7 +286,6 @@
             </table></div>
           </details>
           <details id="expandedScopePanel" class="expanded-scope" hidden><summary>扩展主题背景材料 <span id="expandedScopeCount"></span></summary><p class="hint">这些材料来自更宽的主题，未通过原题相关性约束，单列供了解背景，不纳入原题结论。</p><div class="table-scroll"><table><thead><tr><th>论文</th><th>年份</th><th>方法 / 讨论范围</th><th>数据集 / 分类</th><th>指标 / 主要观点</th><th>引句定位</th><th>获取</th></tr></thead><tbody id="scopeBody"></tbody></table></div></details>
-          <p class="conclusion" id="conclusion" hidden></p>
           <details id="reviewTimings" hidden></details>
           <details id="comparability"></details>
           <details id="studyGuide" class="learning-panel" hidden open><summary>下一步怎么读、怎么写</summary><div id="studyGuideBody"></div></details>
@@ -268,33 +296,6 @@
             <div class="follow-row">
               <input id="followInput" type="text" placeholder="或者自己写一个方向，回车继续" />
               <button id="followBtn" class="ghost-primary">继续</button>
-            </div>
-          </section>
-
-          <section class="judge" id="judgeBlock" hidden>
-            <h3 class="judge-title">本轮材料观察与待验证方向 <span class="muted" id="judgeSource"></span></h3>
-            <p class="hint" id="researchScope"></p>
-            <div class="judge-grid">
-              <div class="j-block">
-                <h4><span class="dot ok"></span>本轮材料观察</h4>
-                <ul id="jConsensus"></ul>
-              </div>
-              <div class="j-block">
-                <h4><span class="dot warn"></span>可比性限制</h4>
-                <ul id="jDivergence"></ul>
-              </div>
-              <div class="j-block">
-                <h4><span class="dot gap"></span>本轮材料缺口</h4>
-                <ul id="jGaps"></ul>
-              </div>
-            </div>
-            <div class="inspire" id="hypothesisBlock" hidden>
-              <h4>待验证问题 <span class="muted">包含对应材料和扩大检索、原文核验步骤</span></h4>
-              <ul id="jHypotheses"></ul>
-            </div>
-            <div class="inspire" id="inspireBlock" hidden>
-              <h4>候选实验 <span class="muted">尚未验证可行性与新颖性，须由导师复核</span></h4>
-              <ul id="jInspiration"></ul>
             </div>
           </section>
 
@@ -499,7 +500,7 @@
 <div id="toastRegion" class="toast-region" role="status" aria-live="polite"></div>
 <nav id="mobileTabs" class="mobile-tabs" aria-label="模块导航"><button data-module="find" type="button">找论文</button><button data-module="review" type="button">写综述</button><button data-module="verify" type="button">核对论文</button><button data-module="chat" type="button">问 AI</button></nav>
 <script src="/web/workbench.js?v=phase-clock2"></script>
-<script src="/web/app.js?v=recovery1"></script>
+<script src="/web/app.js?v=reading-layout1"></script>
 <script src="/web/recovery.js?v=2"></script>
 </body>
 </html>

@@ -180,3 +180,24 @@ test('beginner comparison labels interpretation and opens its own PDF evidence',
   assert.match(html, /\/api\/runs\/r\/papers\/0\/pdf#page=3/);
   assert.equal(context.beginnerSummaryHtml({}, {}), '');
 });
+
+test('compact reading layout preserves expanded text and separates background from route comparisons', () => {
+  const html = context.beginnerSummaryHtml({ version: 1, sections: {
+    concepts: [{ text: '概念：' + '概念说明'.repeat(50) + '保留末尾内容', claim_ids: ['a', 'b'] }],
+    routes: [{ text: '研究发现', paper_ids: ['p', 'background'], claim_ids: ['a', 'b'] }]
+  } }, { topic: '<topic>', run_id: 'r', table: [
+    { paper_id: 'p', title: 'Original paper', task: 'Specific task', dataset: 'Data', limitation: 'Limited sample' },
+    { paper_id: 'background', title: 'Excluded background', scope_role: 'background' }
+  ], papers: [{ paper_id: 'p', title: 'Original paper' }], claims: [
+    { claim_id: 'a', paper_id: 'p', evidence: { quote: 'First quote' } },
+    { claim_id: 'b', paper_id: 'p', evidence: { quote: 'Second quote' } }
+  ] });
+  assert.match(html, /主题概览/);
+  assert.match(html, /&lt;topic&gt;/);
+  assert.match(html, /展开说明/);
+  assert.match(html, /保留末尾内容/);
+  assert.match(html, /依据 · 1 篇/);
+  assert.match(html, /Specific task/);
+  assert.match(html, /Limited sample/);
+  assert.doesNotMatch(html, /Excluded background/);
+});
