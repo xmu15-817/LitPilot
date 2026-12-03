@@ -343,6 +343,14 @@ dialog::backdrop { background:var(--scrim); }
 .sc-row .btn { min-width: 58px; }
 .shortcut-foot { display: flex; justify-content: space-between; gap: 10px; }
 
+/* 演示模式 / 处理时间预算：并排一行，宽度各半 */
+.settings-menu-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 4px; }
+.settings-menu-row button {
+  justify-content: center; padding: 8px 6px; font-size: 12.5px; white-space: nowrap;
+}
+/* 运行模式下只剩「运行 / 演示模式」一个按钮：让它独占整行，别留半格空白 */
+.settings-menu-row button:only-child { grid-column: 1 / -1; }
+
 /* Text actions share a visible boundary in both themes. */
 details > summary {
   width:fit-content; max-width:100%; min-height:32px; padding:4px 10px;
