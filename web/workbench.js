@@ -1,23 +1,20 @@
 /* Interaction adapters. Retrieval, streaming and extraction stay in app.js. */
 const Workbench = (() => {
   const phases = ['检索', '解析', '抽取', '核对', '成表'];
-  const phaseOf = node => ({planner:0,search:0,memory:0,fetch:1,parse:1,extract:2,verify:3,critic:3,table:4,synth:4,done:4}[node] ?? null);
+  function phaseOf(node, event = {}) {
+    if (node === 'planner' && event.detail?.paper_id) return null;
+    if (node === 'memory' && /写入记忆/.test(event.title || '')) return 4;
+    return {planner:0,search:0,memory:0,fetch:1,parse:1,extract:2,verify:3,critic:3,table:4,synth:4,done:4}[node] ?? null;
+  }
   function summarize(events, live, now = Date.now()) {
     const result = phases.map(label => ({label, first:null,last:null,papers:new Set(),warn:false,seen:false}));
     const seen = new Set(); let terminal = false;
-    // tool=timing 的事件自带"耗时：X 秒"，是这一阶段真实花掉的时间；
-    // 阶段之间会重叠（抽取和下载并行），不能用时间轴差来算。
-    const spent = new Map();
     for (const ev of events) {
       if (ev.seq && seen.has(ev.seq)) continue;
       if (ev.seq) seen.add(ev.seq);
       terminal ||= ev.node === 'done';
-      const i = phaseOf(ev.node); if (i === null) continue;
+      const i = phaseOf(ev.node, ev); if (i === null) continue;
       const p = result[i], at = Date.parse(ev.ts) || ev.receivedAt || now;
-      if (ev.tool === 'timing') {
-        const m = /([0-9]+(?:\.[0-9]+)?)\s*秒/.exec(ev.title || '');
-        if (m) spent.set(i, (spent.get(i) || 0) + parseFloat(m[1]));
-      }
       p.seen = true; p.first = p.first === null ? at : Math.min(p.first, at); p.last = Math.max(p.last || at, at);
       if (ev.detail?.paper_id) p.papers.add(ev.detail.paper_id);
       for (const paper of Array.isArray(ev.detail?.papers) ? ev.detail.papers : []) if (paper.paper_id) p.papers.add(paper.paper_id);
@@ -26,12 +23,12 @@ const Workbench = (() => {
     }
     const reached = result.reduce((n,p,i) => p.seen ? i : n, 0);
     return result.map((p,i) => {
-      const next = result.slice(i+1).find(q => q.first !== null);
+      const laterStarts = result.slice(i+1).filter(q => q.first !== null).map(q => q.first);
       const active = live && !terminal && i === reached;
-      const end = active ? now : (next ? Math.max(p.last || 0,next.first) : p.last);
-      const span = p.first === null ? 0 : Math.max(0,(end-p.first)/1000);
-      const measured = spent.get(i) || 0;
-      return {label:p.label,count:p.papers.size,seconds:measured || span,
+      // Parallel tools report their own durations in the log. Cards show elapsed wall time.
+      const end = active ? now : Math.max(p.last ?? 0, laterStarts.length ? Math.min(...laterStarts) : 0);
+      const seconds = p.first === null ? 0 : Math.max(0,(end-p.first)/1000);
+      return {label:p.label,count:p.papers.size,seconds,
         state:!p.seen ? 'pending' : active ? 'active' : p.warn ? 'warn' : 'done'};
     });
   }
@@ -171,7 +168,7 @@ if (typeof module !== 'undefined') module.exports = Workbench;
     function renderLogs(rebuild=false) {
       const list=el('logList'),viewport=el('logViewport');
       [...el('phaseProgress').children].forEach((b,i)=>b.setAttribute('aria-pressed',String(logPhase===i)));
-      const selected=events.filter(e=>logPhase===null||Workbench.phaseOf(e.node)===logPhase),windowed=selected.slice(-1000);
+      const selected=events.filter(e=>logPhase===null||Workbench.phaseOf(e.node,e)===logPhase),windowed=selected.slice(-1000);
       const previousTop=viewport.scrollTop;
       const append=!rebuild&&renderedPhase===logPhase&&renderedLogs.length<=windowed.length&&renderedLogs.every((e,i)=>e===windowed[i]);
       if(append){if(windowed.length)list.querySelector('.log-empty')?.remove();for(const ev of windowed.slice(renderedLogs.length))list.append(eventLi(ev,ev.node||'step'));}
@@ -191,20 +188,20 @@ if (typeof module !== 'undefined') module.exports = Workbench;
       if(!el('phaseProgress').children.length) phases.forEach((p,i)=>{const b=document.createElement('button');b.className='phase';b.type='button';b.onclick=()=>showLogs(i);b.innerHTML=`<strong>${i+1} · ${p.label}</strong><small></small><small></small>`;el('phaseProgress').append(b);});
       const labels={pending:'未开始',active:'进行中',done:'已完成',warn:'含待处理项'};
       updateTotal(phases);
-      phases.forEach((p,i)=>{const b=el('phaseProgress').children[i];b.dataset.state=p.state;b.setAttribute('aria-pressed',String(logPhase===i));b.setAttribute('aria-label',`${p.label}，${labels[p.state]}，${p.count}篇，点击${logPhase===i?'恢复全部日志':'查看此阶段日志'}`);b.querySelectorAll('small')[0].textContent=`${p.count} 篇 · ${labels[p.state]}`;b.querySelectorAll('small')[1].textContent=p.state==='pending'?'—':fmtSecs(p.seconds,true);});
+      phases.forEach((p,i)=>{const b=el('phaseProgress').children[i];b.dataset.state=p.state;b.setAttribute('aria-pressed',String(logPhase===i));b.setAttribute('aria-label',`${p.label}，${labels[p.state]}，${p.count}篇，点击${logPhase===i?'恢复全部日志':'查看此阶段日志'}`);b.title='阶段历时包含等待及重试，不同论文的处理阶段可重叠。';b.querySelectorAll('small')[0].textContent=`${p.count} 篇 · ${labels[p.state]}`;b.querySelectorAll('small')[1].textContent=p.state==='pending'?'—':`历时 ${fmtSecs(p.seconds,true)}`;});
       return phases;
     }
     function updateTotal(phases) {
       const box = el('stepTotal'); if (!box) return;
       if (!events.length) { box.textContent = ''; box.dataset.state = ''; return; }
       const last = events.at(-1);
-      const end = state.runLive ? Date.now() : (Date.parse(last?.ts) || Date.now());
+      const end = state.runLive && last?.node !== 'done' ? Date.now() : (Date.parse(last?.ts) || last.receivedAt);
       const total = startedAt ? Math.max(0, Math.floor((end - startedAt) / 1000)) : 0;
       const active = phases.find(p => p.state === 'active');
       box.dataset.state = active ? 'active' : 'done';
       box.textContent = active
-        ? `· ${active.label}中，已用 ${fmtSecs(total, true)}`
-        : `· 共用时 ${fmtSecs(total, true)}`;
+        ? `· ${active.label}中，已用 ${fmtSecs(total, true)} · 阶段可并行，历时有重叠`
+        : `· 共用时 ${fmtSecs(total, true)} · 阶段可并行，历时有重叠`;
     }
 
     function updateBar() {

@@ -31,10 +31,34 @@ test('parallel paper events count unique papers, deduplicate SSE replay and keep
   assert.equal(phases[1].count,2);assert.equal(phases[2].count,2);assert.equal(phases[3].state,'active');assert.equal(phases[3].seconds,3);assert.equal(phases[4].state,'pending');
   assert.doesNotThrow(()=>summarize([...events,{node:'extract',detail:{papers:3}}],true));
 });
+test('live phase clock advances between parallel tool completions and freezes on replay',()=>{
+  const start=Date.parse('2026-12-03T01:12:15Z');
+  const event=(seq,node,offset,details={})=>({seq,node,ts:new Date(start+offset*1000).toISOString(),...details});
+  const events=[event(1,'planner',0),event(2,'search',4,{tool:'timing',title:'耗时：OpenAlex 4 秒'})];
+  assert.equal(summarize(events,true,start+9000)[0].seconds,9);
+  events.push(event(3,'search',10,{tool:'timing',title:'耗时：arXiv 10 秒'}));
+  assert.equal(summarize(events,true,start+11000)[0].seconds,11);
+  events.push(event(4,'fetch',12),event(5,'done',15));
+  assert.equal(summarize(events,true,start+60000)[0].seconds,12);
+  assert.deepEqual(summarize(events,false,start+60000),summarize(events,false,start+120000));
+});
 test('completed progress stops wall clock and preserves warnings',()=>{
   const events=[{node:'extract',status:'warn',ts:'2026-12-02T10:00:00Z'},{node:'done',status:'ok',ts:'2026-12-02T10:00:05Z'}];
   assert.equal(summarize(events,false,Date.now())[2].state,'warn');assert.equal(summarize(events,false,Date.now())[2].seconds,5);
   assert.ok(summarize(events,true).every(p=>p.state!=='active'));
+});
+test('worker progress and memory writes do not extend retrieval into the reading phase',()=>{
+  const start=Date.parse('2026-12-03T10:00:00Z');
+  const event=(node,seconds,extra={})=>({node,ts:new Date(start+seconds*1000).toISOString(),...extra});
+  const events=[event('planner',0),event('search',5),event('fetch',10),
+    event('extract',20),event('planner',30,{detail:{paper_id:'second'}}),
+    event('fetch',31),event('verify',50),event('table',55),
+    event('memory',56,{title:'写入记忆：2 条论文要点已入长期记忆库'}),event('done',60)];
+  const phases=summarize(events,false,start+100000);
+  assert.equal(phases[0].seconds,10);
+  assert.ok(phases[1].seconds>0);
+  assert.ok(phases[2].seconds>0);
+  assert.equal(phases[4].seconds,5);
 });
 test('table filters intersect and recent five years exclude unknown and future publication dates',()=>{
   const row={worst_level:'A',used_in_conclusion:true,year:2022};
