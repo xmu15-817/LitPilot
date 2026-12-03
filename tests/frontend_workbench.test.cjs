@@ -22,6 +22,12 @@ test('the stale-stream safeguard preserves a long manual wait but stops an aband
   const context=vm.createContext({state:{runLive:true},events:[{node:'search',ts:old}],Date:class extends Date {static now(){return now;}},Workbench:{timing}});
   vm.runInContext(clockSource,context);
   assert.equal(context.liveNow(),false);
+  context.state.runId='active-run';
+  context.state.runHealth={runId:'active-run',checkedAt:now,status:'running'};
+  assert.equal(context.liveNow(),true,'a successful task-status check keeps a quiet task clock running');
+  context.state.runHealth={runId:'other-run',checkedAt:now,status:'running'};
+  assert.equal(context.liveNow(),false,'health from another run must not affect this clock');
+  context.state.runHealth=null;
   context.events.push({node:'planner',ts:old,detail:{gate:'queries',timeout_s:null}});
   assert.equal(context.liveNow(),true);
   context.events.push({node:'planner',ts:old,detail:{gate_resolved:'queries'}});

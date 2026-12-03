@@ -261,12 +261,14 @@ if (typeof module !== 'undefined') module.exports = Workbench;
     el('logViewport').addEventListener('scroll',()=>{const v=el('logViewport');if(followLogs&&v.scrollHeight-v.clientHeight-v.scrollTop>48){followLogs=false;syncFollow();}});
     wrap('showView',()=>{updateTotal(Workbench.summarize(events,liveNow()));if(followLogs)requestAnimationFrame(()=>{if(!el('stepsCard').hidden)el('logViewport').scrollTop=el('logViewport').scrollHeight;});});
     // 页面开着过夜、SSE 早已断开时，state.runLive 可能还停在 true。
-    // 只要两分钟没有新事件，就不再把它当"正在跑"，秒表停在最后一个事件上。
+    // 两分钟内既无新事件也无服务端存活确认时，秒表停在最后一个事件上。
     const STALE_MS = 120000;
     function liveNow() {
       if (!state.runLive) return false;
       // Manual direction selection can legitimately wait longer than the stale limit.
       if (Workbench.timing(events,true).waiting) return true;
+      const health = state.runHealth;
+      if (health?.status === 'running' && health.runId === state.runId && Date.now()-health.checkedAt < STALE_MS) return true;
       const last = events.at(-1); if (!last) return true;
       const ts = Date.parse(last.ts) || last.receivedAt || 0;
       return !ts || (Date.now() - ts) < STALE_MS;
@@ -357,6 +359,7 @@ if (typeof module !== 'undefined') module.exports = Workbench;
         if(axis.representatives?.length){const refs=document.createElement('div');refs.className='direction-references';refs.innerHTML='<span>代表材料</span>'+axis.representatives.map(p=>`<p>${/^https?:\/\//i.test(p.url||'')?`<a href="${safe(p.url)}" target="_blank" rel="noopener">${safe(p.title)}</a>`:safe(p.title)}${p.year?` · ${safe(p.year)}`:''}</p>`).join('');card.append(refs);}
         dirs.append(card);
       });
+      if(state.gateSubmission?.runId===state.runId)panel.querySelectorAll('button').forEach(button=>{button.disabled=true;});
       updateBar();
     });
     wrap('closeGate',()=>{document.querySelector('main.center').classList.remove('gate-open');updateBar();});

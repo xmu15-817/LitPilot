@@ -64,12 +64,13 @@ const state = {
   view: "steps",          // 中栏（写综述）：steps | results
   runId: null, es: null, events: 0, step: 0, conclusion: "", followups: [],
   runLive: false, opened: {}, runCache: new Map(), esRunId: null, traceRunId: null,
+  reviewStarts: new Map(), runHealth: null,
 
   findItems: [], findPicked: new Set(), findSeq: 0, findData: null,
   findYear: 0, findSort: "rel", findHasPdf: false, findTop: false,
   findSources: new Set(["arXiv", "OpenAlex", "Crossref", "S2", "DOAJ", "EuropePMC", "PubMed"]), findCites: {},
 
-  gateQueries: [], gateTimer: null,
+  gateQueries: [], gateTimer: null, gateSubmission: null,
   // 左栏的临时界面状态（不落盘）：搜索词、批量模式、选中集合、是否展开已归档
   ui: { q: {}, searching: {}, batch: {}, sel: {}, arch: {} },
   // 每一步的首/末事件时间，用来在步骤名后显示用时
@@ -1541,6 +1542,9 @@ function openGate(detail) {
   });
 
   $("gatePanel").hidden = false;
+  const submitting = state.gateSubmission?.runId === state.runId;
+  $("gateKeywords").disabled = submitting;
+  document.querySelectorAll("#gatePanel button").forEach(button => { button.disabled = submitting; });
   if (state.gateTimer) { clearInterval(state.gateTimer); state.gateTimer = null; }
   if (detail.timeout_s === null) {
     $("gateCount").textContent = "等待你确认后继续";
@@ -1565,6 +1569,9 @@ function closeGate() {
 }
 
 async function answerGate(queries, direction) {
+  const runId = state.runId, sessionId = state.sessionId;
+  if (!runId || state.gateSubmission?.runId === runId) return;
+  const current = () => state.module === "review" && state.sessionId === sessionId && state.runId === runId;
   const dir = (direction || "").trim();
   const input = $("gateKeywords");
   const list = dir ? [] : (queries && queries.length ? queries : Workbench.parseGateQueries(input.value));
@@ -1573,18 +1580,32 @@ async function answerGate(queries, direction) {
     input.reportValidity(); input.focus(); return;
   }
   input.setCustomValidity("");
-  closeGate();
+  const submission = { runId };
+  state.gateSubmission = submission;
+  const controls = [...document.querySelectorAll("#gatePanel button"), input];
+  const disabled = controls.map(control => control.disabled);
+  controls.forEach(control => { control.disabled = true; });
   try {
-    const r = await fetch(`/api/runs/${state.runId}/answer`, {
+    const r = await fetch(`/api/runs/${runId}/answer`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ queries: list, direction: dir }),
+      signal: AbortSignal.timeout(15000),
     });
     if (!r.ok) {
       const err = await r.json().catch(() => ({ detail: r.statusText }));
-      pushEvent({ node: "planner", status: "warn", ts: new Date().toISOString(), title: `提交失败。${whyFailed(err.detail, "提交运行") || whyHttp(r.status)}` });
+      throw Error(whyFailed(err.detail, "提交运行") || whyHttp(r.status));
     }
+    if (current()) closeGate();
   } catch (e) {
-    pushEvent({ node: "planner", status: "warn", ts: new Date().toISOString(), title: `提交失败：${e.message}` });
+    if (!current() || $("gatePanel").hidden) return;
+    const message = `提交失败：${e.message}。可保留当前关键词重试。`;
+    pushEvent({ node: "planner", status: "warn", ts: new Date().toISOString(), title: message });
+    if (typeof notify === "function") notify(message, {error: true});
+  } finally {
+    if (state.gateSubmission === submission) {
+      state.gateSubmission = null;
+      if (current()) controls.forEach((control, index) => { control.disabled = disabled[index]; });
+    }
   }
 }
 
@@ -1617,75 +1638,94 @@ function hydrateLiveFrom(s) {
 async function startRun(topic, seeds) {
   if (!topic) { $("topic").focus(); return; }
   const s = activeSession();
-  // 「找论文」带入的论文：用户点运行时才真正开跑，这里把它接上
-  if ((!seeds || !seeds.length) && s && s.pendingSeeds && s.pendingSeeds.length) {
-    seeds = s.pendingSeeds;
-  }
-  if (s) { s.topic = topic; s.title = topic; s.mock = $("mockToggle").checked; saveSessions(); renderModules(); }
-  $("topic").value = topic;
-
-  state.stepTimes = {};
-  stopStepClock();
-  state.paused = false;
-  $("streamState").hidden = true;
-  resetStage();
-  showView("steps");
-  state.runLive = true;
-  startStepClock();
-  syncRunButtons();
-
-  if (seeds && seeds.length) {
-    pushEvent({ node: "planner", status: "info", ts: new Date().toISOString(),
-      title: `从「找论文」带入 ${seeds.length} 篇，跳过主题检索`, decision: "你挑的就是这轮要读的" });
-  }
-
-  let res;
+  const sessionId = state.sessionId;
+  if (state.reviewStarts.has(sessionId)) return;
+  const pending = {};
+  state.reviewStarts.set(sessionId, pending);
+  let createdRunId = null;
+  const current = () => state.module === "review" && state.sessionId === sessionId && activeSession() === s
+    && (state.runId === null || state.runId === createdRunId);
   try {
-    res = await fetch("/api/runs", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        topic,
-        processing_budget_s: window.processingBudgetSeconds?.(),
-        demo_mode: $("faultToggle").checked,
-        mock: $("mockToggle").checked,
-        inject_fault: $("faultToggle").checked,
-        // 近 N 年：0 = 不按年份过滤
-        recent_years: Number($("yearSel").value),
-        seed: seeds && seeds.length ? seeds : undefined,
-        // 用户上传的论文：和检索结果一起进入分析，表格里会标「用户上传」
-        uploads: (activeSession()?.uploads || []).map((u) => u.paper),
-        // 每轮最多读几篇：0 = 不设上限（找到几篇用几篇，后端按 50 兜底）
-        limit: Number($("limitSel").value),
-        confirm_queries: true,
-      }),
-    });
-  } catch (e) { return stopWith(`无法连接后端：${e.message}`); }
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: res.statusText }));
-    return stopWith(whyFailed(err.detail, "启动运行") || whyHttp(res.status));
-  }
-  const data = await res.json();
-  state.runId = data.run_id;
-  // 这一轮已经带上去了，清掉待运行的标记，避免下次误带旧论文
-  if (s && s.pendingSeeds) {
-    s.pendingSeeds = null;
-    saveSessions();
-    const hint = $("seedHint");
-    if (hint) hint.hidden = true;
-  }
+    // 「找论文」带入的论文：用户点运行时才真正开跑，这里把它接上
+    if ((!seeds || !seeds.length) && s && s.pendingSeeds && s.pendingSeeds.length) {
+      seeds = s.pendingSeeds;
+    }
+    if (s) { s.topic = topic; s.title = topic; s.mock = $("mockToggle").checked; saveSessions(); renderModules(); }
+    $("topic").value = topic;
 
-  // 这一轮记到当前会话下（最新的排最前，右侧就是"第 n 轮运行"）
-  const sess = activeSession();
-  if (sess) {
-    sess.runs = sess.runs || [];
-    sess.runs.unshift({ runId: data.run_id, at: Date.now(), topic });
-    sess.view = "steps";
-    setSessionLive(sess, data.run_id, true, false);   // 这一轮属于这个会话
-    saveSessions();
-    renderModules();
+    state.stepTimes = {};
+    stopStepClock();
+    state.paused = false;
+    $("streamState").hidden = true;
+    resetStage();
+    state.runId = null;
+    showView("steps");
+    state.runLive = true;
+    startStepClock();
+    syncRunButtons();
+
+    if (seeds && seeds.length) {
+      pushEvent({ node: "planner", status: "info", ts: new Date().toISOString(),
+        title: `从「找论文」带入 ${seeds.length} 篇，跳过主题检索`, decision: "你挑的就是这轮要读的" });
+    }
+
+    let res;
+    try {
+      res = await fetch("/api/runs", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          topic,
+          processing_budget_s: window.processingBudgetSeconds?.(),
+          demo_mode: $("faultToggle").checked,
+          mock: $("mockToggle").checked,
+          inject_fault: $("faultToggle").checked,
+          // 近 N 年：0 = 不按年份过滤
+          recent_years: Number($("yearSel").value),
+          seed: seeds && seeds.length ? seeds : undefined,
+          // 用户上传的论文：和检索结果一起进入分析，表格里会标「用户上传」
+          uploads: (s?.uploads || []).map((u) => u.paper),
+          // 每轮最多读几篇：0 = 不设上限（找到几篇用几篇，后端按 50 兜底）
+          limit: Number($("limitSel").value),
+          confirm_queries: true,
+        }),
+      });
+    } catch (e) { if (current()) stopWith(`无法连接后端：${e.message}`); return; }
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: res.statusText }));
+      if (current()) stopWith(whyFailed(err.detail, "启动运行") || whyHttp(res.status));
+      return;
+    }
+    const data = await res.json();
+    createdRunId = data.run_id;
+    // 这一轮已经带上去了，清掉待运行的标记，避免下次误带旧论文
+    if (s?.pendingSeeds && s.pendingSeeds === seeds) {
+      s.pendingSeeds = null;
+      saveSessions();
+      const hint = $("seedHint");
+      if (current() && hint) hint.hidden = true;
+    }
+
+    // 始终写回发起请求的会话，用户此时可能已经切换到其他会话。
+    const sess = s;
+    if (sess) {
+      sess.runs = sess.runs || [];
+      if (!sess.runs.some(run => run.runId === data.run_id)) sess.runs.unshift({ runId: data.run_id, at: Date.now(), topic });
+      sess.runId = data.run_id;
+      sess.view = "steps";
+      setSessionLive(sess, data.run_id, true, false);   // 这一轮属于这个会话
+      saveSessions();
+      renderModules();
+    }
+    if (!current()) return;
+    state.runId = data.run_id;
     renderRuns();
+    listen(data.run_id);
+  } catch (error) {
+    if (current()) stopWith(whyFailed(error, "启动运行") || "启动运行失败");
+  } finally {
+    if (state.reviewStarts.get(sessionId) === pending) state.reviewStarts.delete(sessionId);
+    if (current()) syncRunButtons();
   }
-  listen(data.run_id);
 }
 
 function stopWith(msg) {
@@ -1715,6 +1755,7 @@ function listen(runId) {
       const status = await response.json();
       if (!current()) return;
       failures = 0;
+      state.runHealth = { runId, status: status.status, checkedAt: Date.now() };
       if (status.status === "done") {
         close();
         await loadResult(runId);
@@ -1763,6 +1804,10 @@ function listen(runId) {
 function syncRunButtons() {
   const btn = $("runBtn");
   const end = $("endBtn");
+  if (state.module === "review" && state.reviewStarts.has(state.sessionId)) {
+    btn.disabled = true; btn.textContent = "正在启动…"; end.hidden = true;
+    return;
+  }
   if (!state.runLive) {
     btn.disabled = false;
     btn.textContent = MODE_UI[state.module] ? MODE_UI[state.module].button : "运行";
@@ -1917,6 +1962,7 @@ function runGone(runId, reason) {
 }
 
 function resetStage() {
+  state.runHealth = null;
   state.traceRunId = null;
   state.traceSeq = 0;
   closeGate();

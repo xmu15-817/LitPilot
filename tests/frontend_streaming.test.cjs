@@ -113,6 +113,9 @@ test('running and interrupted reviews have explicit recovery messages', async ()
   env.context.listen('run');
   await tick();
   assert.match(env.nodes.get('streamState').textContent, /仍在运行/);
+  assert.equal(env.state.runHealth.runId,'run');
+  assert.equal(env.state.runHealth.status,'running');
+  assert.ok(env.state.runHealth.checkedAt>0);
   status = { status: 'interrupted', message: '已中断：服务重启' };
   env.streams[0].onerror();
   await tick();
