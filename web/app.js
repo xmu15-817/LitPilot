@@ -1646,6 +1646,7 @@ async function startRun(topic, seeds) {
       body: JSON.stringify({
         topic,
         processing_budget_s: window.processingBudgetSeconds?.(),
+        demo_mode: $("faultToggle").checked,
         mock: $("mockToggle").checked,
         inject_fault: $("faultToggle").checked,
         // 近 N 年：0 = 不按年份过滤

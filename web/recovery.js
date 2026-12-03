@@ -59,7 +59,7 @@ document.addEventListener('DOMContentLoaded',()=>{
       const confirmation=kind==='pending'?`继续处理待完成论文？\n原题：${parent.topic}\n${difference}\n本次不新增候选论文。`:`确认补搜？\n原题：${parent.topic}\n${difference}\n保留已有 ${parent.papers.length} 篇，最多新增3篇，已完成抽取的论文会复用。\n扩展主题中的背景材料单列；不会自动继续扩大范围。`;
       if(!await askConfirmation(confirmation))return;
       if(!state.sessions.review.includes(owner))return;
-      const body={kind,...changes,additional_limit:3,processing_budget_s:window.processingBudgetSeconds?.(),uploads:(owner.uploads||[]).map(u=>u.paper)};
+      const body={kind,...changes,additional_limit:3,demo_mode:el('faultToggle').checked,processing_budget_s:window.processingBudgetSeconds?.(),uploads:(owner.uploads||[]).map(u=>u.paper)};
       const key=`litpilot.recovery.pending.${parent.run_id}`,signature=JSON.stringify(body);let previous;
       try{previous=JSON.parse(localStorage.getItem(key)||'null');}catch{}
       body.request_id=previous?.signature===signature?previous.request_id:crypto.randomUUID();

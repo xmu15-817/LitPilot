@@ -181,6 +181,7 @@ class ResearchBrief(BaseModel):
 
 
 class RunRequest(BaseModel):
+    demo_mode: bool | None = None
     processing_budget_s: int | None = Field(default=None, ge=30, le=3600)
     topic: str
     mock: bool | None = None
@@ -213,6 +214,7 @@ class ReviewRequest(BaseModel):
 
 
 class SupplementRequest(BaseModel):
+    demo_mode: bool | None = None
     processing_budget_s: int | None = Field(default=None, ge=30, le=3600)
     kind: Literal["retry", "years", "keywords", "topic", "pending"]
     recent_years: int | None = Field(default=None, ge=0, le=100)
@@ -686,6 +688,8 @@ async def _start_run(req: RunRequest, previous: RunResult | None = None, adjustm
 
     mock = config.DEFAULT_MOCK if req.mock is None else req.mock
     inject = mock if req.inject_fault is None else req.inject_fault
+    demo_mode = inject if req.demo_mode is None else req.demo_mode
+    inject = inject and demo_mode
     # 读几篇由这一轮的 limit 决定，这里只是防异常请求的安全阀（不是产品限制）。
     if req.seed is not None and len(req.seed) > config.SEED_LIMIT:
         raise HTTPException(
@@ -727,6 +731,7 @@ async def _start_run(req: RunRequest, previous: RunResult | None = None, adjustm
         log.info("run %s 开始 topic=%r mock=%s papers=%s", run_id, topic, mock, req.limit)
         try:
             await execute(run_id, topic, mock=mock, inject_fault=inject, trace=tr,
+                          demo_mode=demo_mode,
                           seeds=seeds or None, uploads=up or None,
                           limit=(0 if req.limit == 0 else max(1, min(20, req.limit or config.PAPER_LIMIT))),
                           confirm_queries=req.confirm_queries, review_mode=req.review_mode,
@@ -817,7 +822,7 @@ async def supplement_run(run_id: str, req: SupplementRequest) -> dict:
         limit=min(20, max(previous.requested_limit, len(previous.papers)+req.additional_limit)),
         recent_years=years, confirm_queries=False, review_mode=previous.review_mode,
         research_brief=previous.research_brief, include_foundations=previous.include_foundations,
-        uploads=req.uploads, processing_budget_s=req.processing_budget_s), previous, adjustment)
+        uploads=req.uploads, processing_budget_s=req.processing_budget_s, demo_mode=req.demo_mode), previous, adjustment)
     SUPPLEMENT_STARTS[key] = SUPPLEMENT_STARTS[pending_key] = {"signature": signature, "response": response}
     return response
 

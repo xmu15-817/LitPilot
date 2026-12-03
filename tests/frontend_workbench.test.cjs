@@ -3,7 +3,17 @@ const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs');
 const {join}=require('node:path');
 const vm=require('node:vm');
-const {timing,summarize,matches,csvCell,parseGateQueries,gateOptions,reviewFailure}=require('../web/workbench.js');
+const {timing,processingBudget,summarize,matches,csvCell,parseGateQueries,gateOptions,reviewFailure}=require('../web/workbench.js');
+
+test('stored budgets apply only in demonstration mode and survive switching back',()=>{
+  assert.equal(processingBudget(true,'450'),450);
+  assert.equal(processingBudget(false,'450'),null);
+  assert.equal(processingBudget(false,null),null);
+  assert.equal(processingBudget(true,'450'),450);
+  for(const invalid of [null,'',0,'-1','1.5','3601','bad'])assert.equal(processingBudget(true,invalid),225);
+  assert.equal(processingBudget(true,'30'),30);
+  assert.equal(processingBudget(true,'3600'),3600);
+});
 
 test('the stale-stream safeguard preserves a long manual wait but stops an abandoned task clock',()=>{
   const source=readFileSync(join(__dirname,'../web/workbench.js'),'utf8');

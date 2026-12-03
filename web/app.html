@@ -485,12 +485,12 @@
 <!-- 在线问AI：附加会话（最多 5 个会话） -->
 <dialog id="processingBudgetDialog" class="action-dialog" aria-labelledby="processingBudgetTitle">
   <form id="processingBudgetForm">
-    <h2 id="processingBudgetTitle">处理时间预算</h2>
+    <h2 id="processingBudgetTitle">演示模式处理预算</h2>
     <label class="settings-field" for="processingBudgetInput">每轮自动处理时长（秒）
       <input id="processingBudgetInput" type="number" min="30" max="3600" step="1" required aria-describedby="processingBudgetHint" />
     </label>
     <p id="processingBudgetHint" class="hint">可设置 30～3600 秒，默认 225 秒。较长预算允许更多抽取和复核。等待确认和主动暂停单独计时，结果保存还需少量时间。</p>
-    <p class="hint">保存后用于新任务和后续补搜。设置保存在当前浏览器，达到预算会保留已有结果。</p>
+    <p class="hint">仅用于演示模式的新任务和后续补处理。运行模式不设整轮时间上限，仍保留单次下载和模型请求的超时保护。切换模式不改变已经开始的任务。</p>
     <footer>
       <button type="button" class="btn btn--secondary" data-close="processingBudgetDialog">取消</button>
       <button type="submit" class="btn btn--primary">保存</button>
@@ -516,8 +516,8 @@
 <dialog id="shortcutsDialog" class="action-dialog" aria-labelledby="shortcutsTitle"><h2 id="shortcutsTitle">快捷键</h2><p class="hint" id="shortcutHint">点「更改」再按一组新键；Esc 取消。快捷键存在浏览器本地，换设备不跟随。</p><div class="shortcut-list" id="shortcutList"></div><div class="shortcut-foot"><button id="shortcutsReset" class="btn btn--ghost btn--sm" type="button">恢复默认</button><button data-close="shortcutsDialog" class="btn btn--secondary" type="button">关闭</button></div></dialog>
 <div id="toastRegion" class="toast-region" role="status" aria-live="polite"></div>
 <nav id="mobileTabs" class="mobile-tabs" aria-label="模块导航"><button data-module="find" type="button">找论文</button><button data-module="review" type="button">写综述</button><button data-module="verify" type="button">核对论文</button><button data-module="chat" type="button">问 AI</button></nav>
-<script src="/web/workbench.js?v=gate-clock-merged1"></script>
-<script src="/web/app.js?v=gate-clock-merged1"></script>
-<script src="/web/recovery.js?v=pending-retry2"></script>
+<script src="/web/workbench.js?v=mode-budget1"></script>
+<script src="/web/app.js?v=mode-budget1"></script>
+<script src="/web/recovery.js?v=mode-budget1"></script>
 </body>
 </html>

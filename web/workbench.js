@@ -30,6 +30,11 @@ const Workbench = (() => {
     };
     return {waiting, end, seconds};
   }
+  function processingBudget(demoMode, storedSeconds) {
+    if (!demoMode) return null;
+    const seconds = Number(storedSeconds);
+    return Number.isInteger(seconds) && seconds >= 30 && seconds <= 3600 ? seconds : 225;
+  }
   function summarize(events, live, now = Date.now()) {
     const clock = timing(events, live, now);
     const result = phases.map(label => ({label, first:null,last:null,papers:new Set(),warn:false,seen:false}));
@@ -94,7 +99,7 @@ const Workbench = (() => {
     if(search?.detail?.source!=='failed')return '';
     return events.findLast(e=>e.node==='search'&&e.status==='error'&&e.detail?.reason)?.detail.reason||'检索未取得可用材料，请查看下方错误记录。';
   }
-  return {phases, phaseOf, timing, summarize, matches, csvCell, parseGateQueries, gateOptions, reviewFailure};
+  return {phases, phaseOf, timing, processingBudget, summarize, matches, csvCell, parseGateQueries, gateOptions, reviewFailure};
 })();
 if (typeof module !== 'undefined') module.exports = Workbench;
 
@@ -106,8 +111,7 @@ if (typeof module !== 'undefined') module.exports = Workbench;
   const preference = key => { try { return localStorage.getItem(key); } catch { return null; } };
   const persist = (key,value) => { try { localStorage.setItem(key,value); return true; } catch { return false; } };
   window.processingBudgetSeconds = () => {
-    const seconds = Number(preference('litpilot.processingBudgetSeconds'));
-    return Number.isInteger(seconds) && seconds >= 30 && seconds <= 3600 ? seconds : 225;
+    return Workbench.processingBudget(!!el('faultToggle')?.checked, preference('litpilot.processingBudgetSeconds'));
   };
   window.notify = (message, options = {}) => {
     const region = el('toastRegion'); if (!region) return;
@@ -187,6 +191,7 @@ if (typeof module !== 'undefined') module.exports = Workbench;
     function updateFaultMode(){
       const checked=el('faultToggle').checked;
       el('optFault').textContent=checked?'演示模式':'运行模式';
+      el('optFault').title=checked?'演示模式按处理预算收尾，并模拟第3篇论文首次下载超时。':'运行模式不设整轮时间上限，单次下载和模型请求仍有超时保护。';
       el('optFault').setAttribute('aria-checked',String(checked));
       settingsMenu.querySelector('[data-act="budget"]').hidden=!checked;
     }
@@ -227,7 +232,7 @@ if (typeof module !== 'undefined') module.exports = Workbench;
         return;
       }
       el('processingBudgetDialog').close();
-      notify(`处理时间预算已保存为 ${window.processingBudgetSeconds()} 秒，新任务开始生效。`);
+      notify(`演示模式处理预算已保存为 ${window.processingBudgetSeconds()} 秒，仅对新建的演示任务生效。`);
     });
     document.addEventListener('keydown',event=>{
       if(event.key==='Escape')closeMenu();

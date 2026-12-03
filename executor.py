@@ -83,7 +83,7 @@ class State:
     deadline: float | None = None
     budget_limits: list[str] = field(default_factory=list)
     budget_call_active: bool = False
-    time_budget_s: float = 225
+    time_budget_s: float | None = None
     completed_papers: set[str] = field(default_factory=set)
 
     def all_claims(self) -> list[Claim]:
@@ -148,6 +148,9 @@ def _short(title: str, n: int = 46) -> str:
 
 
 async def _budget_call(st, tr, node, label, call, seconds, reserve=20):
+    if st.time_budget_s is None:
+        # Run mode keeps each tool's request timeout, without a whole-stage cutoff.
+        return await call
     seconds *= max(1, st.time_budget_s / 225)
     task = asyncio.create_task(call)
     end = time.monotonic() + seconds
@@ -314,7 +317,7 @@ async def _extract(st: State, tr: Trace, paper: Paper, index: int, *, from_abstr
                 paper, sections, mock=st.mock, from_abstract=from_abstract, hint=hint,
                 pages=st.pages.get(paper.paper_id),
                 allow_supplement=allow_supplement,
-                on_initial=save_initial, time_scale=max(1, st.time_budget_s / 225),
+                on_initial=save_initial, time_scale=max(1, (st.time_budget_s or 225) / 225),
             ), paper_id=paper.paper_id, source="摘要线索" if from_abstract else "全文抽取")
             break
         except ToolError as exc:
@@ -628,7 +631,9 @@ def _result(run_id: str, st: State, plan: dict, metrics: Metrics, started: str,
         search_topic=st.search_topic or st.topic, search_queries=st.search_queries,
         recent_years=st.recent_years, requested_limit=st.requested_limit,
         paper_scopes=st.paper_scopes, scope_history=st.scope_history,
-        execution_budget={"limit_s": st.time_budget_s, "limited_stages": st.budget_limits,
+        execution_budget={"enabled": st.time_budget_s is not None,
+                          "mode": "demo" if st.time_budget_s is not None else "run",
+                          "limit_s": st.time_budget_s, "limited_stages": st.budget_limits,
                           "partial": bool(st.budget_limits)},
         processing_progress={"version": 1, "completed_paper_ids": sorted(st.completed_papers | st.reused)},
     ), st.search_failure)
@@ -666,6 +671,7 @@ async def _execute(
     adjustment: dict | None = None,
     query_override: list[str] | None = None,
     processing_budget_s: int | None = None,
+    demo_mode: bool | None = None,
 ) -> RunResult:
     started = datetime.now().astimezone().isoformat(timespec="seconds")
     t0 = time.perf_counter()
@@ -687,11 +693,13 @@ async def _execute(
         cap = None
     else:
         cap = max(1, limit)
+    demo_mode = inject_fault if demo_mode is None else demo_mode
+    inject_fault = inject_fault and demo_mode
     st = State(topic=topic, mock=mock, inject_fault=inject_fault, hold=hold_for(run_id), review_mode=review_mode,
                uploads={p.paper_id for p in uploads}, research_brief=research_brief or {}, include_foundations=include_foundations, recent_years=recent_years)
     st.requested_limit = previous.requested_limit if previous else cap or 50
-    st.time_budget_s = config.REVIEW_TIME_BUDGET_S if processing_budget_s is None else processing_budget_s
-    st.deadline = time.monotonic() + st.time_budget_s
+    st.time_budget_s = (config.REVIEW_TIME_BUDGET_S if processing_budget_s is None else processing_budget_s) if demo_mode else None
+    st.deadline = time.monotonic() + st.time_budget_s if st.time_budget_s is not None else None
 
     async def bounded_search(*args, **kwargs):
         return await _budget_call(st, tr, "search", "文献检索", search_papers(*args, **kwargs), 30)
@@ -769,7 +777,7 @@ async def _execute(
         except ToolError as exc:
             tr.emit("search", "主题探索暂未取得材料，可确认关键词后重试", status="warn", detail={"reason": exc.reason})
         options = [axis["label"] for axis in st.topic_map["axes"]]
-        confirmation_timeout = hitl.TIMEOUT_S if inject_fault else None
+        confirmation_timeout = hitl.TIMEOUT_S if demo_mode else None
         tr.emit(
             "planner",
             "暂停：先选方向，或直接改检索词",
@@ -781,12 +789,13 @@ async def _execute(
                 "topic_map": st.topic_map,
                 "timeout_s": confirmation_timeout,
             },
-            decision="演示模式按倒计时继续" if inject_fault else "等待用户手动确认后继续检索",
+            decision="演示模式按倒计时继续" if demo_mode else "等待用户手动确认后继续检索",
         )
         waiting = time.monotonic()
         ans = await hitl.wait(run_id, {"queries": plan["queries"]}, timeout_s=confirmation_timeout)
         waited_s = time.monotonic() - waiting
-        st.deadline += waited_s
+        if st.deadline is not None:
+            st.deadline += waited_s
         tr.emit("planner", "检索方向等待已结束，继续处理", status="ok",
                 detail={"gate_resolved": "queries", "waited_s": round(waited_s, 3)})
         automatic_direction = ans is None and bool(options)
