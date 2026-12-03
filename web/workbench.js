@@ -219,8 +219,18 @@ if (typeof module !== 'undefined') module.exports = Workbench;
     el('logFollow').onclick=()=>{followLogs=!followLogs;syncFollow();if(followLogs)el('logViewport').scrollTop=el('logViewport').scrollHeight;};
     el('logViewport').addEventListener('scroll',()=>{const v=el('logViewport');if(followLogs&&v.scrollHeight-v.clientHeight-v.scrollTop>48){followLogs=false;syncFollow();}});
     wrap('showView',()=>{updateTotal(Workbench.summarize(events,state.runLive));if(followLogs)requestAnimationFrame(()=>{if(!el('stepsCard').hidden)el('logViewport').scrollTop=el('logViewport').scrollHeight;});});
+    // 页面开着过夜、SSE 早已断开时，state.runLive 可能还停在 true。
+    // 只要两分钟没有新事件，就不再把它当"正在跑"，秒表停在最后一个事件上。
+    const STALE_MS = 120000;
+    function liveNow() {
+      if (!state.runLive) return false;
+      const last = events.at(-1); if (!last) return true;
+      const ts = Date.parse(last.ts) || last.receivedAt || 0;
+      return !ts || (Date.now() - ts) < STALE_MS;
+    }
+
     function updateProgress() {
-      const phases=Workbench.summarize(events,state.runLive);
+      const phases=Workbench.summarize(events,liveNow());
       if(!el('phaseProgress').children.length) phases.forEach((p,i)=>{const b=document.createElement('button');b.className='phase';b.type='button';b.onclick=()=>showLogs(i);b.innerHTML=`<strong>${i+1} · ${p.label}</strong><small></small><small></small>`;el('phaseProgress').append(b);});
       const labels={pending:'未开始',active:'进行中',done:'已完成',warn:'含待处理项'};
       updateTotal(phases);
@@ -231,7 +241,7 @@ if (typeof module !== 'undefined') module.exports = Workbench;
       const box = el('stepTotal'); if (!box) return;
       if (!events.length) { box.textContent = ''; box.dataset.state = ''; return; }
       const last = events.at(-1);
-      const end = state.runLive && last?.node !== 'done' ? Date.now() : (Date.parse(last?.ts) || last.receivedAt);
+      const end = liveNow() ? Date.now() : (Date.parse(last?.ts) || last.receivedAt || Date.now());
       const total = startedAt ? Math.max(0, Math.floor((end - startedAt) / 1000)) : 0;
       const active = phases.find(p => p.state === 'active');
       box.dataset.state = active ? 'active' : 'done';
@@ -282,6 +292,9 @@ if (typeof module !== 'undefined') module.exports = Workbench;
     }
     wrap('pushEvent',ev=>{
       if(ev.seq && events.some(e=>e.seq===ev.seq))return;
+      // 换了新一轮：上一轮的事件不能混进这次的计时里（否则会算出几十小时）
+      if(ev.run_id && currentRun && ev.run_id!==currentRun){events.length=0;startedAt=null;}
+      if(ev.run_id)currentRun=ev.run_id;
       const at=Date.parse(ev.ts)||Date.now();startedAt=startedAt===null?at:Math.min(startedAt,at);
       events.push({...ev,receivedAt:Date.now()});renderLogs();updateBar();
     });
