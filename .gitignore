@@ -5,6 +5,7 @@ data/cache/
 data/memory/
 dist/*.zip
 scratch/
+.local-check/
 tests/.tmp/
 .packages/
 .wheels/
@@ -15,8 +16,15 @@ __pycache__/
 *.pyc
 # 用户上传的文件（测试也会写这里），不进版本库
 data/uploads/
-# 比赛材料（技术报告 / 答辩 / 演示脚本）只留在本机，不进公开仓库
-docs/
+# 只公开下列可评审文档，其他比赛材料与子目录仍留在本机
+/docs/*
+!/docs/ARCHITECTURE.md
+!/docs/PROMPTS.md
+!/docs/DEPLOY.md
+!/docs/TECH_REPORT.md
+!/docs/DEMO.md
+!/docs/EVAL.md
+!/docs/FAILURE_MATRIX.md
 
 # 服务端日志与诊断包（本地排障用，不进仓库）
 logs/
