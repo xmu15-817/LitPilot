@@ -131,6 +131,7 @@ async def _hold_point(st: State, tr: Trace) -> None:
     只在阶段边界上等，不在一次工具调用中间打断——半途中断会留下写了一半的 PDF/缓存，
     比多跑一步更糟。
     """
+    llm.check_quota()
     hold = st.hold
     if hold is None or hold.is_set():
         return
@@ -645,8 +646,50 @@ async def execute(run_id: str, topic: str, **kwargs) -> RunResult:
     以前是"每轮开头清空全局计数器"，一旦同进程里有 chat / 追问在跑，
     它们的花费就会被算进这一轮的成本——答辩时那个 $0.0x 就成了假数。
     """
-    with llm.usage_scope() as bucket, perf.scope():
-        return await _execute(run_id, topic, usage_bucket=bucket, **kwargs)
+    checkpoint = {}
+    with llm.usage_scope() as bucket, perf.scope(), llm.quota_scope() as quota:
+        llm.check_quota()
+        task = asyncio.create_task(_execute(run_id, topic, usage_bucket=bucket,
+                                            checkpoint=checkpoint, **kwargs))
+        stopped = asyncio.create_task(quota.stopped.wait())
+        try:
+            await asyncio.wait({task, stopped}, return_when=asyncio.FIRST_COMPLETED)
+            llm.check_quota()
+            return await task
+        except BaseException as exc:
+            # Join all workers before taking the snapshot: no background writes
+            # may race with the saved fields or keep billing after an interruption.
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            if checkpoint:
+                reason = "quota_exhausted" if quota.error else ("cancelled" if isinstance(exc, asyncio.CancelledError) else "failed")
+                _save_partial(run_id, checkpoint, bucket, reason, str(quota.error or exc))
+            if quota.error and not isinstance(exc, asyncio.CancelledError):
+                raise quota.error from exc
+            raise
+        finally:
+            stopped.cancel()
+            await asyncio.gather(stopped, return_exceptions=True)
+            if not kwargs.get("trace") and checkpoint:
+                checkpoint["trace"].close()
+
+
+def _save_partial(run_id, checkpoint, bucket, reason, message):
+    """Save existing evidence without any network/LLM calls or invented summary."""
+    st, tr = checkpoint["state"], checkpoint["trace"]
+    _build(st, tr, final=False)
+    note = message or "任务已中断，已保留取得的论文及抽取结果，尚未完成的内容需要继续处理。"
+    result = _result(run_id, st, checkpoint.get("plan", {"steps": []}),
+                     _metrics(st, time.perf_counter() - checkpoint["t0"], tr, bucket),
+                     checkpoint["started"], Judgement(scope_note=note, gaps=[note]))
+    result.processing_progress.update(partial=True, interruption=reason, message=note)
+    path = config.RUNS_DIR / f"{run_id}.json"
+    temporary = path.with_suffix(".json.tmp")
+    temporary.write_text(result.model_dump_json(indent=2), encoding="utf-8")
+    temporary.replace(path)
+    tr.emit("checkpoint", "任务中断，已保存部分结果", status="warn",
+            detail={"partial": True, "reason": reason, "papers": len(result.papers),
+                    "fields": len(result.fields), "claims": len(result.claims)})
 
 
 async def _execute(
@@ -672,6 +715,7 @@ async def _execute(
     query_override: list[str] | None = None,
     processing_budget_s: int | None = None,
     demo_mode: bool | None = None,
+    checkpoint: dict | None = None,
 ) -> RunResult:
     started = datetime.now().astimezone().isoformat(timespec="seconds")
     t0 = time.perf_counter()
@@ -697,6 +741,8 @@ async def _execute(
     inject_fault = inject_fault and demo_mode
     st = State(topic=topic, mock=mock, inject_fault=inject_fault, hold=hold_for(run_id), review_mode=review_mode,
                uploads={p.paper_id for p in uploads}, research_brief=research_brief or {}, include_foundations=include_foundations, recent_years=recent_years)
+    if checkpoint is not None:
+        checkpoint.update(state=st, trace=tr, t0=t0, started=started)
     st.requested_limit = previous.requested_limit if previous else cap or 50
     st.time_budget_s = (config.REVIEW_TIME_BUDGET_S if processing_budget_s is None else processing_budget_s) if demo_mode else None
     st.deadline = time.monotonic() + st.time_budget_s if st.time_budget_s is not None else None
@@ -746,6 +792,9 @@ async def _execute(
                 "scope": f"近 {st.recent_years} 年" if st.recent_years else "不限年份"}
     else:
         plan = await planner.make_plan(topic + (f"；研究问题资料：{brief_text}" if brief_text and adjustment.get("kind") != "topic" else ""), mock=mock)
+    if checkpoint is not None:
+        checkpoint["plan"] = plan
+    llm.check_quota()
     if query_override:
         plan["queries"] = query_override
         plan["query_source"] = "用户确认的补搜条件"
@@ -1111,6 +1160,7 @@ async def _execute(
             decision="主供应商这一轮失败过；结论来自备用模型，判断质量可能不同",
         )
 
+    llm.check_quota()
     result = _result(run_id, st, plan, metrics, started, jd, recall)
     (config.RUNS_DIR / f"{run_id}.json").write_text(
         result.model_dump_json(indent=2), encoding="utf-8"

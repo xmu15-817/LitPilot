@@ -1756,10 +1756,14 @@ function listen(runId) {
       if (!current()) return;
       failures = 0;
       state.runHealth = { runId, status: status.status, checkedAt: Date.now() };
-      if (status.status === "done") {
+      if (status.status === "done" || status.has_result) {
         close();
         await loadResult(runId);
-        if (state.runId === runId) { el.hidden = false; el.textContent = "已经完成"; el.title = "任务已经完成"; }
+        if (state.runId === runId) {
+          el.hidden = false;
+          el.textContent = status.has_result ? "已中断 · 已保留部分结果" : "已经完成";
+          el.title = status.message || "任务已经完成";
+        }
       } else if (status.status === "running") {
         el.hidden = true;          // 运行中不额外挂提示条
         el.textContent = "仍在运行";

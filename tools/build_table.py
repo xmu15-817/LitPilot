@@ -22,7 +22,7 @@ LEVEL_ORDER = [EvidenceLevel.A, EvidenceLevel.B, EvidenceLevel.C, EvidenceLevel.
 def worst_level(claims: list[Claim]) -> EvidenceLevel:
     if not claims:
         return EvidenceLevel.D
-    return max((c.evidence.level for c in claims if c.evidence), key=LEVEL_ORDER.index)
+    return max((c.level for c in claims), key=LEVEL_ORDER.index, default=EvidenceLevel.D)
 
 
 def build_rows(

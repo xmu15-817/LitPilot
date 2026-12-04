@@ -99,7 +99,42 @@ const Workbench = (() => {
     if(search?.detail?.source!=='failed')return '';
     return events.findLast(e=>e.node==='search'&&e.status==='error'&&e.detail?.reason)?.detail.reason||'检索未取得可用材料，请查看下方错误记录。';
   }
-  return {phases, phaseOf, timing, processingBudget, summarize, matches, csvCell, parseGateQueries, gateOptions, reviewFailure};
+  function recoveryNotice(result, info) {
+    const papers=[...new Map((result.papers||[]).map(p=>[p.paper_id,p])).values()];
+    const fulltext=papers.filter(p=>p.status==='fetched').length;
+    const known=!!result.processing_progress?.version;
+    const ids=new Set(result.processing_progress?.completed_paper_ids||[]);
+    const completed=known?papers.filter(p=>p.status==='fetched'&&ids.has(p.paper_id)).length:null;
+    const pending=known?papers.length-completed:null;
+    const records=papers.filter(p=>(result.fields||[]).some(f=>f.paper_id===p.paper_id)).length;
+    const counts=`本轮论文 ${papers.length} 篇 · 全文已取得 ${fulltext} 篇 · `+(known
+      ?`抽取完成 ${completed} 篇 · 待处理 ${pending} 篇`
+      :`已有抽取记录 ${records} 篇 · 完成状态未知（历史记录）`);
+    const raw=result.search_screening?.source_errors??result.coverage?.source_errors??[];
+    const sources=[...new Set(raw.filter(s=>typeof s==='string'))].map(raw=>{
+      const name=raw.match(/^([A-Za-z][A-Za-z0-9 ._-]{0,35}):/),http=raw.match(/\bHTTP\s*(\d{3})\b/i);
+      const label=name?name[1]:'检索来源';
+      const reason=/\b429\b/.test(raw)?'请求被限流（HTTP 429）'
+        :/timeout|超时/i.test(raw)?'查询超时'
+        :/\b403\b/.test(raw)?'访问受限（HTTP 403）'
+        :http?`查询未成功（HTTP ${http[1]}）`:'查询未成功';
+      return {name:label,reason};
+    });
+    let title='',reason=info.reason,severity='error';
+    if(info.category==='network') {
+      title=papers.length?'部分检索来源暂不可用':'检索来源暂不可用';
+      severity=papers.length?'warning':'error';
+      reason=papers.length?'部分文献库暂未返回结果，其他来源已取得论文。现有材料已保留，跨库检索覆盖可能不完整，可稍后按原条件重试。'
+        :'本轮未取得可用论文，检索来源发生连接或请求错误。可稍后重试；扩大年份或主题无法直接解决连接问题。';
+    }
+    if(result.processing_progress?.partial) {
+      title='任务已中断，已保留部分结果';severity='error';
+      reason=result.processing_progress.message||'已保留取得的材料，尚未完成的内容需要继续处理。';
+    }
+    const processingNote=pending>0?`另有 ${pending} 篇待处理。全文取得成功不代表抽取完成；可继续处理待完成论文，复用已完成的成果。`:'';
+    return {title,reason,severity,counts,sources,completed,pending,processingNote};
+  }
+  return {phases, phaseOf, timing, processingBudget, summarize, matches, csvCell, parseGateQueries, gateOptions, reviewFailure, recoveryNotice};
 })();
 if (typeof module !== 'undefined') module.exports = Workbench;
 
@@ -309,6 +344,7 @@ if (typeof module !== 'undefined') module.exports = Workbench;
       if(!active&&state.module==='review'&&failure)label='检索失败 · 无可用材料';
       else if(!active&&state.module==='review'&&result?.recovery?.needs_attention)label=['network','fulltext','invalid_query'].includes(result.recovery.category)?'本轮存在缺口 · 已保留材料':'材料不足 · 可调整补搜';
       if(!active&&state.module==='review'&&result?.execution_budget?.partial)label='已收尾 · 部分材料待补充';
+      if(!active&&state.module==='review'&&result?.processing_progress?.partial)label='已中断 · 已保留部分结果';
       el('runbarPhase').textContent=label;el('runbar').dataset.status=active?(state.paused?'paused':'running'):(last?.status==='error'||failure?'error':'idle');
       const seconds=Math.floor(Workbench.timing(events,liveNow()).seconds(startedAt));
       el('runbarTime').textContent=`${String(Math.floor(seconds/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}`;

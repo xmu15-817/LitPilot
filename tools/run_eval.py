@@ -14,6 +14,7 @@ sys.path.append(str(BASE / ".packages"))
 import config
 import executor
 import evaluation
+import llm
 from schema import RunResult
 from tools.eval_baselines import single_prompt
 from trace import Trace
@@ -25,7 +26,7 @@ _row = evaluation.score
 async def run_one(task, mock=False, *, controls=False, timeout=900, output=None):
     run_id = f"eval-v2-{task['id']}-{uuid.uuid4().hex[:6]}"
     started = time.perf_counter()
-    result, error = None, ""
+    result, error, error_detail = None, "", ""
     tr = Trace(run_id)
     async def no_pause(_):
         return None
@@ -35,14 +36,27 @@ async def run_one(task, mock=False, *, controls=False, timeout=900, output=None)
                                                         trace=tr, capture_evaluation=controls), timeout=timeout)
     except Exception as exc:
         error = type(exc).__name__
+        error_detail = str(exc)
+        # execute joins its cancelled workers and saves a partial snapshot before
+        # wait_for raises. Preserve that output, while keeping the failed status.
+        path = config.RUNS_DIR / f"{run_id}.json"
+        if path.exists():
+            result = RunResult.model_validate_json(path.read_text(encoding="utf-8"))
+            if isinstance(exc, asyncio.TimeoutError):
+                result.processing_progress.update(interruption="timeout", message=f"评测超过 {timeout} 秒，已保留部分结果")
+                path.write_text(result.model_dump_json(indent=2), encoding="utf-8")
+        tr.emit("done", "评测已中断，已保留部分结果" if result else "评测未完成", status="error",
+                detail={"error": error, "partial": result is not None})
     finally:
         tr.close()
         executor.drop_hold(run_id)
     full = evaluation.score(task, result, error)
     full["seconds"] = round(time.perf_counter() - started, 3)
     full["run_id"] = run_id
+    full["error_detail"] = error_detail
+    full["partial_result"] = bool(result and error)
     row = {"full": full}
-    if result and controls:
+    if result and not error and controls:
         before = result.evaluation.get("no_critic")
         if before:
             row["no_critic"] = evaluation.score(task, RunResult.model_validate(before))
@@ -76,11 +90,8 @@ async def main():
             "cache_condition": "真实网络与已有评测缓存混合，缓存命中逐轮记录，不宣称冷启动性能",
             "human_validation": "未完成独立人工标注，指标不表示语义正确率"}
     (output / "provenance.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
-    sem = asyncio.Semaphore(max(1, min(3, args.concurrency)))
-    async def work(task):
-        async with sem:
-            return await run_one(task, args.mock, controls=args.controls, timeout=args.timeout, output=output)
-    rows = await asyncio.gather(*(work(task) for task in TASKS[:args.limit]))
+    rows = await run_batch(TASKS[:args.limit], args.mock, controls=args.controls,
+                           timeout=args.timeout, output=output, concurrency=args.concurrency)
     variants = {name: evaluation.aggregate([row.get(name, evaluation.score(TASKS[i], None, "control unavailable"))
                                           for i, row in enumerate(rows)])
                 for name in ("full", "no_critic", "single_prompt") if name == "full" or args.controls}
@@ -94,6 +105,23 @@ async def main():
               "源码、模型、超时、缓存条件见 provenance.json；逐任务结果及失败原因见 results.json。"]
     (output / "report.md").write_text("\n".join(lines), encoding="utf-8")
     print(json.dumps(variants), flush=True)
+
+
+async def run_batch(tasks, mock=False, *, controls=False, timeout=900, output=None, concurrency=2):
+    sem = asyncio.Semaphore(max(1, min(3, concurrency)))
+    with llm.quota_scope() as quota:
+        async def work(task):
+            async with sem:
+                if quota.error:
+                    full = evaluation.score(task, None, "QuotaError")
+                    full.update(error_detail=str(quota.error), skipped=True,
+                                skip_reason="同批模型额度不足，未启动此任务", partial_result=False)
+                    row = {"full": full}
+                    if output:
+                        (output / f"{task['id']}.json").write_text(json.dumps(row, ensure_ascii=False, indent=2), encoding="utf-8")
+                    return row
+                return await run_one(task, mock, controls=controls, timeout=timeout, output=output)
+        return await asyncio.gather(*(work(task) for task in tasks))
 
 
 if __name__ == "__main__":

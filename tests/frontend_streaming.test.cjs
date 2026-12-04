@@ -11,6 +11,17 @@ const paper = (id) => ({ paper_id: id, title: id, doi: '' });
 const response = (data, status = 200) => ({ ok: status === 200, status, json: async () => data });
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
+test('an interrupted review with a saved result loads the material and labels it partial', async () => {
+  const env = setup(() => response({status:'interrupted',has_result:true,message:'模型额度不足，已保留部分结果'}));
+  env.context.listen('run');
+  await tick();
+  assert.equal(env.calls.filter(c=>c[0]==='result').length,1);
+  assert.equal(env.calls.filter(c=>c[0]==='gone').length,0);
+  assert.match(env.nodes.get('streamState').textContent,/已中断.*部分结果/);
+  assert.match(env.nodes.get('streamState').title,/额度不足/);
+  assert.equal(env.state.runLive,false);
+});
+
 function setup(fetch) {
   const nodes = new Map();
   const session = { id: 'session' };

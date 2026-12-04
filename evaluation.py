@@ -13,6 +13,8 @@ VERSION = 3
 
 
 def score(task, result, error=""):
+    if result and result.processing_progress.get("partial") and not error:
+        error = result.processing_progress.get("interruption") or "interrupted"
     papers = len(result.papers) if result else 0
     claims = result.claims if result else []
     fields = result.fields if result else []

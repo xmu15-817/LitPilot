@@ -748,6 +748,12 @@ async def _start_run(req: RunRequest, previous: RunResult | None = None, adjustm
                     detail={"cancelled": True}, decision="已产生的事件保留，可回放")
             tr.close()
             raise
+        except llm.QuotaError as exc:
+            log.warning("run %s 模型额度不足，停止调用并保留已有材料", run_id)
+            tr.emit("done", str(exc), status="error",
+                    detail={"error": "quota_exhausted", "partial": True},
+                    decision="已保留取得的论文及抽取结果；请充值或更换模型配置后重新运行")
+            tr.close()
         except Exception as exc:  # noqa: BLE001 - the run must end with a visible reason
             # 失败要留下现场：日志 + 诊断包，用户不用去翻目录
             log.exception("run %s 异常终止", run_id)
@@ -958,6 +964,11 @@ async def stream(run_id: str, request: Request, after: int = 0) -> StreamingResp
 async def run_status(run_id: str) -> dict:
     run_id = _safe_run_id(run_id)
     if (config.RUNS_DIR / f"{run_id}.json").exists():
+        saved = json.loads((config.RUNS_DIR / f"{run_id}.json").read_text(encoding="utf-8"))
+        progress = saved.get("processing_progress", {})
+        if progress.get("partial"):
+            return {"run_id": run_id, "status": "interrupted", "has_result": True,
+                    "message": progress.get("message") or "任务已中断，已保留部分结果"}
         return {"run_id": run_id, "status": "done", "message": "已经完成"}
     entry = RUNS.get(run_id)
     if entry and not entry["done"]:

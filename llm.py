@@ -69,6 +69,57 @@ class LLMError(RuntimeError):
     pass
 
 
+class QuotaError(LLMError):
+    """充值或更换配置前重试无效；不包含供应商响应或密钥。"""
+
+
+class QuotaState:
+    def __init__(self):
+        self.error = None
+        self.stopped = asyncio.Event()
+
+
+_quota = contextvars.ContextVar("litpilot_quota", default=None)
+
+
+@contextmanager
+def quota_scope():
+    """同轮并发工作/同批评测共享停止信号，下一轮不受旧故障影响。"""
+    state = _quota.get()
+    token = _quota.set(state if state is not None else QuotaState())
+    try:
+        yield _quota.get()
+    finally:
+        _quota.reset(token)
+
+
+def check_quota():
+    state = _quota.get()
+    if state is not None and state.error is not None:
+        raise state.error
+
+
+def _check_quota_response(response):
+    # 429 也可能是永久额度耗尽；普通限流继续使用原有重试策略。
+    exhausted = response.status_code == 402
+    if response.status_code in (403, 429):
+        try:
+            error = response.json().get("error", {})
+            exhausted = isinstance(error, dict) and any(
+                error.get(key) in {"insufficient_quota", "insufficient_balance", "quota_exceeded"}
+                for key in ("code", "type")
+            )
+        except (ValueError, AttributeError, TypeError):
+            pass
+    if exhausted:
+        exc = QuotaError(f"模型账户余额或额度不足（HTTP {response.status_code}），已停止重试；请充值或更换模型配置后重新运行")
+        state = _quota.get()
+        if state is not None:
+            state.error = exc
+            state.stopped.set()
+        raise exc
+
+
 # 每一处"该单独算钱"的调用开一个 scope：综述一轮、一次 chat 请求各算各的。
 # 没有 scope 时仍累加到 USAGE（那是进程累计，给 /api/usage 看，不再冒充某一轮的成本）。
 _sink: contextvars.ContextVar[dict | None] = contextvars.ContextVar("litpilot_usage", default=None)
@@ -187,6 +238,7 @@ async def chat_json(
     retries: int = 2,
     temperature: float | None = None,
 ) -> dict:
+    check_quota()
     if not config.llm_ready():
         raise LLMError("DEEPSEEK_API_KEY is not configured")
 
@@ -210,11 +262,13 @@ async def chat_json(
             "Content-Type": "application/json",
         }
         for attempt in range(retries + 1):
+            check_quota()
             try:
                 async with httpx.AsyncClient(verify=config.HTTP_SSL_CONTEXT, timeout=config.LLM_TIMEOUT_S) as client:
                     r = await client.post(
                         f"{target['base_url']}/chat/completions", json=payload, headers=headers
                     )
+                _check_quota_response(r)
                 if r.status_code == 429:
                     raise LLMError("rate limited (429)")
                 if r.status_code >= 500:
@@ -227,6 +281,8 @@ async def chat_json(
                 if target["name"] == "backup":
                     (_sink.get() or USAGE)["backup_calls"] += 1
                 return _extract_json(content)
+            except QuotaError:
+                raise
             except Exception as exc:  # noqa: BLE001 - every failure must be retried or surfaced
                 last_err = exc
                 if attempt < retries:
@@ -247,6 +303,7 @@ async def web_search(query: str, *, limit: int = 6) -> list[dict]:
     供应商不支持时抛 LLMError（写明"不支持模型内联网检索"），由调用方降级，
     绝不假装"搜到了 0 条"。
     """
+    check_quota()
     if not config.llm_ready():
         raise LLMError("还没有可用的 API Key，无法联网检索")
     target = (targets() or [None])[0]
@@ -280,6 +337,7 @@ async def web_search(query: str, *, limit: int = 6) -> list[dict]:
             )
     except Exception as exc:  # noqa: BLE001
         raise LLMError(f"联网检索连不上：{type(exc).__name__}") from exc
+    _check_quota_response(r)
     if r.status_code in (400, 404, 422):
         raise LLMError(
             f"这个供应商不支持模型内联网检索（HTTP {r.status_code}）；"
@@ -326,6 +384,7 @@ async def chat_text(system: str, messages: list[dict], *, temperature: float = 0
     和 chat_json 共用同一套主/备端点与用量记账，区别只有两点：不要求 JSON、
     允许指定模型名（聊天面板里选的那个）。
     """
+    check_quota()
     if not config.llm_ready():
         raise LLMError("还没有可用的 API Key")
     last_err: Exception | None = None
@@ -339,11 +398,13 @@ async def chat_text(system: str, messages: list[dict], *, temperature: float = 0
         }
         headers = {"Authorization": f"Bearer {target['api_key']}", "Content-Type": "application/json"}
         for attempt in range(2):
+            check_quota()
             try:
                 async with httpx.AsyncClient(verify=config.HTTP_SSL_CONTEXT, timeout=config.LLM_TIMEOUT_S) as client:
                     r = await client.post(
                         f"{target['base_url']}/chat/completions", json=payload, headers=headers
                     )
+                _check_quota_response(r)
                 if r.status_code == 429:
                     raise LLMError("rate limited (429)")
                 if r.status_code >= 500:
@@ -358,6 +419,8 @@ async def chat_text(system: str, messages: list[dict], *, temperature: float = 0
                 if not isinstance(content, str) or not content.strip():
                     raise LLMError("模型返回了空回答")
                 return content.strip()
+            except QuotaError:
+                raise
             except Exception as exc:  # noqa: BLE001
                 last_err = exc
                 if attempt < 1:
